@@ -15,12 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { MasterShell } from "@/features/master/shell/MasterShell";
 import { canPerform } from "@/features/master/permissions";
-import {
-  getNeroxaPlatformAccess,
-  recordNeroxaAudit,
-  type NeroxaPlatformRole,
-} from "@/features/master/clients/services";
-import { supabase } from "@/integrations/supabase/client";
+import type { NeroxaPlatformRole } from "@/features/master/clients/services";
+import { commercialCatalogRequest } from "@/features/master/catalog/commercial-transport";
 
 export const Route = createFileRoute("/master-catalogo")({ component: MasterCatalogo });
 
@@ -66,7 +62,7 @@ type ProductForm = {
   price: string;
   sortOrder: string;
   active: boolean;
-  kind: "PIZZA" | "SIMPLE";
+  kind: "PIZZA" | "SIMPLE" | "BURGER" | "SIDE" | "DRINK" | "COMBO";
   featured: boolean;
   available: boolean;
   allowHalf: boolean;
@@ -76,7 +72,7 @@ const STOREFRONT_THEMES = [
   {
     id: "neroxa-classic",
     label: "Neroxa Classic",
-    description: "Visual original do Pizza Perfect Plate.",
+    description: "Visual clássico para cardápios de alimentação.",
   },
   {
     id: "neroxa-horizontal",
@@ -104,7 +100,7 @@ const emptyProduct: ProductForm = {
   price: "0",
   sortOrder: "0",
   active: true,
-  kind: "PIZZA",
+  kind: "SIMPLE",
   featured: false,
   available: true,
   allowHalf: false,
@@ -150,12 +146,8 @@ function MasterCatalogo() {
   const loadedCatalog = useRef<string | null>(null);
 
   const loadInstances = async () => {
-    const { data, error } = await supabase
-      .from("neroxa_system_instances" as never)
-      .select("id,name,slug,status,organization_id")
-      .order("name", { ascending: true });
-    if (error) throw new Error(error.message);
-    const next = (data ?? []) as unknown as Instance[];
+    const result = await commercialCatalogRequest("instances", {});
+    const next = result.instances as Instance[];
     setInstances(next.filter((item) => item.status !== "ARCHIVED"));
     if (!instanceId && next.length)
       setInstanceId(next.find((item) => item.status === "ACTIVE")?.id ?? next[0].id);
@@ -170,37 +162,12 @@ function MasterCatalogo() {
     setLoading(true);
     setError(null);
     try {
-      const [
-        { data: categoryData, error: categoryError },
-        { data: productData, error: productError },
-        { data: themeData, error: themeError },
-      ] = await Promise.all([
-        supabase
-          .from("neroxa_storefront_categories" as never)
-          .select("*")
-          .eq("instance_id", id)
-          .order("sort_order")
-          .order("name"),
-        supabase
-          .from("neroxa_storefront_products" as never)
-          .select("*")
-          .eq("instance_id", id)
-          .order("sort_order")
-          .order("name"),
-        supabase
-          .from("neroxa_storefront_settings" as never)
-          .select("storefront_theme")
-          .eq("instance_id", id)
-          .maybeSingle(),
-      ]);
+      const result = await commercialCatalogRequest("read", { instance_id: id });
       if (request !== catalogRequest.current) return;
-      if (categoryError) throw new Error(categoryError.message);
-      if (productError) throw new Error(productError.message);
-      if (themeError) throw new Error(themeError.message);
-      const theme = (themeData as { storefront_theme?: string } | null)?.storefront_theme;
+      const theme = result.storefront_theme;
       setStorefrontTheme(STOREFRONT_THEMES.some((t) => t.id === theme) ? theme! : "neroxa-classic");
-      setCategories((categoryData ?? []) as unknown as Category[]);
-      setProducts((productData ?? []) as unknown as Product[]);
+      setCategories(result.categories as Category[]);
+      setProducts(result.products as Product[]);
       loadedCatalog.current = id;
     } catch (cause) {
       if (request === catalogRequest.current)
@@ -211,8 +178,8 @@ function MasterCatalogo() {
   };
 
   useEffect(() => {
-    void getNeroxaPlatformAccess()
-      .then((access) => setRole(access?.active ? access.role : null))
+    void commercialCatalogRequest("access", {})
+      .then((access) => setRole(access.active ? access.role : null))
       .catch(() => setRole(null));
     void loadInstances().catch((cause) => {
       setError(cause instanceof Error ? cause.message : "Não foi possível carregar as instâncias.");
@@ -235,21 +202,9 @@ function MasterCatalogo() {
     setSavingTheme(true);
     setError(null);
     try {
-      const { error } = await supabase.from("neroxa_storefront_settings" as never).upsert(
-        {
-          instance_id: instance.id,
-          organization_id: instance.organization_id,
-          storefront_theme: storefrontTheme,
-          updated_at: new Date().toISOString(),
-        } as never,
-        { onConflict: "instance_id" },
-      );
-      if (error) throw new Error(error.message);
-      await recordNeroxaAudit({
-        action: "UPDATE",
-        resourceType: "STOREFRONT_SETTINGS",
-        resourceId: instance.id,
-        details: { instance_id: instance.id, storefront_theme: storefrontTheme },
+      await commercialCatalogRequest("theme", {
+        instance_id: instance.id,
+        storefront_theme: storefrontTheme,
       });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar o tema da loja.");
@@ -297,35 +252,11 @@ function MasterCatalogo() {
         active: categoryActive,
         updated_at: new Date().toISOString(),
       };
-      if (editingCategory) {
-        const { error } = await supabase
-          .from("neroxa_storefront_categories" as never)
-          .update(payload as never)
-          .eq("id", editingCategory)
-          .eq("instance_id", instanceId)
-          .select("id")
-          .single();
-        if (error) throw new Error(error.message);
-        await recordNeroxaAudit({
-          action: "UPDATE",
-          resourceType: "STOREFRONT_CATEGORY",
-          resourceId: editingCategory,
-          details: { instance_id: instanceId, name: payload.name },
-        });
-      } else {
-        const { data, error } = await supabase
-          .from("neroxa_storefront_categories" as never)
-          .insert(payload as never)
-          .select("id")
-          .single();
-        if (error) throw new Error(error.message);
-        await recordNeroxaAudit({
-          action: "CREATE",
-          resourceType: "STOREFRONT_CATEGORY",
-          resourceId: String((data as { id: string }).id),
-          details: { instance_id: instanceId, name: payload.name },
-        });
-      }
+      await commercialCatalogRequest("save-category", {
+        instance_id: instanceId,
+        id: editingCategory,
+        fields: payload,
+      });
       resetCategory();
       await loadCatalog(instanceId);
     } catch (cause) {
@@ -361,19 +292,9 @@ function MasterCatalogo() {
     setSaving(true);
     setError(null);
     try {
-      const { error } = await supabase
-        .from("neroxa_storefront_categories" as never)
-        .delete()
-        .eq("id", category.id)
-        .eq("instance_id", instanceId)
-        .select("id")
-        .single();
-      if (error) throw new Error(error.message);
-      await recordNeroxaAudit({
-        action: "DELETE",
-        resourceType: "STOREFRONT_CATEGORY",
-        resourceId: category.id,
-        details: { instance_id: instanceId, name: category.name },
+      await commercialCatalogRequest("delete-category", {
+        instance_id: instanceId,
+        id: category.id,
       });
       if (editingCategory === category.id) resetCategory();
       await loadCatalog(instanceId);
@@ -407,7 +328,7 @@ function MasterCatalogo() {
         kind: productForm.kind,
         featured: productForm.featured,
         available: productForm.available,
-        allow_half: productForm.allowHalf,
+        allow_half: productForm.kind === "PIZZA" && productForm.allowHalf,
       };
       const payload = {
         instance_id: instanceId,
@@ -419,38 +340,14 @@ function MasterCatalogo() {
         price,
         sort_order: Number(productForm.sortOrder) || 0,
         active: productForm.active,
-        metadata,
+        metadata_patch: metadata,
         updated_at: new Date().toISOString(),
       };
-      if (editingProduct) {
-        const { error } = await supabase
-          .from("neroxa_storefront_products" as never)
-          .update(payload as never)
-          .eq("id", editingProduct)
-          .eq("instance_id", instanceId)
-          .select("id")
-          .single();
-        if (error) throw new Error(error.message);
-        await recordNeroxaAudit({
-          action: "UPDATE",
-          resourceType: "STOREFRONT_PRODUCT",
-          resourceId: editingProduct,
-          details: { instance_id: instanceId, name: payload.name },
-        });
-      } else {
-        const { data, error } = await supabase
-          .from("neroxa_storefront_products" as never)
-          .insert(payload as never)
-          .select("id")
-          .single();
-        if (error) throw new Error(error.message);
-        await recordNeroxaAudit({
-          action: "CREATE",
-          resourceType: "STOREFRONT_PRODUCT",
-          resourceId: String((data as { id: string }).id),
-          details: { instance_id: instanceId, name: payload.name },
-        });
-      }
+      await commercialCatalogRequest("save-product", {
+        instance_id: instanceId,
+        id: editingProduct,
+        fields: payload,
+      });
       resetProduct();
       await loadCatalog(instanceId);
     } catch (cause) {
@@ -474,7 +371,14 @@ function MasterCatalogo() {
       price: String(product.price ?? 0),
       sortOrder: String(product.sort_order),
       active: product.active,
-      kind: meta.kind === "SIMPLE" ? "SIMPLE" : "PIZZA",
+      kind:
+        meta.kind === "PIZZA" ||
+        meta.kind === "BURGER" ||
+        meta.kind === "SIDE" ||
+        meta.kind === "DRINK" ||
+        meta.kind === "COMBO"
+          ? meta.kind
+          : "SIMPLE",
       featured: meta.featured === true,
       available: meta.available !== false,
       allowHalf: meta.allow_half === true,
@@ -495,19 +399,9 @@ function MasterCatalogo() {
     setSaving(true);
     setError(null);
     try {
-      const { error } = await supabase
-        .from("neroxa_storefront_products" as never)
-        .delete()
-        .eq("id", product.id)
-        .eq("instance_id", instanceId)
-        .select("id")
-        .single();
-      if (error) throw new Error(error.message);
-      await recordNeroxaAudit({
-        action: "DELETE",
-        resourceType: "STOREFRONT_PRODUCT",
-        resourceId: product.id,
-        details: { instance_id: instanceId, name: product.name },
+      await commercialCatalogRequest("delete-product", {
+        instance_id: instanceId,
+        id: product.id,
       });
       if (editingProduct === product.id) resetProduct();
       await loadCatalog(instanceId);
@@ -950,24 +844,24 @@ function MasterCatalogo() {
                           />
                         </Field>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 text-xs">
-                        <label className="flex items-center gap-2 rounded-lg bg-muted/40 p-2">
-                          <input
-                            type="radio"
-                            checked={productForm.kind === "PIZZA"}
-                            onChange={() => setProductForm((c) => ({ ...c, kind: "PIZZA" }))}
-                          />{" "}
-                          Pizza
-                        </label>
-                        <label className="flex items-center gap-2 rounded-lg bg-muted/40 p-2">
-                          <input
-                            type="radio"
-                            checked={productForm.kind === "SIMPLE"}
-                            onChange={() => setProductForm((c) => ({ ...c, kind: "SIMPLE" }))}
-                          />{" "}
-                          Item simples
-                        </label>
-                      </div>
+                      <Field label="Tipo de produto">
+                        <select
+                          value={productForm.kind}
+                          onChange={(e) =>
+                            setProductForm((c) => ({
+                              ...c,
+                              kind: e.target.value as ProductForm["kind"],
+                            }))
+                          }
+                        >
+                          <option value="SIMPLE">Produto geral</option>
+                          <option value="PIZZA">Pizza</option>
+                          <option value="BURGER">Hambúrguer</option>
+                          <option value="SIDE">Acompanhamento</option>
+                          <option value="DRINK">Bebida</option>
+                          <option value="COMBO">Combo (checkout ainda não admitido)</option>
+                        </select>
+                      </Field>
                       <div className="grid grid-cols-2 gap-2 text-xs">
                         <CheckField
                           label="Ativo"
@@ -984,11 +878,13 @@ function MasterCatalogo() {
                           checked={productForm.featured}
                           onChange={(v) => setProductForm((c) => ({ ...c, featured: v }))}
                         />
-                        <CheckField
-                          label="Permite meia"
-                          checked={productForm.allowHalf}
-                          onChange={(v) => setProductForm((c) => ({ ...c, allowHalf: v }))}
-                        />
+                        {productForm.kind === "PIZZA" && (
+                          <CheckField
+                            label="Permite meia (contrato futuro)"
+                            checked={productForm.allowHalf}
+                            onChange={(v) => setProductForm((c) => ({ ...c, allowHalf: v }))}
+                          />
+                        )}
                       </div>
                       <Button
                         className="min-h-11 w-full"

@@ -1,0 +1,100 @@
+import { supabase } from "@/integrations/supabase/client";
+import type { NeroxaPlatformRole } from "@/features/master/clients/services";
+
+type Row = Record<string, unknown>;
+type Operation =
+  | "access"
+  | "instances"
+  | "read"
+  | "theme"
+  | "save-category"
+  | "delete-category"
+  | "save-product"
+  | "delete-product";
+
+type Result = {
+  active: boolean;
+  role: NeroxaPlatformRole | null;
+  instances: Row[];
+  categories: Row[];
+  products: Row[];
+  storefront_theme: string | null;
+};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+
+function record(value: unknown): Row {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Resposta comercial inválida.");
+  return value as Row;
+}
+
+function rows(value: unknown): Row[] {
+  if (!Array.isArray(value) || value.length > 1000) throw new Error("Lista comercial inválida.");
+  return value.map(record);
+}
+
+/** No generic SQL/table/RPC proxy. The Worker must verify Auth, Access and store scope.
+ * All mutations must commit the database audit atomically before returning a receipt.
+ */
+export async function commercialCatalogRequest(operation: Operation, input: Row): Promise<Result> {
+  if (typeof window === "undefined" || window.location.protocol !== "https:")
+    throw new Error("Origem comercial privada necessária.");
+  if (operation !== "access" && operation !== "instances" && !UUID.test(String(input.instance_id)))
+    throw new Error("Loja inválida.");
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session?.access_token) throw new Error("Sessão administrativa necessária.");
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), (v) =>
+    v.toString(16).padStart(2, "0"),
+  ).join("");
+  const response = await fetch("/api/commercial/master/catalog/" + operation, {
+    method: "POST",
+    credentials: "same-origin",
+    redirect: "error",
+    cache: "no-store",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + data.session.access_token,
+      "X-Neroxa-Request-Nonce": nonce,
+    },
+    body: JSON.stringify(input),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw new Error("Operação comercial não confirmada. Atualize antes de repetir.");
+  const result = record(await response.json());
+  const empty: Result = {
+    active: false,
+    role: null,
+    instances: [],
+    categories: [],
+    products: [],
+    storefront_theme: null,
+  };
+  if (operation === "access") {
+    const role = result.role;
+    if (
+      typeof result.active !== "boolean" ||
+      (role !== null && !["SUPER_ADMIN", "ADMIN", "FINANCE", "SUPPORT"].includes(String(role)))
+    )
+      throw new Error("Acesso inválido.");
+    return { ...empty, active: result.active, role: role as NeroxaPlatformRole | null };
+  }
+  if (operation === "instances") {
+    const instances = rows(result.instances);
+    if (instances.some((row) => !UUID.test(String(row.id)) || row.status === "ARCHIVED"))
+      throw new Error("Instâncias inválidas.");
+    return { ...empty, instances };
+  }
+  if (result.instance_id !== input.instance_id) throw new Error("Resposta fora da loja.");
+  if (operation === "read") {
+    const categories = rows(result.categories);
+    const products = rows(result.products);
+    if ([...categories, ...products].some((row) => row.instance_id !== input.instance_id))
+      throw new Error("Catálogo fora da loja.");
+    if (result.storefront_theme !== null && typeof result.storefront_theme !== "string")
+      throw new Error("Tema inválido.");
+    return { ...empty, categories, products, storefront_theme: result.storefront_theme };
+  }
+  if (result.committed !== true || !UUID.test(String(result.audit_id)))
+    throw new Error("Mutação não confirmada.");
+  return empty;
+}
