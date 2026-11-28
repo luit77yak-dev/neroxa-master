@@ -170,6 +170,8 @@ function MasterCommercialPage() {
     if (!canPerform(role, "manageCommercial")) return;
     setError(null);
     try {
+      if (!proposal.public_token)
+        throw new Error("Compartilhamento público ainda não admitido no canal privado.");
       if (proposal.status === "DRAFT") await updateProposalStatus(proposal.id, "SENT");
       const link = window.location.origin + "/proposta-publica?token=" + proposal.public_token;
       setShareLink(link);

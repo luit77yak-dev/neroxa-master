@@ -23,7 +23,7 @@ export type ContractSignatureStatus =
 
 export type CommercialProposal = {
   id: string;
-  public_token: string;
+  public_token?: string;
   client_id: string;
   status: ProposalStatus;
   title: string;
@@ -55,18 +55,18 @@ export type CommercialContract = {
   ended_at: string | null;
   signed_at: string | null;
   signature_status: ContractSignatureStatus;
-  public_signature_token: string;
+  public_signature_token?: string;
   signature_requested_at: string | null;
-  customer_signer_name: string | null;
-  customer_signer_document: string | null;
+  customer_signer_name?: string | null;
+  customer_signer_document?: string | null;
   customer_signed_at: string | null;
-  neroxa_entity_type: "INDIVIDUAL" | null;
-  neroxa_trade_name: string | null;
-  neroxa_legal_name: string | null;
-  neroxa_tax_id: string | null;
-  neroxa_signer_user_id: string | null;
-  neroxa_signer_name: string | null;
-  neroxa_signer_role: string | null;
+  neroxa_entity_type?: "INDIVIDUAL" | null;
+  neroxa_trade_name?: string | null;
+  neroxa_legal_name?: string | null;
+  neroxa_tax_id?: string | null;
+  neroxa_signer_user_id?: string | null;
+  neroxa_signer_name?: string | null;
+  neroxa_signer_role?: string | null;
   neroxa_signed_at: string | null;
   issued_at: string | null;
   term_months: number | null;

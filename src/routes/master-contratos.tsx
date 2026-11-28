@@ -150,8 +150,9 @@ function MasterContractsPage() {
     setSaving(contract.id);
     setError(null);
     try {
-      await sendContractForSignature(contract.id);
       const token = contract.public_signature_token;
+      if (!token) throw new Error("Assinatura pública ainda não admitida no canal privado.");
+      await sendContractForSignature(contract.id);
       const link = token ? window.location.origin + "/assinar-contrato?token=" + token : null;
       setShareLink(link);
       setShareContractId(contract.id);
