@@ -11,8 +11,7 @@ type Operation =
   | "create-contact"
   | "prepare-implementation";
 type Row = Record<string, unknown>;
-const UUID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const row = (x: unknown): x is Row => !!x && typeof x === "object" && !Array.isArray(x);
 const uuid = (x: unknown): x is string => typeof x === "string" && UUID.test(x);
 
