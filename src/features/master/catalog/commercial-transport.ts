@@ -78,10 +78,8 @@ export async function commercialCatalogRequest(operation: Operation, input: Row)
   };
   if (operation === "access") {
     const role = result.role;
-    if (
-      typeof result.active !== "boolean" ||
-      (role !== null && !["SUPER_ADMIN", "ADMIN", "FINANCE", "SUPPORT"].includes(String(role)))
-    )
+    const knownRoles = ["SUPER_ADMIN", "ADMIN", "FINANCE", "SUPPORT"];
+    if (typeof result.active !== "boolean" || (role !== null && !knownRoles.includes(String(role))))
       throw new Error("Acesso inválido.");
     return { ...empty, active: result.active, role: role as NeroxaPlatformRole | null };
   }
