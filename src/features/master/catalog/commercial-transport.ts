@@ -63,7 +63,8 @@ export async function commercialCatalogRequest(operation: Operation, input: Row)
     body: JSON.stringify(input),
     signal: AbortSignal.timeout(20000),
   });
-  if (!response.ok) throw new Error("Operação comercial não confirmada. Atualize antes de repetir.");
+  if (!response.ok)
+    throw new Error("Operação comercial não confirmada. Atualize antes de repetir.");
   const result = record(await response.json());
   const empty: Result = {
     active: false,
@@ -85,7 +86,9 @@ export async function commercialCatalogRequest(operation: Operation, input: Row)
   }
   if (operation === "instances") {
     const instances = rows(result.instances);
-    const invalid = instances.some((row) => !UUID.test(String(row.id)) || row.status === "ARCHIVED");
+    const invalid = instances.some(
+      (row) => !UUID.test(String(row.id)) || row.status === "ARCHIVED",
+    );
     if (invalid) throw new Error("Instâncias inválidas.");
     return { ...empty, instances };
   }
