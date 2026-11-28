@@ -1,3 +1,4 @@
+import { onboardingRequest } from "@/features/master/clients/onboarding-transport";
 import { supabase } from "@/integrations/supabase/client";
 
 export type ProvisioningStatus = "PENDING" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
@@ -183,11 +184,11 @@ export async function prepareImplementationFromSubscription(input: {
   name: string;
   slug: string;
 }) {
-  const { data, error } = await supabase.rpc("prepare_neroxa_implementation_from_subscription", {
-    p_subscription_id: input.subscriptionId,
-    p_name: input.name.trim(),
-    p_slug: input.slug.trim().toLowerCase(),
+  const result = await onboardingRequest("prepare-implementation", {
+    subscription_id: input.subscriptionId,
+    name: input.name.trim(),
+    slug: input.slug.trim().toLowerCase(),
   });
-  if (error) throw new Error(error.message);
-  return String(data);
+  if (!result.id) throw new Error("Implantação não confirmada.");
+  return result.id;
 }
