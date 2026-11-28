@@ -22,10 +22,21 @@ DECLARE
   v_resource text;
   v_theme text;
   v_rows jsonb;
+  v_group uuid;
+  v_addon uuid;
+  v_product uuid;
+  v_entry jsonb;
+  v_seen uuid[] := ARRAY[]::uuid[];
+  v_products uuid[] := ARRAY[]::uuid[];
+  v_min int;
+  v_max int;
+  v_required boolean;
+  v_active boolean;
+  v_choices int;
 BEGIN
   IF jsonb_typeof(p_input) IS DISTINCT FROM 'object' OR octet_length(p_input::text)>65536
      OR p_operation IS NULL OR p_operation NOT IN
-       ('access','instances','read','theme','save-category','delete-category','save-product','delete-product') THEN
+       ('access','instances','read','theme','save-category','delete-category','save-product','delete-product','save-group') THEN
     RAISE EXCEPTION 'Catalog request denied' USING ERRCODE='22023';
   END IF;
   IF v_user IS NULL OR auth.jwt()->>'role' IS DISTINCT FROM 'authenticated'
@@ -108,6 +119,445 @@ BEGIN
       WHERE neroxa_storefront_settings.organization_id=v_org;
     IF NOT FOUND THEN RAISE EXCEPTION 'Settings scope mismatch' USING ERRCODE='42501'; END IF;
     v_id:=v_instance;v_action:='UPDATE';v_resource:='STOREFRONT_SETTINGS';
+  ELSIF p_operation='save-group' THEN
+    IF p_input - ARRAY['instance_id','id','fields'] <> '{}'::jsonb THEN
+      RAISE EXCEPTION 'Unexpected group request fields' USING ERRCODE='22023';
+    END IF;
+    v_fields:=p_input->'fields';
+    IF jsonb_typeof(v_fields) IS DISTINCT FROM 'object'
+       OR v_fields - ARRAY['name','required','min_selections','max_selections','active','sort_order','addons','product_ids'] <> '{}'::jsonb
+       OR jsonb_typeof(v_fields->'name') IS DISTINCT FROM 'string'
+       OR length(trim(v_fields->>'name')) NOT BETWEEN 1 AND 200
+       OR jsonb_typeof(v_fields->'required') IS DISTINCT FROM 'boolean'
+       OR jsonb_typeof(v_fields->'active') IS DISTINCT FROM 'boolean'
+       OR jsonb_typeof(v_fields->'min_selections') IS DISTINCT FROM 'number'
+       OR jsonb_typeof(v_fields->'max_selections') IS DISTINCT FROM 'number'
+       OR coalesce(v_fields->>'min_selections','') !~ '^[0-9]{1,2}
+    IF p_input - ARRAY['instance_id','id','fields'] <> '{}'::jsonb THEN RAISE EXCEPTION 'Unexpected fields' USING ERRCODE='22023'; END IF;
+    v_fields:=p_input->'fields';
+    IF jsonb_typeof(v_fields) IS DISTINCT FROM 'object' OR v_fields->>'instance_id' IS DISTINCT FROM v_instance::text
+       OR jsonb_typeof(v_fields->'name') IS DISTINCT FROM 'string'
+       OR length(trim(v_fields->>'name')) NOT BETWEEN 1 AND 200
+       OR coalesce(v_fields->>'slug','') !~ '^[a-z0-9]+(-[a-z0-9]+)*$'
+       OR length(v_fields->>'slug')>200
+       OR jsonb_typeof(v_fields->'active') IS DISTINCT FROM 'boolean'
+       OR coalesce(v_fields->>'sort_order','') !~ '^[0-9]{1,7}$' THEN
+      RAISE EXCEPTION 'Invalid catalog fields' USING ERRCODE='22023';
+    END IF;
+    v_action:=CASE WHEN v_id IS NULL THEN 'CREATE' ELSE 'UPDATE' END;
+    IF p_operation='save-category' THEN
+      IF v_fields - ARRAY['instance_id','name','slug','description','image_url','sort_order','active','updated_at'] <> '{}'::jsonb THEN
+        RAISE EXCEPTION 'Unexpected category fields' USING ERRCODE='22023'; END IF;
+      v_resource:='STOREFRONT_CATEGORY';
+      IF v_id IS NULL THEN
+        INSERT INTO public.neroxa_storefront_categories(instance_id,name,slug,description,image_url,sort_order,active)
+        VALUES(v_instance,trim(v_fields->>'name'),v_fields->>'slug',v_fields->>'description',v_fields->>'image_url',
+          (v_fields->>'sort_order')::int,(v_fields->>'active')::boolean) RETURNING id INTO v_id;
+      ELSE
+        UPDATE public.neroxa_storefront_categories c SET name=trim(v_fields->>'name'),slug=v_fields->>'slug',
+          description=v_fields->>'description',image_url=v_fields->>'image_url',sort_order=(v_fields->>'sort_order')::int,
+          active=(v_fields->>'active')::boolean,updated_at=clock_timestamp()
+          WHERE c.id=v_id AND c.instance_id=v_instance;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Catalog row denied' USING ERRCODE='42501'; END IF;
+      END IF;
+    ELSE
+      IF v_fields - ARRAY['instance_id','category_id','name','slug','description','image_url','price','active','sort_order','metadata_patch','updated_at'] <> '{}'::jsonb THEN
+        RAISE EXCEPTION 'Unexpected product fields' USING ERRCODE='22023'; END IF;
+      v_category:=nullif(v_fields->>'category_id','')::uuid;
+      IF v_category IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.neroxa_storefront_categories c
+        WHERE c.id=v_category AND c.instance_id=v_instance) THEN
+        RAISE EXCEPTION 'Category scope denied' USING ERRCODE='42501'; END IF;
+      IF jsonb_typeof(v_fields->'price') IS DISTINCT FROM 'number' THEN RAISE EXCEPTION 'Invalid price' USING ERRCODE='22023'; END IF;
+      v_price:=(v_fields->>'price')::numeric;
+      IF v_price<0 OR v_price>99999999.99 OR v_price<>round(v_price,2) THEN RAISE EXCEPTION 'Invalid price' USING ERRCODE='22023'; END IF;
+      v_metadata:=v_fields->'metadata_patch';
+      IF jsonb_typeof(v_metadata) IS DISTINCT FROM 'object'
+        OR v_metadata - ARRAY['kind','featured','available','allow_half'] <> '{}'::jsonb
+        OR coalesce(v_metadata->>'kind','') NOT IN ('SIMPLE','PIZZA','BURGER','SIDE','DRINK','COMBO')
+        OR jsonb_typeof(v_metadata->'featured') IS DISTINCT FROM 'boolean'
+        OR jsonb_typeof(v_metadata->'available') IS DISTINCT FROM 'boolean'
+        OR jsonb_typeof(v_metadata->'allow_half') IS DISTINCT FROM 'boolean'
+        OR (v_metadata->>'kind'<>'PIZZA' AND (v_metadata->>'allow_half')::boolean) THEN
+        RAISE EXCEPTION 'Invalid metadata patch' USING ERRCODE='22023'; END IF;
+      v_resource:='STOREFRONT_PRODUCT';
+      IF v_id IS NULL THEN
+        INSERT INTO public.neroxa_storefront_products(instance_id,category_id,name,slug,description,image_url,price,sort_order,active,metadata)
+        VALUES(v_instance,v_category,trim(v_fields->>'name'),v_fields->>'slug',v_fields->>'description',v_fields->>'image_url',
+          v_price,(v_fields->>'sort_order')::int,(v_fields->>'active')::boolean,v_metadata) RETURNING id INTO v_id;
+      ELSE
+        UPDATE public.neroxa_storefront_products p SET category_id=v_category,name=trim(v_fields->>'name'),slug=v_fields->>'slug',
+          description=v_fields->>'description',image_url=v_fields->>'image_url',price=v_price,sort_order=(v_fields->>'sort_order')::int,
+          active=(v_fields->>'active')::boolean,metadata=p.metadata||v_metadata,updated_at=clock_timestamp()
+          WHERE p.id=v_id AND p.instance_id=v_instance;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Catalog row denied' USING ERRCODE='42501'; END IF;
+      END IF;
+    END IF;
+  ELSE
+    IF v_id IS NULL OR p_input - ARRAY['instance_id','id'] <> '{}'::jsonb THEN RAISE EXCEPTION 'Invalid delete' USING ERRCODE='22023'; END IF;
+    v_action:='DELETE';
+    IF p_operation='delete-category' THEN
+      v_resource:='STOREFRONT_CATEGORY';
+      -- Refuse preexisting corrupt cross-instance references before FK SET NULL.
+      IF EXISTS(SELECT 1 FROM public.neroxa_storefront_products p WHERE p.category_id=v_id AND p.instance_id<>v_instance) THEN
+        RAISE EXCEPTION 'Category reference scope mismatch' USING ERRCODE='42501'; END IF;
+      DELETE FROM public.neroxa_storefront_categories c WHERE c.id=v_id AND c.instance_id=v_instance;
+    ELSE
+      v_resource:='STOREFRONT_PRODUCT';
+      IF EXISTS(SELECT 1 FROM public.neroxa_storefront_product_addon_groups l JOIN public.neroxa_storefront_addon_groups g ON g.id=l.group_id
+        WHERE l.product_id=v_id AND g.instance_id<>v_instance) THEN
+        RAISE EXCEPTION 'Product link scope mismatch' USING ERRCODE='42501'; END IF;
+      DELETE FROM public.neroxa_storefront_products p WHERE p.id=v_id AND p.instance_id=v_instance;
+    END IF;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Catalog row denied' USING ERRCODE='42501'; END IF;
+  END IF;
+  v_audit:=public.record_neroxa_audit(v_action,v_resource,v_id,v_org,jsonb_build_object('instance_id',v_instance,'operation',p_operation));
+  IF v_audit IS NULL THEN RAISE EXCEPTION 'Audit required' USING ERRCODE='55000'; END IF;
+  RETURN jsonb_build_object('instance_id',v_instance,'id',v_id,'audit_id',v_audit,'committed',true);
+END
+$fn$;
+REVOKE ALL ON FUNCTION private.neroxa_master_catalog_v1(text,jsonb) FROM PUBLIC,anon,authenticated,service_role,neroxa_commercial_runtime,neroxa_commercial_admin_runtime;
+-- No grants until independent review; not a migration, not admitted.
+COMMIT;
+
+       OR coalesce(v_fields->>'max_selections','') !~ '^[0-9]{1,2}
+    IF p_input - ARRAY['instance_id','id','fields'] <> '{}'::jsonb THEN RAISE EXCEPTION 'Unexpected fields' USING ERRCODE='22023'; END IF;
+    v_fields:=p_input->'fields';
+    IF jsonb_typeof(v_fields) IS DISTINCT FROM 'object' OR v_fields->>'instance_id' IS DISTINCT FROM v_instance::text
+       OR jsonb_typeof(v_fields->'name') IS DISTINCT FROM 'string'
+       OR length(trim(v_fields->>'name')) NOT BETWEEN 1 AND 200
+       OR coalesce(v_fields->>'slug','') !~ '^[a-z0-9]+(-[a-z0-9]+)*$'
+       OR length(v_fields->>'slug')>200
+       OR jsonb_typeof(v_fields->'active') IS DISTINCT FROM 'boolean'
+       OR coalesce(v_fields->>'sort_order','') !~ '^[0-9]{1,7}$' THEN
+      RAISE EXCEPTION 'Invalid catalog fields' USING ERRCODE='22023';
+    END IF;
+    v_action:=CASE WHEN v_id IS NULL THEN 'CREATE' ELSE 'UPDATE' END;
+    IF p_operation='save-category' THEN
+      IF v_fields - ARRAY['instance_id','name','slug','description','image_url','sort_order','active','updated_at'] <> '{}'::jsonb THEN
+        RAISE EXCEPTION 'Unexpected category fields' USING ERRCODE='22023'; END IF;
+      v_resource:='STOREFRONT_CATEGORY';
+      IF v_id IS NULL THEN
+        INSERT INTO public.neroxa_storefront_categories(instance_id,name,slug,description,image_url,sort_order,active)
+        VALUES(v_instance,trim(v_fields->>'name'),v_fields->>'slug',v_fields->>'description',v_fields->>'image_url',
+          (v_fields->>'sort_order')::int,(v_fields->>'active')::boolean) RETURNING id INTO v_id;
+      ELSE
+        UPDATE public.neroxa_storefront_categories c SET name=trim(v_fields->>'name'),slug=v_fields->>'slug',
+          description=v_fields->>'description',image_url=v_fields->>'image_url',sort_order=(v_fields->>'sort_order')::int,
+          active=(v_fields->>'active')::boolean,updated_at=clock_timestamp()
+          WHERE c.id=v_id AND c.instance_id=v_instance;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Catalog row denied' USING ERRCODE='42501'; END IF;
+      END IF;
+    ELSE
+      IF v_fields - ARRAY['instance_id','category_id','name','slug','description','image_url','price','active','sort_order','metadata_patch','updated_at'] <> '{}'::jsonb THEN
+        RAISE EXCEPTION 'Unexpected product fields' USING ERRCODE='22023'; END IF;
+      v_category:=nullif(v_fields->>'category_id','')::uuid;
+      IF v_category IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.neroxa_storefront_categories c
+        WHERE c.id=v_category AND c.instance_id=v_instance) THEN
+        RAISE EXCEPTION 'Category scope denied' USING ERRCODE='42501'; END IF;
+      IF jsonb_typeof(v_fields->'price') IS DISTINCT FROM 'number' THEN RAISE EXCEPTION 'Invalid price' USING ERRCODE='22023'; END IF;
+      v_price:=(v_fields->>'price')::numeric;
+      IF v_price<0 OR v_price>99999999.99 OR v_price<>round(v_price,2) THEN RAISE EXCEPTION 'Invalid price' USING ERRCODE='22023'; END IF;
+      v_metadata:=v_fields->'metadata_patch';
+      IF jsonb_typeof(v_metadata) IS DISTINCT FROM 'object'
+        OR v_metadata - ARRAY['kind','featured','available','allow_half'] <> '{}'::jsonb
+        OR coalesce(v_metadata->>'kind','') NOT IN ('SIMPLE','PIZZA','BURGER','SIDE','DRINK','COMBO')
+        OR jsonb_typeof(v_metadata->'featured') IS DISTINCT FROM 'boolean'
+        OR jsonb_typeof(v_metadata->'available') IS DISTINCT FROM 'boolean'
+        OR jsonb_typeof(v_metadata->'allow_half') IS DISTINCT FROM 'boolean'
+        OR (v_metadata->>'kind'<>'PIZZA' AND (v_metadata->>'allow_half')::boolean) THEN
+        RAISE EXCEPTION 'Invalid metadata patch' USING ERRCODE='22023'; END IF;
+      v_resource:='STOREFRONT_PRODUCT';
+      IF v_id IS NULL THEN
+        INSERT INTO public.neroxa_storefront_products(instance_id,category_id,name,slug,description,image_url,price,sort_order,active,metadata)
+        VALUES(v_instance,v_category,trim(v_fields->>'name'),v_fields->>'slug',v_fields->>'description',v_fields->>'image_url',
+          v_price,(v_fields->>'sort_order')::int,(v_fields->>'active')::boolean,v_metadata) RETURNING id INTO v_id;
+      ELSE
+        UPDATE public.neroxa_storefront_products p SET category_id=v_category,name=trim(v_fields->>'name'),slug=v_fields->>'slug',
+          description=v_fields->>'description',image_url=v_fields->>'image_url',price=v_price,sort_order=(v_fields->>'sort_order')::int,
+          active=(v_fields->>'active')::boolean,metadata=p.metadata||v_metadata,updated_at=clock_timestamp()
+          WHERE p.id=v_id AND p.instance_id=v_instance;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Catalog row denied' USING ERRCODE='42501'; END IF;
+      END IF;
+    END IF;
+  ELSE
+    IF v_id IS NULL OR p_input - ARRAY['instance_id','id'] <> '{}'::jsonb THEN RAISE EXCEPTION 'Invalid delete' USING ERRCODE='22023'; END IF;
+    v_action:='DELETE';
+    IF p_operation='delete-category' THEN
+      v_resource:='STOREFRONT_CATEGORY';
+      -- Refuse preexisting corrupt cross-instance references before FK SET NULL.
+      IF EXISTS(SELECT 1 FROM public.neroxa_storefront_products p WHERE p.category_id=v_id AND p.instance_id<>v_instance) THEN
+        RAISE EXCEPTION 'Category reference scope mismatch' USING ERRCODE='42501'; END IF;
+      DELETE FROM public.neroxa_storefront_categories c WHERE c.id=v_id AND c.instance_id=v_instance;
+    ELSE
+      v_resource:='STOREFRONT_PRODUCT';
+      IF EXISTS(SELECT 1 FROM public.neroxa_storefront_product_addon_groups l JOIN public.neroxa_storefront_addon_groups g ON g.id=l.group_id
+        WHERE l.product_id=v_id AND g.instance_id<>v_instance) THEN
+        RAISE EXCEPTION 'Product link scope mismatch' USING ERRCODE='42501'; END IF;
+      DELETE FROM public.neroxa_storefront_products p WHERE p.id=v_id AND p.instance_id=v_instance;
+    END IF;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Catalog row denied' USING ERRCODE='42501'; END IF;
+  END IF;
+  v_audit:=public.record_neroxa_audit(v_action,v_resource,v_id,v_org,jsonb_build_object('instance_id',v_instance,'operation',p_operation));
+  IF v_audit IS NULL THEN RAISE EXCEPTION 'Audit required' USING ERRCODE='55000'; END IF;
+  RETURN jsonb_build_object('instance_id',v_instance,'id',v_id,'audit_id',v_audit,'committed',true);
+END
+$fn$;
+REVOKE ALL ON FUNCTION private.neroxa_master_catalog_v1(text,jsonb) FROM PUBLIC,anon,authenticated,service_role,neroxa_commercial_runtime,neroxa_commercial_admin_runtime;
+-- No grants until independent review; not a migration, not admitted.
+COMMIT;
+
+       OR coalesce(v_fields->>'sort_order','') !~ '^[0-9]{1,7}
+    IF p_input - ARRAY['instance_id','id','fields'] <> '{}'::jsonb THEN RAISE EXCEPTION 'Unexpected fields' USING ERRCODE='22023'; END IF;
+    v_fields:=p_input->'fields';
+    IF jsonb_typeof(v_fields) IS DISTINCT FROM 'object' OR v_fields->>'instance_id' IS DISTINCT FROM v_instance::text
+       OR jsonb_typeof(v_fields->'name') IS DISTINCT FROM 'string'
+       OR length(trim(v_fields->>'name')) NOT BETWEEN 1 AND 200
+       OR coalesce(v_fields->>'slug','') !~ '^[a-z0-9]+(-[a-z0-9]+)*$'
+       OR length(v_fields->>'slug')>200
+       OR jsonb_typeof(v_fields->'active') IS DISTINCT FROM 'boolean'
+       OR coalesce(v_fields->>'sort_order','') !~ '^[0-9]{1,7}$' THEN
+      RAISE EXCEPTION 'Invalid catalog fields' USING ERRCODE='22023';
+    END IF;
+    v_action:=CASE WHEN v_id IS NULL THEN 'CREATE' ELSE 'UPDATE' END;
+    IF p_operation='save-category' THEN
+      IF v_fields - ARRAY['instance_id','name','slug','description','image_url','sort_order','active','updated_at'] <> '{}'::jsonb THEN
+        RAISE EXCEPTION 'Unexpected category fields' USING ERRCODE='22023'; END IF;
+      v_resource:='STOREFRONT_CATEGORY';
+      IF v_id IS NULL THEN
+        INSERT INTO public.neroxa_storefront_categories(instance_id,name,slug,description,image_url,sort_order,active)
+        VALUES(v_instance,trim(v_fields->>'name'),v_fields->>'slug',v_fields->>'description',v_fields->>'image_url',
+          (v_fields->>'sort_order')::int,(v_fields->>'active')::boolean) RETURNING id INTO v_id;
+      ELSE
+        UPDATE public.neroxa_storefront_categories c SET name=trim(v_fields->>'name'),slug=v_fields->>'slug',
+          description=v_fields->>'description',image_url=v_fields->>'image_url',sort_order=(v_fields->>'sort_order')::int,
+          active=(v_fields->>'active')::boolean,updated_at=clock_timestamp()
+          WHERE c.id=v_id AND c.instance_id=v_instance;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Catalog row denied' USING ERRCODE='42501'; END IF;
+      END IF;
+    ELSE
+      IF v_fields - ARRAY['instance_id','category_id','name','slug','description','image_url','price','active','sort_order','metadata_patch','updated_at'] <> '{}'::jsonb THEN
+        RAISE EXCEPTION 'Unexpected product fields' USING ERRCODE='22023'; END IF;
+      v_category:=nullif(v_fields->>'category_id','')::uuid;
+      IF v_category IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.neroxa_storefront_categories c
+        WHERE c.id=v_category AND c.instance_id=v_instance) THEN
+        RAISE EXCEPTION 'Category scope denied' USING ERRCODE='42501'; END IF;
+      IF jsonb_typeof(v_fields->'price') IS DISTINCT FROM 'number' THEN RAISE EXCEPTION 'Invalid price' USING ERRCODE='22023'; END IF;
+      v_price:=(v_fields->>'price')::numeric;
+      IF v_price<0 OR v_price>99999999.99 OR v_price<>round(v_price,2) THEN RAISE EXCEPTION 'Invalid price' USING ERRCODE='22023'; END IF;
+      v_metadata:=v_fields->'metadata_patch';
+      IF jsonb_typeof(v_metadata) IS DISTINCT FROM 'object'
+        OR v_metadata - ARRAY['kind','featured','available','allow_half'] <> '{}'::jsonb
+        OR coalesce(v_metadata->>'kind','') NOT IN ('SIMPLE','PIZZA','BURGER','SIDE','DRINK','COMBO')
+        OR jsonb_typeof(v_metadata->'featured') IS DISTINCT FROM 'boolean'
+        OR jsonb_typeof(v_metadata->'available') IS DISTINCT FROM 'boolean'
+        OR jsonb_typeof(v_metadata->'allow_half') IS DISTINCT FROM 'boolean'
+        OR (v_metadata->>'kind'<>'PIZZA' AND (v_metadata->>'allow_half')::boolean) THEN
+        RAISE EXCEPTION 'Invalid metadata patch' USING ERRCODE='22023'; END IF;
+      v_resource:='STOREFRONT_PRODUCT';
+      IF v_id IS NULL THEN
+        INSERT INTO public.neroxa_storefront_products(instance_id,category_id,name,slug,description,image_url,price,sort_order,active,metadata)
+        VALUES(v_instance,v_category,trim(v_fields->>'name'),v_fields->>'slug',v_fields->>'description',v_fields->>'image_url',
+          v_price,(v_fields->>'sort_order')::int,(v_fields->>'active')::boolean,v_metadata) RETURNING id INTO v_id;
+      ELSE
+        UPDATE public.neroxa_storefront_products p SET category_id=v_category,name=trim(v_fields->>'name'),slug=v_fields->>'slug',
+          description=v_fields->>'description',image_url=v_fields->>'image_url',price=v_price,sort_order=(v_fields->>'sort_order')::int,
+          active=(v_fields->>'active')::boolean,metadata=p.metadata||v_metadata,updated_at=clock_timestamp()
+          WHERE p.id=v_id AND p.instance_id=v_instance;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Catalog row denied' USING ERRCODE='42501'; END IF;
+      END IF;
+    END IF;
+  ELSE
+    IF v_id IS NULL OR p_input - ARRAY['instance_id','id'] <> '{}'::jsonb THEN RAISE EXCEPTION 'Invalid delete' USING ERRCODE='22023'; END IF;
+    v_action:='DELETE';
+    IF p_operation='delete-category' THEN
+      v_resource:='STOREFRONT_CATEGORY';
+      -- Refuse preexisting corrupt cross-instance references before FK SET NULL.
+      IF EXISTS(SELECT 1 FROM public.neroxa_storefront_products p WHERE p.category_id=v_id AND p.instance_id<>v_instance) THEN
+        RAISE EXCEPTION 'Category reference scope mismatch' USING ERRCODE='42501'; END IF;
+      DELETE FROM public.neroxa_storefront_categories c WHERE c.id=v_id AND c.instance_id=v_instance;
+    ELSE
+      v_resource:='STOREFRONT_PRODUCT';
+      IF EXISTS(SELECT 1 FROM public.neroxa_storefront_product_addon_groups l JOIN public.neroxa_storefront_addon_groups g ON g.id=l.group_id
+        WHERE l.product_id=v_id AND g.instance_id<>v_instance) THEN
+        RAISE EXCEPTION 'Product link scope mismatch' USING ERRCODE='42501'; END IF;
+      DELETE FROM public.neroxa_storefront_products p WHERE p.id=v_id AND p.instance_id=v_instance;
+    END IF;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Catalog row denied' USING ERRCODE='42501'; END IF;
+  END IF;
+  v_audit:=public.record_neroxa_audit(v_action,v_resource,v_id,v_org,jsonb_build_object('instance_id',v_instance,'operation',p_operation));
+  IF v_audit IS NULL THEN RAISE EXCEPTION 'Audit required' USING ERRCODE='55000'; END IF;
+  RETURN jsonb_build_object('instance_id',v_instance,'id',v_id,'audit_id',v_audit,'committed',true);
+END
+$fn$;
+REVOKE ALL ON FUNCTION private.neroxa_master_catalog_v1(text,jsonb) FROM PUBLIC,anon,authenticated,service_role,neroxa_commercial_runtime,neroxa_commercial_admin_runtime;
+-- No grants until independent review; not a migration, not admitted.
+COMMIT;
+
+       OR jsonb_typeof(v_fields->'addons') IS DISTINCT FROM 'array'
+       OR jsonb_typeof(v_fields->'product_ids') IS DISTINCT FROM 'array' THEN
+      RAISE EXCEPTION 'Invalid group fields' USING ERRCODE='22023';
+    END IF;
+    v_min:=(v_fields->>'min_selections')::int;
+    v_max:=(v_fields->>'max_selections')::int;
+    v_required:=(v_fields->>'required')::boolean;
+    v_active:=(v_fields->>'active')::boolean;
+    IF v_max<greatest(v_min,CASE WHEN v_required THEN 1 ELSE 0 END,1)
+       OR v_max>50 OR jsonb_array_length(v_fields->'addons')>100
+       OR jsonb_array_length(v_fields->'product_ids')>200
+       OR (NOT v_active AND jsonb_array_length(v_fields->'product_ids')>0) THEN
+      RAISE EXCEPTION 'Invalid group limits or inactive links' USING ERRCODE='22023';
+    END IF;
+    -- Validate every product before writing. No cross-store link or duplicate.
+    FOR v_entry IN SELECT value FROM jsonb_array_elements(v_fields->'product_ids') LOOP
+      IF jsonb_typeof(v_entry) IS DISTINCT FROM 'string' THEN
+        RAISE EXCEPTION 'Invalid product identity' USING ERRCODE='22023'; END IF;
+      v_product:=(v_entry#>>'{}')::uuid;
+      IF v_product=ANY(v_products) OR NOT EXISTS(SELECT 1 FROM public.neroxa_storefront_products p
+        WHERE p.id=v_product AND p.instance_id=v_instance) THEN
+        RAISE EXCEPTION 'Product link scope denied' USING ERRCODE='42501'; END IF;
+      v_products:=array_append(v_products,v_product);
+    END LOOP;
+    v_action:=CASE WHEN v_id IS NULL THEN 'CREATE' ELSE 'UPDATE' END;
+    v_resource:='STOREFRONT_ADDON_GROUP';
+    IF v_id IS NULL THEN
+      INSERT INTO public.neroxa_storefront_addon_groups(instance_id,name,required,min_selections,max_selections,active,sort_order)
+      VALUES(v_instance,trim(v_fields->>'name'),v_required,v_min,v_max,v_active,(v_fields->>'sort_order')::int)
+      RETURNING id INTO v_group;
+    ELSE
+      UPDATE public.neroxa_storefront_addon_groups g SET name=trim(v_fields->>'name'),
+        required=v_required,min_selections=v_min,max_selections=v_max,active=v_active,
+        sort_order=(v_fields->>'sort_order')::int,updated_at=clock_timestamp()
+      WHERE g.id=v_id AND g.instance_id=v_instance RETURNING g.id INTO v_group;
+      IF NOT FOUND THEN RAISE EXCEPTION 'Group scope denied' USING ERRCODE='42501'; END IF;
+      IF EXISTS(SELECT 1 FROM public.neroxa_storefront_product_addon_groups l
+        JOIN public.neroxa_storefront_products p ON p.id=l.product_id
+        WHERE l.group_id=v_group AND p.instance_id<>v_instance) THEN
+        RAISE EXCEPTION 'Existing group link scope mismatch' USING ERRCODE='42501'; END IF;
+    END IF;
+    FOR v_entry IN SELECT value FROM jsonb_array_elements(v_fields->'addons') LOOP
+      IF jsonb_typeof(v_entry) IS DISTINCT FROM 'object'
+         OR v_entry - ARRAY['id','name','price_delta','active','sort_order'] <> '{}'::jsonb
+         OR jsonb_typeof(v_entry->'name') IS DISTINCT FROM 'string'
+         OR length(trim(v_entry->>'name')) NOT BETWEEN 1 AND 200
+         OR jsonb_typeof(v_entry->'price_delta') IS DISTINCT FROM 'number'
+         OR jsonb_typeof(v_entry->'active') IS DISTINCT FROM 'boolean'
+         OR coalesce(v_entry->>'sort_order','') !~ '^[0-9]{1,7}
+    IF p_input - ARRAY['instance_id','id','fields'] <> '{}'::jsonb THEN RAISE EXCEPTION 'Unexpected fields' USING ERRCODE='22023'; END IF;
+    v_fields:=p_input->'fields';
+    IF jsonb_typeof(v_fields) IS DISTINCT FROM 'object' OR v_fields->>'instance_id' IS DISTINCT FROM v_instance::text
+       OR jsonb_typeof(v_fields->'name') IS DISTINCT FROM 'string'
+       OR length(trim(v_fields->>'name')) NOT BETWEEN 1 AND 200
+       OR coalesce(v_fields->>'slug','') !~ '^[a-z0-9]+(-[a-z0-9]+)*$'
+       OR length(v_fields->>'slug')>200
+       OR jsonb_typeof(v_fields->'active') IS DISTINCT FROM 'boolean'
+       OR coalesce(v_fields->>'sort_order','') !~ '^[0-9]{1,7}$' THEN
+      RAISE EXCEPTION 'Invalid catalog fields' USING ERRCODE='22023';
+    END IF;
+    v_action:=CASE WHEN v_id IS NULL THEN 'CREATE' ELSE 'UPDATE' END;
+    IF p_operation='save-category' THEN
+      IF v_fields - ARRAY['instance_id','name','slug','description','image_url','sort_order','active','updated_at'] <> '{}'::jsonb THEN
+        RAISE EXCEPTION 'Unexpected category fields' USING ERRCODE='22023'; END IF;
+      v_resource:='STOREFRONT_CATEGORY';
+      IF v_id IS NULL THEN
+        INSERT INTO public.neroxa_storefront_categories(instance_id,name,slug,description,image_url,sort_order,active)
+        VALUES(v_instance,trim(v_fields->>'name'),v_fields->>'slug',v_fields->>'description',v_fields->>'image_url',
+          (v_fields->>'sort_order')::int,(v_fields->>'active')::boolean) RETURNING id INTO v_id;
+      ELSE
+        UPDATE public.neroxa_storefront_categories c SET name=trim(v_fields->>'name'),slug=v_fields->>'slug',
+          description=v_fields->>'description',image_url=v_fields->>'image_url',sort_order=(v_fields->>'sort_order')::int,
+          active=(v_fields->>'active')::boolean,updated_at=clock_timestamp()
+          WHERE c.id=v_id AND c.instance_id=v_instance;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Catalog row denied' USING ERRCODE='42501'; END IF;
+      END IF;
+    ELSE
+      IF v_fields - ARRAY['instance_id','category_id','name','slug','description','image_url','price','active','sort_order','metadata_patch','updated_at'] <> '{}'::jsonb THEN
+        RAISE EXCEPTION 'Unexpected product fields' USING ERRCODE='22023'; END IF;
+      v_category:=nullif(v_fields->>'category_id','')::uuid;
+      IF v_category IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.neroxa_storefront_categories c
+        WHERE c.id=v_category AND c.instance_id=v_instance) THEN
+        RAISE EXCEPTION 'Category scope denied' USING ERRCODE='42501'; END IF;
+      IF jsonb_typeof(v_fields->'price') IS DISTINCT FROM 'number' THEN RAISE EXCEPTION 'Invalid price' USING ERRCODE='22023'; END IF;
+      v_price:=(v_fields->>'price')::numeric;
+      IF v_price<0 OR v_price>99999999.99 OR v_price<>round(v_price,2) THEN RAISE EXCEPTION 'Invalid price' USING ERRCODE='22023'; END IF;
+      v_metadata:=v_fields->'metadata_patch';
+      IF jsonb_typeof(v_metadata) IS DISTINCT FROM 'object'
+        OR v_metadata - ARRAY['kind','featured','available','allow_half'] <> '{}'::jsonb
+        OR coalesce(v_metadata->>'kind','') NOT IN ('SIMPLE','PIZZA','BURGER','SIDE','DRINK','COMBO')
+        OR jsonb_typeof(v_metadata->'featured') IS DISTINCT FROM 'boolean'
+        OR jsonb_typeof(v_metadata->'available') IS DISTINCT FROM 'boolean'
+        OR jsonb_typeof(v_metadata->'allow_half') IS DISTINCT FROM 'boolean'
+        OR (v_metadata->>'kind'<>'PIZZA' AND (v_metadata->>'allow_half')::boolean) THEN
+        RAISE EXCEPTION 'Invalid metadata patch' USING ERRCODE='22023'; END IF;
+      v_resource:='STOREFRONT_PRODUCT';
+      IF v_id IS NULL THEN
+        INSERT INTO public.neroxa_storefront_products(instance_id,category_id,name,slug,description,image_url,price,sort_order,active,metadata)
+        VALUES(v_instance,v_category,trim(v_fields->>'name'),v_fields->>'slug',v_fields->>'description',v_fields->>'image_url',
+          v_price,(v_fields->>'sort_order')::int,(v_fields->>'active')::boolean,v_metadata) RETURNING id INTO v_id;
+      ELSE
+        UPDATE public.neroxa_storefront_products p SET category_id=v_category,name=trim(v_fields->>'name'),slug=v_fields->>'slug',
+          description=v_fields->>'description',image_url=v_fields->>'image_url',price=v_price,sort_order=(v_fields->>'sort_order')::int,
+          active=(v_fields->>'active')::boolean,metadata=p.metadata||v_metadata,updated_at=clock_timestamp()
+          WHERE p.id=v_id AND p.instance_id=v_instance;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Catalog row denied' USING ERRCODE='42501'; END IF;
+      END IF;
+    END IF;
+  ELSE
+    IF v_id IS NULL OR p_input - ARRAY['instance_id','id'] <> '{}'::jsonb THEN RAISE EXCEPTION 'Invalid delete' USING ERRCODE='22023'; END IF;
+    v_action:='DELETE';
+    IF p_operation='delete-category' THEN
+      v_resource:='STOREFRONT_CATEGORY';
+      -- Refuse preexisting corrupt cross-instance references before FK SET NULL.
+      IF EXISTS(SELECT 1 FROM public.neroxa_storefront_products p WHERE p.category_id=v_id AND p.instance_id<>v_instance) THEN
+        RAISE EXCEPTION 'Category reference scope mismatch' USING ERRCODE='42501'; END IF;
+      DELETE FROM public.neroxa_storefront_categories c WHERE c.id=v_id AND c.instance_id=v_instance;
+    ELSE
+      v_resource:='STOREFRONT_PRODUCT';
+      IF EXISTS(SELECT 1 FROM public.neroxa_storefront_product_addon_groups l JOIN public.neroxa_storefront_addon_groups g ON g.id=l.group_id
+        WHERE l.product_id=v_id AND g.instance_id<>v_instance) THEN
+        RAISE EXCEPTION 'Product link scope mismatch' USING ERRCODE='42501'; END IF;
+      DELETE FROM public.neroxa_storefront_products p WHERE p.id=v_id AND p.instance_id=v_instance;
+    END IF;
+    IF NOT FOUND THEN RAISE EXCEPTION 'Catalog row denied' USING ERRCODE='42501'; END IF;
+  END IF;
+  v_audit:=public.record_neroxa_audit(v_action,v_resource,v_id,v_org,jsonb_build_object('instance_id',v_instance,'operation',p_operation));
+  IF v_audit IS NULL THEN RAISE EXCEPTION 'Audit required' USING ERRCODE='55000'; END IF;
+  RETURN jsonb_build_object('instance_id',v_instance,'id',v_id,'audit_id',v_audit,'committed',true);
+END
+$fn$;
+REVOKE ALL ON FUNCTION private.neroxa_master_catalog_v1(text,jsonb) FROM PUBLIC,anon,authenticated,service_role,neroxa_commercial_runtime,neroxa_commercial_admin_runtime;
+-- No grants until independent review; not a migration, not admitted.
+COMMIT;
+ THEN
+        RAISE EXCEPTION 'Invalid addon fields' USING ERRCODE='22023'; END IF;
+      v_price:=(v_entry->>'price_delta')::numeric;
+      IF v_price<0 OR v_price>99999999.99 OR v_price<>round(v_price,2) THEN
+        RAISE EXCEPTION 'Invalid addon price' USING ERRCODE='22023'; END IF;
+      v_addon:=nullif(v_entry->>'id','')::uuid;
+      IF v_addon IS NULL THEN
+        INSERT INTO public.neroxa_storefront_addons(group_id,name,price_delta,active,sort_order)
+        VALUES(v_group,trim(v_entry->>'name'),v_price,(v_entry->>'active')::boolean,(v_entry->>'sort_order')::int)
+        RETURNING id INTO v_addon;
+      ELSE
+        IF v_addon=ANY(v_seen) THEN RAISE EXCEPTION 'Duplicate addon identity' USING ERRCODE='22023'; END IF;
+        UPDATE public.neroxa_storefront_addons a SET name=trim(v_entry->>'name'),price_delta=v_price,
+          active=(v_entry->>'active')::boolean,sort_order=(v_entry->>'sort_order')::int,updated_at=clock_timestamp()
+        WHERE a.id=v_addon AND a.group_id=v_group;
+        IF NOT FOUND THEN RAISE EXCEPTION 'Addon scope denied' USING ERRCODE='42501'; END IF;
+      END IF;
+      v_seen:=array_append(v_seen,v_addon);
+    END LOOP;
+    -- Omitted existing addons are retired, not physically deleted.
+    UPDATE public.neroxa_storefront_addons a SET active=false,updated_at=clock_timestamp()
+      WHERE a.group_id=v_group AND a.active AND NOT(a.id=ANY(v_seen));
+    SELECT count(*) INTO v_choices FROM public.neroxa_storefront_addons a WHERE a.group_id=v_group AND a.active;
+    IF cardinality(v_products)>0 AND v_choices<greatest(v_min,CASE WHEN v_required THEN 1 ELSE 0 END) THEN
+      RAISE EXCEPTION 'Insufficient active addon choices' USING ERRCODE='22023'; END IF;
+    DELETE FROM public.neroxa_storefront_product_addon_groups l
+      WHERE l.group_id=v_group AND NOT(l.product_id=ANY(v_products));
+    INSERT INTO public.neroxa_storefront_product_addon_groups(product_id,group_id,sort_order)
+      SELECT x.product_id,v_group,(v_fields->>'sort_order')::int FROM unnest(v_products) AS x(product_id)
+      ON CONFLICT(product_id,group_id) DO UPDATE SET sort_order=excluded.sort_order;
+    v_id:=v_group;
   ELSIF p_operation IN ('save-category','save-product') THEN
     IF p_input - ARRAY['instance_id','id','fields'] <> '{}'::jsonb THEN RAISE EXCEPTION 'Unexpected fields' USING ERRCODE='22023'; END IF;
     v_fields:=p_input->'fields';

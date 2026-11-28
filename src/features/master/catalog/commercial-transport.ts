@@ -10,7 +10,8 @@ type Operation =
   | "save-category"
   | "delete-category"
   | "save-product"
-  | "delete-product";
+  | "delete-product"
+  | "save-group";
 
 type Result = {
   active: boolean;
@@ -18,6 +19,9 @@ type Result = {
   instances: Row[];
   categories: Row[];
   products: Row[];
+  addon_groups: Row[];
+  addons: Row[];
+  product_addon_groups: Row[];
   storefront_theme: string | null;
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -44,9 +48,8 @@ export async function commercialCatalogRequest(operation: Operation, input: Row)
     throw new Error("Loja inválida.");
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session?.access_token) throw new Error("Sessão administrativa necessária.");
-  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), (v) =>
-    v.toString(16).padStart(2, "0"),
-  ).join("");
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const nonce = Array.from(bytes, (v) => v.toString(16).padStart(2, "0")).join("");
   const response = await fetch("/api/commercial/master/catalog/" + operation, {
     method: "POST",
     credentials: "same-origin",
@@ -68,6 +71,9 @@ export async function commercialCatalogRequest(operation: Operation, input: Row)
     instances: [],
     categories: [],
     products: [],
+    addon_groups: [],
+    addons: [],
+    product_addon_groups: [],
     storefront_theme: null,
   };
   if (operation === "access") {
@@ -93,7 +99,26 @@ export async function commercialCatalogRequest(operation: Operation, input: Row)
       throw new Error("Catálogo fora da loja.");
     if (result.storefront_theme !== null && typeof result.storefront_theme !== "string")
       throw new Error("Tema inválido.");
-    return { ...empty, categories, products, storefront_theme: result.storefront_theme };
+    const addon_groups = rows(result.addon_groups);
+    const addons = rows(result.addons);
+    const product_addon_groups = rows(result.product_addon_groups);
+    const groups = new Set(addon_groups.map((g) => g.id));
+    const productIds = new Set(products.map((p) => p.id));
+    if (
+      addon_groups.some((g) => g.instance_id !== input.instance_id) ||
+      addons.some((a) => !groups.has(a.group_id)) ||
+      product_addon_groups.some((l) => !groups.has(l.group_id) || !productIds.has(l.product_id))
+    )
+      throw new Error("Grupo ou vínculo fora da loja.");
+    return {
+      ...empty,
+      categories,
+      products,
+      addon_groups,
+      addons,
+      product_addon_groups,
+      storefront_theme: result.storefront_theme,
+    };
   }
   if (result.committed !== true || !UUID.test(String(result.audit_id)))
     throw new Error("Mutação não confirmada.");
