@@ -42,3 +42,7 @@ jobs:
             docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < "audits/runtime-review/$file"
           done
           echo COMMERCIAL_SQL_EXECUTED=NO
+      - name: Verify dedicated catalog runtime NOLOGIN ACL in same disposable service
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.pg.id }}
+        run: bash audits/runtime-review/test-master-catalog-role.sh "$FIXTURE_CONTAINER"
