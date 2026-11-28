@@ -17,6 +17,7 @@ import { MasterShell } from "@/features/master/shell/MasterShell";
 import { canPerform } from "@/features/master/permissions";
 import type { NeroxaPlatformRole } from "@/features/master/clients/services";
 import { commercialCatalogRequest } from "@/features/master/catalog/commercial-transport";
+import { GroupEditor, type GroupSnapshot } from "@/features/master/catalog/GroupEditor";
 
 export const Route = createFileRoute("/master-catalogo")({ component: MasterCatalogo });
 
@@ -127,6 +128,8 @@ function MasterCatalogo() {
   const [instanceId, setInstanceId] = useState("");
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [groupSnapshot, setGroupSnapshot] = useState<GroupSnapshot | null>(null);
+  const groupSaving = useRef(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -151,6 +154,7 @@ function MasterCatalogo() {
     setInstances(next.filter((item) => item.status !== "ARCHIVED"));
     if (!instanceId && next.length)
       setInstanceId(next.find((item) => item.status === "ACTIVE")?.id ?? next[0].id);
+    if (!next.length) setLoading(false);
   };
 
   const loadCatalog = async (id: string) => {
@@ -159,6 +163,7 @@ function MasterCatalogo() {
     loadedCatalog.current = null;
     setCategories([]);
     setProducts([]);
+    setGroupSnapshot(null);
     setLoading(true);
     setError(null);
     try {
@@ -168,6 +173,11 @@ function MasterCatalogo() {
       setStorefrontTheme(STOREFRONT_THEMES.some((t) => t.id === theme) ? theme! : "neroxa-classic");
       setCategories(result.categories as Category[]);
       setProducts(result.products as Product[]);
+      setGroupSnapshot({
+        groups: result.addon_groups,
+        addons: result.addons,
+        links: result.product_addon_groups,
+      });
       loadedCatalog.current = id;
     } catch (cause) {
       if (request === catalogRequest.current)
@@ -447,10 +457,12 @@ function MasterCatalogo() {
               value={instanceId}
               disabled={saving || savingTheme || loading}
               onChange={(e) => {
+                if (groupSaving.current) return;
                 ++catalogRequest.current;
                 loadedCatalog.current = null;
                 setCategories([]);
                 setProducts([]);
+                setGroupSnapshot(null);
                 setLoading(true);
                 resetCategory();
                 resetProduct();
@@ -473,6 +485,38 @@ function MasterCatalogo() {
               <X className="h-4 w-4" />
             </button>
           </Card>
+        )}
+        {instance && groupSnapshot && loadedCatalog.current === instance.id && (
+          <GroupEditor
+            key={instance.id}
+            snapshot={groupSnapshot}
+            products={products}
+            disabled={loading || saving || savingTheme || !canPerform(role, "manageCatalog")}
+            onSave={async (id, fields) => {
+              if (
+                groupSaving.current ||
+                loading ||
+                saving ||
+                savingTheme ||
+                loadedCatalog.current !== instance.id ||
+                !canPerform(role, "manageCatalog")
+              )
+                throw new Error("Catálogo indisponível para alteração.");
+              groupSaving.current = true;
+              setSaving(true);
+              try {
+                await commercialCatalogRequest("save-group", {
+                  instance_id: instance.id,
+                  id,
+                  fields,
+                });
+                await loadCatalog(instance.id);
+              } finally {
+                groupSaving.current = false;
+                setSaving(false);
+              }
+            }}
+          />
         )}
         {instance && (
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_390px]">
