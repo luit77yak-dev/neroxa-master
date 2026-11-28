@@ -29,9 +29,11 @@ jobs:
       - name: Format check (non-mutating)
         run: npx prettier --check .
 
-      - name: Show exact catalog formatting diff on failure
+      - name: Show exact transport formatting diff on failure
         if: ${{ failure() && steps.dependencies.outcome == 'success' }}
-        run: npx prettier src/features/master/catalog/commercial-transport.ts | diff -u src/features/master/catalog/commercial-transport.ts - || true
+        run: |
+          npx prettier src/features/master/catalog/commercial-transport.ts | diff -u src/features/master/catalog/commercial-transport.ts - || true
+          npx prettier src/features/master/clients/onboarding-transport.ts | diff -u src/features/master/clients/onboarding-transport.ts - || true
 
       - name: Lint
         # Report lint even when format fails; never waive the failing format check.
