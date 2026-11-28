@@ -30,7 +30,7 @@ assert_absent() {
 expect_failure() {
   local file="$1" expected="$2"
   if db < "$file" > "$tmp/error" 2>&1; then echo UNEXPECTED_SUCCESS; exit 1; fi
-  grep -F "$expected" "$tmp/error" >/dev/null
+  if ! grep -F "$expected" "$tmp/error" >/dev/null; then cat "$tmp/error" >&2; exit 1; fi
   assert_absent
 }
 expect_failure "$candidate" 'Admin function preimage mismatch'
@@ -55,6 +55,10 @@ db -c 'GRANT SELECT ON public.fixture_private TO PUBLIC'
 expect_failure "$tmp/synthetic.sql" 'Unexpected direct application table privileges'
 db -c 'REVOKE SELECT ON public.fixture_private FROM PUBLIC'
 echo TABLE_ACL_ATOMIC_ROLLBACK=PASS
+db -c 'GRANT USAGE ON SEQUENCE public.fixture_private_id_seq TO PUBLIC'
+expect_failure "$tmp/synthetic.sql" 'Unexpected application sequence privileges'
+db -c 'REVOKE USAGE ON SEQUENCE public.fixture_private_id_seq FROM PUBLIC'
+echo SEQUENCE_ACL_ATOMIC_ROLLBACK=PASS
 db < "$tmp/synthetic.sql"
 [[ "$(db -Atc "SELECT count(*) FROM pg_roles WHERE rolname='neroxa_commercial_admin_runtime' AND NOT rolcanlogin AND NOT rolinherit AND NOT rolsuper AND NOT rolbypassrls AND rolconnlimit=5")" = 1 ]]
 [[ "$(db -Atc "SELECT count(*) FROM pg_auth_members a JOIN pg_roles r ON r.oid=a.roleid JOIN pg_roles m ON m.oid=a.member WHERE r.rolname='neroxa_commercial_admin_runtime' AND m.rolname='postgres' AND a.grantor=10 AND a.admin_option AND NOT a.inherit_option AND NOT a.set_option")" = 1 ]]
