@@ -12,8 +12,7 @@ type Operation =
   | "activate-contract";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const uuid = (value: unknown): value is string =>
-  typeof value === "string" && UUID.test(value);
+const uuid = (value: unknown): value is string => typeof value === "string" && UUID.test(value);
 const row = (value: unknown): value is Row =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -64,15 +63,14 @@ export async function salesRequest(operation: Operation, input: Row) {
     !uuid(result.subscription_id)
   )
     throw new Error("Assinatura inválida.");
-  return { id: result.id, subscription_id: uuid(result.subscription_id) ? result.subscription_id : null };
+  return {
+    id: result.id,
+    subscription_id: uuid(result.subscription_id) ? result.subscription_id : null,
+  };
 }
 
 function rows(value: unknown): Row[] {
-  if (
-    !Array.isArray(value) ||
-    value.length > 1000 ||
-    !value.every((x) => row(x) && uuid(x.id))
-  )
+  if (!Array.isArray(value) || value.length > 1000 || !value.every((x) => row(x) && uuid(x.id)))
     throw new Error("Lista inválida.");
   return value;
 }

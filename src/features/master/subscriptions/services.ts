@@ -1,4 +1,3 @@
-import { salesRequest } from "@/features/master/commercial/private-sales-transport";
 import { supabase } from "@/integrations/supabase/client";
 import { recordNeroxaAudit } from "@/features/master/clients/services";
 import type { BillingInterval, SubscriptionOverview, SubscriptionStatus } from "./types";
@@ -176,10 +175,20 @@ export async function listActivatableSubscriptionContracts(): Promise<
 
 export async function createSubscription(input: { contractId: string }) {
   if (!input.contractId) throw new Error("Contrato não informado.");
-  const result = await salesRequest("activate-contract", { id: input.contractId });
-  if (!result.subscription_id)
-    throw new Error("Contrato ativado sem assinatura recorrente. Verifique o modelo comercial.");
-  return result.subscription_id;
+
+  const { data: subscriptionId, error } = await supabase.rpc(
+    "activate_neroxa_contract_and_subscription",
+    { p_contract_id: input.contractId },
+  );
+
+  if (error) throw new Error(error.message);
+  if (!subscriptionId) {
+    throw new Error(
+      "O contrato foi ativado sem gerar uma assinatura recorrente. Verifique o modelo comercial.",
+    );
+  }
+
+  return subscriptionId;
 }
 
 export async function updateSubscriptionStatus(

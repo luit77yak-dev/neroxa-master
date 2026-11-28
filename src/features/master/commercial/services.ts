@@ -1,9 +1,5 @@
 import { salesRequest, salesOverview } from "./private-sales-transport";
-import type {
-  CommercialOverview,
-  ProposalStatus,
-  ContractStatus,
-} from "./types";
+import type { CommercialOverview, ProposalStatus, ContractStatus } from "./types";
 
 const PROPOSAL_TRANSITIONS: Record<ProposalStatus, ProposalStatus[]> = {
   DRAFT: ["SENT", "CANCELLED"],

@@ -34,6 +34,7 @@ jobs:
         run: |
           npx prettier src/features/master/catalog/commercial-transport.ts | diff -u src/features/master/catalog/commercial-transport.ts - || true
           npx prettier src/features/master/clients/onboarding-transport.ts | diff -u src/features/master/clients/onboarding-transport.ts - || true
+          npx prettier src/features/master/commercial/private-sales-transport.ts | diff -u src/features/master/commercial/private-sales-transport.ts - || true
 
       - name: Lint
         # Report lint even when format fails; never waive the failing format check.
