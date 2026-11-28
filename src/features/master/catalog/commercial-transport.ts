@@ -44,8 +44,8 @@ function rows(value: unknown): Row[] {
 export async function commercialCatalogRequest(operation: Operation, input: Row): Promise<Result> {
   if (typeof window === "undefined" || window.location.protocol !== "https:")
     throw new Error("Origem comercial privada necessária.");
-  if (operation !== "access" && operation !== "instances" && !UUID.test(String(input.instance_id)))
-    throw new Error("Loja inválida.");
+  const scoped = operation !== "access" && operation !== "instances";
+  if (scoped && !UUID.test(String(input.instance_id))) throw new Error("Loja inválida.");
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session?.access_token) throw new Error("Sessão administrativa necessária.");
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -79,14 +79,14 @@ export async function commercialCatalogRequest(operation: Operation, input: Row)
   if (operation === "access") {
     const role = result.role;
     const knownRoles = ["SUPER_ADMIN", "ADMIN", "FINANCE", "SUPPORT"];
-    if (typeof result.active !== "boolean" || (role !== null && !knownRoles.includes(String(role))))
-      throw new Error("Acesso inválido.");
+    if (typeof result.active !== "boolean") throw new Error("Acesso inválido.");
+    if (role !== null && !knownRoles.includes(String(role))) throw new Error("Acesso inválido.");
     return { ...empty, active: result.active, role: role as NeroxaPlatformRole | null };
   }
   if (operation === "instances") {
     const instances = rows(result.instances);
-    if (instances.some((row) => !UUID.test(String(row.id)) || row.status === "ARCHIVED"))
-      throw new Error("Instâncias inválidas.");
+    const invalid = instances.some((row) => !UUID.test(String(row.id)) || row.status === "ARCHIVED");
+    if (invalid) throw new Error("Instâncias inválidas.");
     return { ...empty, instances };
   }
   if (result.instance_id !== input.instance_id) throw new Error("Resposta fora da loja.");
@@ -95,8 +95,8 @@ export async function commercialCatalogRequest(operation: Operation, input: Row)
     const products = rows(result.products);
     if ([...categories, ...products].some((row) => row.instance_id !== input.instance_id))
       throw new Error("Catálogo fora da loja.");
-    if (result.storefront_theme !== null && typeof result.storefront_theme !== "string")
-      throw new Error("Tema inválido.");
+    const theme = result.storefront_theme;
+    if (theme !== null && typeof theme !== "string") throw new Error("Tema inválido.");
     const addon_groups = rows(result.addon_groups);
     const addons = rows(result.addons);
     const product_addon_groups = rows(result.product_addon_groups);
@@ -115,7 +115,7 @@ export async function commercialCatalogRequest(operation: Operation, input: Row)
       addon_groups,
       addons,
       product_addon_groups,
-      storefront_theme: result.storefront_theme,
+      storefront_theme: theme,
     };
   }
   if (result.committed !== true || !UUID.test(String(result.audit_id)))
