@@ -20,7 +20,7 @@ type Result = {
   products: Row[];
   storefront_theme: string | null;
 };
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function record(value: unknown): Row {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -33,7 +33,8 @@ function rows(value: unknown): Row[] {
   return value.map(record);
 }
 
-/** No generic SQL/table/RPC proxy. The Worker must verify Auth, Access and store scope.
+/**
+ * No generic SQL/table/RPC proxy. The Worker must verify Auth, Access and store scope.
  * All mutations must commit the database audit atomically before returning a receipt.
  */
 export async function commercialCatalogRequest(operation: Operation, input: Row): Promise<Result> {

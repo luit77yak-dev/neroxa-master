@@ -9,3 +9,9 @@ Server contract: POST /api/commercial/master/catalog/{access,instances,read,them
 Observed existing policies include permissive legacy platform product policies with c.instance_id = c.instance_id; do not rely on that predicate for cross-instance isolation. Require explicit matching instance on all reads/writes and scoped joins for addon groups, addons and product links. Preserve SQL checkout and the two existing runtime roles.
 
 Still required: fixed database functions / dedicated least-privilege role after independent review; grouped addon editor and server endpoints; availability and delivery configuration; platform shell and onboarding consumers; Worker composition and protected real end-to-end tests. No claim of live functionality.
+
+## SQL candidate
+
+The file `master-catalog-boundary.sql` implements the eight fixed operations already used by the catalog client and includes scoped read-only group data. Its default is closed: no dedicated runtime role exists, no grant is made, and public, Auth, buyer and order-admin execution is explicitly revoked. It requires active AAL2 platform identity, a live matching session and explicit instance membership. Mutations require both platform admin and instance management authority. Audit is written within the same transaction. The Worker must only acknowledge commit after the database transaction actually commits. No production execution occurred.
+
+This is a review candidate, not proof of live behavior. Group mutations and UI, full Master onboarding and shell, secure server transport, dedicated runtime credential and isolated negative tests remain open. The platform scope is deliberately narrower than historical global platform privileges: founders need explicit instance membership before managing a catalog. Review that choice before admission.
