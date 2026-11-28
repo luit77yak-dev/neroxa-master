@@ -1,63 +1,100 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { rpc } = vi.hoisted(() => ({
+const { rpc, getSession } = vi.hoisted(() => ({
   rpc: vi.fn(),
+  getSession: vi.fn(),
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({
-  supabase: { rpc },
+  supabase: { rpc, auth: { getSession } },
 }));
 
 import { prepareImplementationFromSubscription } from "./services";
 
 describe("prepareImplementationFromSubscription", () => {
+  const subscriptionId = "12345678-1234-4234-8234-123456789001";
+  const instanceId = "12345678-1234-4234-8234-123456789002";
+  const organizationId = "12345678-1234-4234-8234-123456789003";
+  const auditId = "12345678-1234-4234-8234-123456789004";
+  const input = { subscriptionId, name: "  Minha Loja  ", slug: " Minha-Loja " };
+  const fetchMock = vi.fn();
+
+  function receipt(overrides: Record<string, unknown> = {}) {
+    return Response.json({
+      id: instanceId,
+      organization_id: organizationId,
+      subscription_id: subscriptionId,
+      audit_id: auditId,
+      committed: true,
+      ...overrides,
+    });
+  }
+
   beforeEach(() => {
     vi.clearAllMocks();
+    getSession.mockResolvedValue({ data: { session: { access_token: "synthetic" } }, error: null });
+    vi.stubGlobal("window", { location: { protocol: "https:" } });
+    vi.stubGlobal("fetch", fetchMock);
   });
 
-  it("normalizes the implementation name and slug before calling the RPC", async () => {
-    rpc.mockResolvedValue({ data: "instance-123", error: null });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
-    await expect(
-      prepareImplementationFromSubscription({
-        subscriptionId: "subscription-123",
-        name: "  Minha Loja  ",
-        slug: " Minha-Loja ",
-      }),
-    ).resolves.toBe("instance-123");
-
-    expect(rpc).toHaveBeenCalledWith("prepare_neroxa_implementation_from_subscription", {
-      p_subscription_id: "subscription-123",
-      p_name: "Minha Loja",
-      p_slug: "minha-loja",
+  it("normalizes the name and slug and sends a fixed authenticated private request", async () => {
+    fetchMock.mockResolvedValueOnce(receipt());
+    await expect(prepareImplementationFromSubscription(input)).resolves.toBe(instanceId);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/commercial/master/onboarding/prepare-implementation");
+    expect(options.method).toBe("POST");
+    expect(options.credentials).toBe("same-origin");
+    expect(options.redirect).toBe("error");
+    expect(options.headers.Authorization).toBe("Bearer synthetic");
+    expect(options.headers["X-Neroxa-Request-Nonce"]).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.parse(options.body)).toEqual({
+      subscription_id: subscriptionId,
+      name: "Minha Loja",
+      slug: "minha-loja",
     });
+    expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("propagates RPC errors", async () => {
-    rpc.mockResolvedValue({
-      data: null,
-      error: { message: "A implantação existente está arquivada e não pode ser reutilizada" },
-    });
-
-    await expect(
-      prepareImplementationFromSubscription({
-        subscriptionId: "subscription-123",
-        name: "Minha Loja",
-        slug: "minha-loja",
-      }),
-    ).rejects.toThrow("A implantação existente está arquivada e não pode ser reutilizada");
+  it("rejects failed operations without retry or RPC fallback", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    await expect(prepareImplementationFromSubscription(input)).rejects.toThrow(
+      "Operação não confirmada",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("returns the instance id generated or reused by the RPC", async () => {
-    rpc.mockResolvedValue({ data: "instance-456", error: null });
+  it("rejects a receipt for another subscription", async () => {
+    fetchMock.mockResolvedValueOnce(receipt({ subscription_id: instanceId }));
+    await expect(prepareImplementationFromSubscription(input)).rejects.toThrow("Escopo inválido");
+  });
 
-    await expect(
-      prepareImplementationFromSubscription({
-        subscriptionId: "subscription-123",
-        name: "Minha Loja",
-        slug: "minha-loja",
-      }),
-    ).resolves.toBe("instance-456");
+  it("rejects a receipt without a committed audit", async () => {
+    fetchMock.mockResolvedValueOnce(receipt({ audit_id: null, committed: false }));
+    await expect(prepareImplementationFromSubscription(input)).rejects.toThrow(
+      "Mutação não confirmada",
+    );
+  });
+
+  it("does not send a request without a session", async () => {
+    getSession.mockResolvedValueOnce({ data: { session: null }, error: null });
+    await expect(prepareImplementationFromSubscription(input)).rejects.toThrow(
+      "Sessão administrativa necessária",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects insecure origins before contacting the server", async () => {
+    vi.stubGlobal("window", { location: { protocol: "http:" } });
+    await expect(prepareImplementationFromSubscription(input)).rejects.toThrow(
+      "Origem privada necessária",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

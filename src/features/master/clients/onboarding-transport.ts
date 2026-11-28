@@ -11,7 +11,8 @@ type Operation =
   | "create-contact"
   | "prepare-implementation";
 type Row = Record<string, unknown>;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const row = (x: unknown): x is Row => !!x && typeof x === "object" && !Array.isArray(x);
 const uuid = (x: unknown): x is string => typeof x === "string" && UUID.test(x);
 
@@ -48,7 +49,10 @@ export async function onboardingRequest(op: Operation, input: Row) {
       throw new Error("Lista inválida.");
     if (op === "list-contacts" && value.items.some((x) => x.client_id !== input.client_id))
       throw new Error("Escopo inválido.");
-    if (op === "list-instances" && value.items.some((x) => x.organization_id !== input.organization_id))
+    if (
+      op === "list-instances" &&
+      value.items.some((x) => x.organization_id !== input.organization_id)
+    )
       throw new Error("Escopo inválido.");
     if (op === "list-domains" && value.items.some((x) => x.system_instance_id !== input.instance_id))
       throw new Error("Escopo inválido.");
