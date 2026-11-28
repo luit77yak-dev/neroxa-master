@@ -1,0 +1,44 @@
+name: Master catalog boundary (isolated PG17)
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "audits/runtime-review/master-catalog-**"
+      - ".github/workflows/master-catalog-boundary.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      pg:
+        image: postgres:17
+        env:
+          POSTGRES_USER: fixture_root
+          POSTGRES_PASSWORD: synthetic-test-only
+          POSTGRES_DB: postgres
+        options: >-
+          --health-cmd "pg_isready -U fixture_root -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test catalog boundary against synthetic fixture only
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.pg.id }}
+        run: |
+          set -euo pipefail
+          [[ "$FIXTURE_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$(docker inspect -f '{{.Config.Image}}' "$FIXTURE_CONTAINER")" = postgres:17 ]]
+          for file in master-catalog-fixture.sql master-catalog-boundary.sql master-catalog-checks.sql; do
+            docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < "audits/runtime-review/$file"
+          done
+          echo COMMERCIAL_SQL_EXECUTED=NO
