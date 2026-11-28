@@ -53,7 +53,10 @@ export async function onboardingRequest(op: Operation, input: Row) {
       value.items.some((x) => x.organization_id !== input.organization_id)
     )
       throw new Error("Escopo inválido.");
-    if (op === "list-domains" && value.items.some((x) => x.system_instance_id !== input.instance_id))
+    if (
+      op === "list-domains" &&
+      value.items.some((x) => x.system_instance_id !== input.instance_id)
+    )
       throw new Error("Escopo inválido.");
     return { items: value.items as Row[], id: null };
   }
