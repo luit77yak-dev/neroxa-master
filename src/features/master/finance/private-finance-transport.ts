@@ -3,7 +3,11 @@ import { supabase } from "@/integrations/supabase/client";
 type Row = Record<string, unknown>;
 type Read = "finance-overview" | "subscription-overview" | "activatable-contracts";
 type Write =
-  "activate-subscription" | "register-payment" | "cancel-billing" | "subscription-status";
+  | "activate-subscription"
+  | "register-payment"
+  | "cancel-billing"
+  | "subscription-status"
+  | "process-renewal";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[a-f0-9]{12}$/i;
 const uuid = (x: unknown): x is string => typeof x === "string" && UUID.test(x);
 const row = (x: unknown): x is Row => x !== null && typeof x === "object" && !Array.isArray(x);
@@ -58,5 +62,14 @@ export async function financeWrite(operation: Write, input: Row) {
     !uuid(result.subscription_id)
   )
     throw new Error("Mutação não confirmada.");
+  if (operation === "process-renewal") {
+    if (
+      result.subscription_id !== input.id ||
+      !uuid(result.billing_id) ||
+      typeof result.changed !== "boolean" ||
+      (result.status !== "ACTIVE" && result.status !== "PAST_DUE")
+    )
+      throw new Error("Renovação não confirmada.");
+  }
   return { id: result.id, subscription_id: result.subscription_id };
 }

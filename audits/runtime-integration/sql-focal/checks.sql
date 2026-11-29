@@ -159,6 +159,38 @@ BEGIN
  PERFORM private.neroxa_master_operations_v1('list-instances','{}');
  UPDATE public.neroxa_platform_members SET role='ADMIN' WHERE user_id=auth.uid();
  RAISE NOTICE 'OPERATIONS_OVERVIEW=PASS; JOB_TRANSITION=PASS; MANUAL_REFERENCE_REQUIRED=PASS; PROFILE_SCOPE=PASS';
+ -- Renewal fixture: move the paid first period back; no commercial date override exists.
+ DECLARE today_sp date:=(clock_timestamp() AT TIME ZONE 'America/Sao_Paulo')::date; due date; previous date; renewal uuid; first_bill uuid; next_end date; again jsonb;
+ BEGIN
+  SELECT id INTO first_bill FROM public.neroxa_billing_records WHERE subscription_id=sub;
+  PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(%L,%L::jsonb)','process-renewal',jsonb_build_object('id',sub)));
+  UPDATE public.neroxa_platform_members SET role='FINANCE' WHERE user_id=auth.uid();
+  PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(%L,%L::jsonb)','process-renewal',jsonb_build_object('id',sub,'today','2099-01-01')));
+  -- Explicit future-date test independent of the runner's timezone.
+  UPDATE public.neroxa_subscriptions SET current_period_end=today_sp+30 WHERE id=sub;
+  PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(%L,%L::jsonb)','process-renewal',jsonb_build_object('id',sub)));
+  due:=today_sp-1; previous:=(due-interval '1 month')::date; next_end:=(due+interval '1 month')::date;
+  -- Only the fixture may reconstruct historical periods; bypass the structural trigger for reference_month.
+  ALTER TABLE public.neroxa_billing_records DISABLE TRIGGER trg_neroxa_billing_record_integrity;
+  UPDATE public.neroxa_billing_records SET due_date=previous,reference_month=date_trunc('month',previous::timestamp)::date WHERE id=first_bill;
+  ALTER TABLE public.neroxa_billing_records ENABLE TRIGGER trg_neroxa_billing_record_integrity;
+  UPDATE public.neroxa_subscriptions SET current_period_start=previous,current_period_end=due WHERE id=sub;
+  UPDATE public.neroxa_plans SET price_monthly=777,billing_period='YEARLY' WHERE id='00000000-0000-4000-8000-000000000004';
+  UPDATE public.neroxa_subscriptions SET gateway_provider='SYNTHETIC_GATEWAY' WHERE id=sub;
+  PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(%L,%L::jsonb)','process-renewal',jsonb_build_object('id',sub)));
+  UPDATE public.neroxa_subscriptions SET gateway_provider=NULL WHERE id=sub;
+  receipt:=private.neroxa_master_finance_v1('process-renewal',jsonb_build_object('id',sub));
+  renewal:=(receipt->>'billing_id')::uuid;
+  IF receipt->>'changed' IS DISTINCT FROM 'true' OR NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=renewal AND amount=99 AND due_date=due AND status='OVERDUE' AND gateway_status IS NULL) OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='PAST_DUE') THEN RAISE EXCEPTION 'Renewal mismatch'; END IF;
+  again:=private.neroxa_master_finance_v1('process-renewal',jsonb_build_object('id',sub));
+  IF again->>'changed' IS DISTINCT FROM 'false' OR again->>'billing_id' IS DISTINCT FROM renewal::text OR (SELECT count(*) FROM public.neroxa_billing_records WHERE subscription_id=sub)<>2 THEN RAISE EXCEPTION 'Renewal duplicate'; END IF;
+  receipt:=private.neroxa_master_finance_v1('register-payment',jsonb_build_object('id',renewal,'method','PIX','reference','SYNTHETIC-RENEWAL'));
+  IF NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=renewal AND status='PAID' AND gateway_status IS NULL) OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='ACTIVE' AND current_period_start=due AND current_period_end=next_end) THEN RAISE EXCEPTION 'Frozen interval renewal failed'; END IF;
+  PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(%L,%L::jsonb)','register-payment',jsonb_build_object('id',renewal,'method','PIX','reference','SYNTHETIC-DUPLICATE')));
+  UPDATE public.neroxa_plans SET price_monthly=99,billing_period='MONTHLY' WHERE id='00000000-0000-4000-8000-000000000004';
+  UPDATE public.neroxa_platform_members SET role='ADMIN' WHERE user_id=auth.uid();
+ END;
+ RAISE NOTICE 'RENEWAL_DUE=PASS; FROZEN_TERMS=PASS; DUPLICATE_BILLING=PASS; GATEWAY_DENIED=PASS; RENEWAL_PAYMENT=PASS';
  receipt:=private.neroxa_master_sales_v1('overview','{}');
  IF receipt::text LIKE '%public_signature_token%' OR receipt::text LIKE '%public_token%' OR receipt::text LIKE '%customer_signer_document%' THEN RAISE EXCEPTION 'Capability leaked'; END IF;
  UPDATE public.neroxa_platform_members SET active=false;

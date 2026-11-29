@@ -157,12 +157,21 @@ export async function updateSubscriptionStatus(
   return true;
 }
 
+export async function processSubscriptionRenewal(subscriptionId: string) {
+  await financeWrite("process-renewal", { id: subscriptionId });
+  return true;
+}
+
 export function calculateNextPeriodEnd(periodStart: string, billingPeriod: BillingInterval) {
   const start = new Date(`${periodStart}T00:00:00.000Z`);
   const originalDay = start.getUTCDate();
 
   if (billingPeriod === "YEARLY") {
+    const month = start.getUTCMonth();
+    start.setUTCDate(1);
     start.setUTCFullYear(start.getUTCFullYear() + 1);
+    const lastDay = new Date(Date.UTC(start.getUTCFullYear(), month + 1, 0)).getUTCDate();
+    start.setUTCDate(Math.min(originalDay, lastDay));
     return start.toISOString().slice(0, 10);
   }
 
@@ -177,7 +186,7 @@ export function calculateNextPeriodEnd(periodStart: string, billingPeriod: Billi
 }
 
 export function shouldMarkBillingOverdue(status: string, dueDate: string, today: string) {
-  return status === "PENDING" && dueDate <= today;
+  return status === "PENDING" && dueDate < today;
 }
 
 export function shouldMarkSubscriptionPastDue(
@@ -185,7 +194,7 @@ export function shouldMarkSubscriptionPastDue(
   billingDueDate: string,
   today: string,
 ) {
-  return subscriptionStatus === "ACTIVE" && billingDueDate <= today;
+  return subscriptionStatus === "ACTIVE" && billingDueDate < today;
 }
 
 export function canCreateRenewalBilling(
