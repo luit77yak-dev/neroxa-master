@@ -48,3 +48,6 @@ jobs:
       - name: Build
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: npm run build
+
+      - name: Compose private Master Worker from real SSR output (dry run only)
+        run: python3 audits/runtime-integration/compose-closed.py master
