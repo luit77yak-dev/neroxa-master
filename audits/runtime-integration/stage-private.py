@@ -11,6 +11,11 @@ import sys
 import time
 import urllib.request
 import urllib.error
+import secrets
+import tempfile
+from importlib import import_module
+
+renewable = import_module('renewable-overlay')
 
 ACCOUNT = "8c26d033e8893cf22a84d11c629d9b42"
 ZONE = "d051c012ba5baa8c7f1f1b1a74b5d2f3"
@@ -25,6 +30,7 @@ SURFACES = {
         "host": "master.neroxa.ia.br",
         "access_app_id": "3afe9992-8c38-43eb-a201-433176c35afb",
         "name": "neroxa-v1-commercial-master",
+        "old_version": "5384ff46-a32f-41b6-a173-4644bbebf7a7",
         "role": "neroxa_commercial_master_runtime",
         "audience": "19e507d2cba5f6a43ff1520bfa3eadf4e14c380a00693ae23b3d8cf180af7ce4",
         "hyperdrive": [{"binding": "MASTER_HYPERDRIVE", "id": "710504ff36534eeeb172f89ac6ecb8c5"}],
@@ -33,6 +39,7 @@ SURFACES = {
         "host": "food.neroxa.ia.br",
         "access_app_id": "a06b8a6d-42ba-4994-b60e-2229035519f8",
         "name": "neroxa-v1-commercial-food",
+        "old_version": "63405523-6a20-4a9a-a2cd-8ca5120bc1b5",
         "role": "neroxa_commercial_runtime",
         "audience": "4c8ef0a92f18b6ad2938a970c1d3d9921a65a80212d8e81e3eca0fc831bbc2ce",
         "hyperdrive": [
@@ -52,18 +59,20 @@ def canonical(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
 
 
-def get_json(url, token=None):
+def get_json(url, token=None, body=None):
     headers = {"Accept": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
-    req = urllib.request.Request(url, headers=headers)
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, headers=headers, data=canonical(body) if body is not None else None)
     with urllib.request.urlopen(req, timeout=20) as response:
         require(response.geturl() == url, "Unexpected redirect")
         return json.load(response)
 
 
-def cf(path):
-    result = get_json("https://api.cloudflare.com/client/v4" + path, os.environ["CLOUDFLARE_API_TOKEN"])
+def cf(path, body=None):
+    result = get_json("https://api.cloudflare.com/client/v4" + path, os.environ["CLOUDFLARE_API_TOKEN"], body)
     require(result.get("success") is True, "Cloudflare API preflight")
     return result["result"]
 
@@ -102,25 +111,32 @@ def artifact_preimage(root, target, runtime, wrangler, surface):
     return digest.hexdigest()
 
 
-def main():
-    require(len(sys.argv) == 5 and sys.argv[1] == "--stage-closed", "Explicit closed staging required")
-    require(os.environ.get("GITHUB_ACTOR") == "dev-luizt5" and os.environ.get("GITHUB_TRIGGERING_ACTOR") == "dev-luizt5", "Reviewer actor required")
-    roots = dict(zip(("master", "food"), map(lambda p: Path(p).resolve(), sys.argv[2:4])))
-    tools = Path(sys.argv[4]).resolve()
-    require((tools / "node_modules/.bin/wrangler").is_file(), "Pinned Wrangler missing")
-    require(os.environ.get("CLOUDFLARE_API_TOKEN"), "Missing scoped token")
+def preflight():
+    require(os.environ.get('CLOUDFLARE_API_TOKEN'), 'Missing scoped token')
     zone = cf("/zones/" + ZONE)
     require(zone["name"] == "neroxa.ia.br" and zone["status"] == "active" and zone["account"]["id"] == ACCOUNT, "Zone not active")
     scripts = cf("/accounts/" + ACCOUNT + "/workers/scripts")
     existing = {x["id"] for x in scripts}
-    require(not any(s["name"] in existing for s in SURFACES.values()), "Existing target: do not overwrite")
+    require(all(s["name"] in existing for s in SURFACES.values()), "Expected existing Workers")
+    domains = cf("/accounts/" + ACCOUNT + "/workers/domains")
+    require(int(time.time() * 1000) >= 1795958391867, "Prior fixed window not expired")
+    for s in SURFACES.values():
+        worker = "/accounts/" + ACCOUNT + "/workers/scripts/" + s["name"]
+        sub = cf(worker + "/subdomain")
+        require(sub.get("enabled") is False and sub.get("previews_enabled") is False, "Unexpected Worker exposure")
+        require(cf(worker + "/deployments")["deployments"][0]["versions"] == [{"version_id": s["old_version"], "percentage": 100}], "Unexpected active version")
+        versions = cf(worker + "/versions")["items"]
+        require(len(versions) == 1 and versions[0]["id"] == s["old_version"], "Unexpected uploaded version; inspect before retry")
+        ds = [d for d in domains if d.get("hostname") == s["host"] or d.get("service") == s["name"]]
+        require(len(ds) == 1 and ds[0].get("hostname") == s["host"] and ds[0].get("service") == s["name"] and ds[0].get("zone_id") == ZONE and ds[0].get("enabled") is True and ds[0].get("previews_enabled") is False, "Existing domain mismatch")
+        require(cf(worker + "/secrets") == [], "Existing secret; do not rotate")
     for name, surface in SURFACES.items():
         path = "/accounts/" + ACCOUNT + "/access/apps/" + surface["access_app_id"]
         app = cf(path)
         require(app.get("id") == surface["access_app_id"], name + ": Access application ID mismatch")
         require(app.get("aud") == surface["audience"], name + ": Access audience mismatch")
         require(app.get("type") == "self_hosted" and app.get("domain") == surface["host"], name + ": Access application type or host mismatch")
-        require(app.get("session_duration") == "15m", name + ": Access session mismatch")
+        require(app.get("session_duration") == "15m" and app.get("same_site_cookie_attribute") == "lax" and app.get("http_only_cookie_attribute") is True, name + ": Access session/cookie mismatch")
         destinations = app.get("destinations")
         require(isinstance(destinations, list) and len(destinations) == 1, name + ": Access destination count mismatch")
         dest = destinations[0]
@@ -136,11 +152,27 @@ def main():
         print("ACCESS_APP_" + name.upper() + "=PASS", flush=True)
     keys = public_keys()
     print("ACCESS_JWKS_AND_ADMISSION_FINGERPRINT=PASS", flush=True)
-    deadline = int(time.time() * 1000) + 900000
+    return keys
+
+
+def main():
+    if sys.argv[1:] == ["--preflight"]:
+        preflight()
+        print("READ_ONLY_PREFLIGHT=PASS", flush=True)
+        return
+    require(len(sys.argv) == 5 and sys.argv[1] == "--renew-private", "Explicit renewable staging required")
+    require(os.environ.get("GITHUB_ACTOR") == "dev-luizt5" and os.environ.get("GITHUB_TRIGGERING_ACTOR") == "dev-luizt5", "Reviewer actor required")
+    roots = dict(zip(("master", "food"), map(lambda p: Path(p).resolve(), sys.argv[2:4])))
+    tools = Path(sys.argv[4]).resolve()
+    require((tools / "node_modules/.bin/wrangler").is_file(), "Pinned Wrangler missing")
+    require(os.environ.get("CLOUDFLARE_API_TOKEN"), "Missing scoped token")
+    keys = preflight()
+    deadline = 0
     prepared = []
     for surface, root in roots.items():
         s = SURFACES[surface]
         target = root / ".output/server/neroxa-runtime"
+        renewable.apply_overlay(target, surface)
         path = target / "worker/private-config.json"
         config = json.loads(path.read_text())
         require(config["host"] == "unconfigured.invalid" and config["deadline"] == 0 and config["admission"]["publicKey"] == "NOT_CONFIGURED", "Original closed config required")
@@ -166,23 +198,47 @@ def main():
         wpath.write_text(json.dumps(w, indent=2) + "\n")
         (target / "node_modules").symlink_to(tools / "node_modules", target_is_directory=True)
         prepared.append((surface, target, s, artifact))
+    uploaded = []
     for surface, target, s, artifact in prepared:
-        require(int(time.time() * 1000) < deadline - 180000, "Insufficient remaining signing window")
-        # First Worker upload requires deploy. There are deliberately no routes,
-        # workers.dev or version URLs. The runtime also refuses every request
-        # until the independently signed version-specific permit is present.
-        subprocess.run([str(tools / "node_modules/.bin/wrangler"), "deploy", "--config", str(target / "wrangler.json"), "--message", "NEROXA private closed staging " + artifact], cwd=target, check=True, timeout=180)
         worker = "/accounts/" + ACCOUNT + "/workers/scripts/" + s["name"]
-        subdomain = cf(worker + "/subdomain")
-        require(subdomain.get("enabled") is False and subdomain.get("previews_enabled") is False, "Unexpected Worker exposure")
-        domains = cf("/accounts/" + ACCOUNT + "/workers/domains")
-        require(not any(x.get("service") == s["name"] for x in domains), "Unexpected custom domain")
-        deployments = cf(worker + "/deployments").get("deployments", [])
-        require(deployments and len(deployments[0]["versions"]) == 1 and deployments[0]["versions"][0]["percentage"] == 100, "Unexpected staged deployment")
-        version = deployments[0]["versions"][0]["version_id"]
+        message = "NEROXA renewable private closed " + artifact
+        args = [str(tools / "node_modules/.bin/wrangler"), "versions", "upload", "--config", str(target / "wrangler.json"), "--message", message]
+        # The buyer API previously lacked its required quota HMAC secret.
+        # Generate exactly once, inside the runner, never print or commit it.
+        with tempfile.TemporaryDirectory(prefix="neroxa-quota-") as tmp:
+            if surface == "food":
+                require(cf(worker + "/secrets") == [], "Existing quota secret; stop rather than rotate")
+                secret = Path(tmp) / "secrets.json"
+                secret.write_text(json.dumps({"COMMERCIAL_QUOTA_SECRET": secrets.token_urlsafe(48)}))
+                secret.chmod(0o600)
+                args += ["--secrets-file", str(secret)]
+            subprocess.run(args, cwd=target, check=True, timeout=180)
+        sub = cf(worker + "/subdomain")
+        require(sub.get("enabled") is False and sub.get("previews_enabled") is False, "Unexpected Worker exposure")
+        versions = cf(worker + "/versions")["items"]
+        found = [v for v in versions if v.get("annotations", {}).get("workers/message") == message]
+        require(len(found) == 1 and found[0]["id"] != s["old_version"], "Cannot identify uploaded version")
+        version = found[0]["id"]
         require(re.fullmatch(r"[a-f0-9-]{36}", version), "Unexpected version ID")
-        print("CLOSED_STAGE_RECEIPT=" + json.dumps({"surface": surface, "worker": s["name"], "host": s["host"], "artifactId": artifact, "version": version, "deadline": deadline, "keyId": KEY_ID}, separators=(",", ":")), flush=True)
-    print("PRIVATE_STAGE=PASS; CUSTOM_DOMAINS=NONE; SIGNED_PERMITS=NONE; COMMERCIAL_GO=NO_GO", flush=True)
+        require(cf(worker + "/deployments")["deployments"][0]["versions"] == [{"version_id": s["old_version"], "percentage": 100}], "Upload unexpectedly changed deployment")
+        uploaded.append((surface, s, artifact, version))
+        print("RENEWABLE_UPLOAD_RECEIPT=" + json.dumps({"surface": surface, "worker": s["name"], "host": s["host"], "artifactId": artifact, "version": version, "keyId": KEY_ID, "maximum_window_ms": 900000}, separators=(",", ":")), flush=True)
+    # Both uploads must succeed before either deployment changes. Only the
+    # new unsigned versions are deployed, preserving the existing custom domains.
+    for surface, s, artifact, version in uploaded:
+        worker = "/accounts/" + ACCOUNT + "/workers/scripts/" + s["name"]
+        require(cf(worker + "/deployments")["deployments"][0]["versions"] == [{"version_id": s["old_version"], "percentage": 100}], "Deployment changed concurrently")
+        cf(worker + "/deployments", {"strategy": "percentage", "versions": [{"version_id": version, "percentage": 100}], "annotations": {"workers/message": "NEROXA renewable private closed " + artifact}})
+        require(cf(worker + "/deployments")["deployments"][0]["versions"] == [{"version_id": version, "percentage": 100}], "Deployment verification failed")
+        sub = cf(worker + "/subdomain")
+        require(sub.get("enabled") is False and sub.get("previews_enabled") is False, "Unexpected Worker exposure")
+        domains = cf("/accounts/" + ACCOUNT + "/workers/domains")
+        ds = [x for x in domains if x.get("service") == s["name"] or x.get("hostname") == s["host"]]
+        require(len(ds) == 1 and ds[0].get("hostname") == s["host"] and ds[0].get("service") == s["name"] and ds[0].get("enabled") is True and ds[0].get("previews_enabled") is False, "Domain changed")
+        if surface == "food":
+            require(any(x.get("name") == "COMMERCIAL_QUOTA_SECRET" and x.get("type") == "secret_text" for x in cf(worker + "/secrets")), "Missing Food quota secret")
+        print("RENEWABLE_STAGE_RECEIPT=" + json.dumps({"surface": surface, "worker": s["name"], "host": s["host"], "artifactId": artifact, "version": version, "keyId": KEY_ID, "maximum_window_ms": 900000}, separators=(",", ":")), flush=True)
+    print("RENEWABLE_STAGE=PASS; DOMAINS=PRESERVED; SIGNED_PERMITS=NONE; COMMERCIAL_GO=NO_GO", flush=True)
 
 
 if __name__ == "__main__":

@@ -14,7 +14,7 @@ on:
         options:
           - buyer
           - admin-master
-          - stage-private
+          - renew-private
 permissions:
   contents: read
   pull-requests: read
@@ -259,7 +259,7 @@ jobs:
           echo RUNNER_FILES_REMOVED=YES
 
   stage-private:
-    if: inputs.targets == 'stage-private' && inputs.reviewed_pr == '101' && github.actor == 'dev-luizt5' && github.triggering_actor == 'dev-luizt5' && github.ref == 'refs/heads/integration/commercial-master-private-20261128'
+    if: inputs.targets == 'renew-private' && inputs.reviewed_pr == '101' && github.actor == 'dev-luizt5' && github.triggering_actor == 'dev-luizt5' && github.ref == 'refs/heads/integration/commercial-master-private-20261128'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -306,6 +306,14 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "24"
+      - name: Check both renewable gates without Cloudflare credentials
+        run: |
+          python3 master/audits/runtime-integration/renewable-overlay.py master
+          python3 master/audits/runtime-integration/renewable-overlay.py food
+      - name: Preflight exact existing closed versions and Access before build
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEROXA_HYPERDRIVE_PROBE_TOKEN }}
+        run: python3 master/audits/runtime-integration/stage-private.py --preflight
       - name: Build both closed candidates without Cloudflare credentials
         run: |
           set -euo pipefail
@@ -328,7 +336,7 @@ jobs:
           set -euo pipefail
           umask 077
           test -n "$CLOUDFLARE_API_TOKEN" || { echo HOLD_TOKEN_MISSING; exit 1; }
-          python3 master/audits/runtime-integration/stage-private.py --stage-closed "$PWD/master" "$PWD/food" "$RUNNER_TEMP/neroxa-stage-tools"
+          python3 master/audits/runtime-integration/stage-private.py --renew-private "$PWD/master" "$PWD/food" "$RUNNER_TEMP/neroxa-stage-tools"
       - name: Remove temporary files
         if: always()
         run: |

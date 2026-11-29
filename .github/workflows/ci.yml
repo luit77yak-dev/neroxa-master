@@ -56,3 +56,6 @@ jobs:
 
       - name: Compose private Master Worker from real SSR output (dry run only)
         run: python3 audits/runtime-integration/compose-closed.py master
+
+      - name: Verify renewable runtime permit with exact archived verifier
+        run: python3 audits/runtime-integration/renewable-overlay.py .
