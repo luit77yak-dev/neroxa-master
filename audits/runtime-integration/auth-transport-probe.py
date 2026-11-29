@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Temporary remote Auth transport comparison, no DB or genuine user credentials."""
+"""Local workerd Auth comparison with real outbound HTTPS, no DB or real user tokens."""
 import hashlib
 import json
 import os
@@ -22,15 +22,15 @@ assert cfg["workers_dev"] is False and cfg["preview_urls"] is False
 assert "routes" not in cfg and "route" not in cfg
 source = (target / "worker/composition.mjs").read_text()
 # Reconstruct the exact previous source; verify against its reviewed digest.
-previous = source.replace("const runtimeFetch=(input,init)=>globalThis.fetch(input,init);\n", "").replace("fetcher=runtimeFetch", "fetcher=fetch").replace("if(res.status===401||res.status===403)throw Error('AUTH_REMOTE_DENIED');\n  if(!res.ok)throw Error('AUTH_REMOTE_STATUS');", "if(!res.ok)throw Error('AUTH_REMOTE_DENIED');")
+previous = source.replace("const runtimeFetch=(input,init)=>globalThis.fetch(input,init);\n", "").replace("fetcher=runtimeFetch", "fetcher=fetch").replace("redirect:'manual',cache:'no-store'", "redirect:'error',cache:'no-store'").replace("if(res.status>=300&&res.status<400)throw Error('AUTH_REMOTE_REDIRECT');\n  ", "").replace("if(res.status===401||res.status===403)throw Error('AUTH_REMOTE_DENIED');\n  if(!res.ok)throw Error('AUTH_REMOTE_STATUS');", "if(!res.ok)throw Error('AUTH_REMOTE_DENIED');")
 assert hashlib.sha256(previous.encode()).hexdigest() == "1192f354797655a5d7ee6bfe2680cb8a8bd0fff7e53fc746b0fd4589674cc39a"
-assert hashlib.sha256(source.encode()).hexdigest() == "d2c7c21d0e3dd2d5c4f41f9cd9df0dbfdc11530ce5c69a34ed65418430e78857"
+assert hashlib.sha256(source.encode()).hexdigest() == "f73125d3344a8c8c05afec9984089f232444c2d0a2b82954e9203d1d875589a0"
 nonce = secrets.token_hex(32)
 files = [target / "worker/composition-baseline.mjs", target / "auth-probe.mjs", target / "auth-probe.json", target / "auth-preview.log"]
 assert not any(p.exists() for p in files)
 assert not (target / "node_modules").exists()
 process = None
-# Keep Wrangler's explicit config outside Nitro's generated .wrangler/deploy tree.
+# Keep explicit local config outside Nitro's generated .wrangler/deploy tree.
 scratch = tempfile.TemporaryDirectory(prefix="neroxa-auth-preview-", dir=os.environ["RUNNER_TEMP"])
 config_path = Path(scratch.name) / "wrangler.json"
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -68,7 +68,7 @@ const publicKey='sb_publishable_-7jcJhtrCicArfXEq6Z69A_M9qdQQqe';
 const token='eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzeW50aGV0aWMifQ.invalid';
 async function run(fn){
  try{await fn({publicKey})(token);return 'UNEXPECTED_ACCEPT';}
- catch(e){return ['AUTH_TRANSPORT','AUTH_REMOTE_DENIED','AUTH_REMOTE_STATUS','AUTH_REMOTE_RESPONSE'].includes(e?.message)?e.message:'OTHER';}
+ catch(e){return ['AUTH_TRANSPORT','AUTH_REMOTE_DENIED','AUTH_REMOTE_REDIRECT','AUTH_REMOTE_STATUS','AUTH_REMOTE_RESPONSE'].includes(e?.message)?e.message:'OTHER';}
 }
 export default {async fetch(req,env){
  const path=new URL(req.url).pathname;
@@ -76,18 +76,20 @@ export default {async fetch(req,env){
  if(typeof app.fetch!=='function')return new Response(null,{status:503});
  if(path==='/ready')return Response.json({ready:'NERoxa_AUTH_PREVIEW_V2'},{headers:{'Cache-Control':'no-store'}});
  const attempts=[];
+ let redirectErrorSupported=false;
+ try{new Request('https://iefaoaqzltvpfabyeelj.supabase.co/auth/v1/user',{redirect:'error'});redirectErrorSupported=true;}catch{}
  for(let i=0;i<2;i++)attempts.push({baseline:await run(baseline),candidate:await run(candidate)});
- return Response.json({attempts},{headers:{'Cache-Control':'no-store'}});
+ return Response.json({attempts,redirectErrorSupported},{headers:{'Cache-Control':'no-store'}});
 }};""")
     config = {"name":"neroxa-auth-probe-"+os.environ["GITHUB_RUN_ID"]+"-"+os.environ["GITHUB_RUN_ATTEMPT"],
-              "account_id":"8c26d033e8893cf22a84d11c629d9b42","main":str(files[1]),
+              "main":str(files[1]),
               "compatibility_date":cfg["compatibility_date"],"compatibility_flags":cfg["compatibility_flags"],
               "workers_dev":False,"preview_urls":False,"vars":{"PROBE_NONCE":nonce}}
     config_path.write_text(json.dumps(config))
     config_path.chmod(0o600)
     (target / "node_modules").symlink_to(tools / "node_modules", target_is_directory=True)
     with files[3].open("w") as log:
-        process = subprocess.Popen([str(tools / "node_modules/.bin/wrangler"),"dev","--remote","--config",str(config_path),"--ip","127.0.0.1","--port","8787"],cwd=scratch.name,stdout=log,stderr=log,start_new_session=True)
+        process = subprocess.Popen([str(tools / "node_modules/.bin/wrangler"),"dev","--config",str(config_path),"--ip","127.0.0.1","--port","8787"],cwd=scratch.name,stdout=log,stderr=log,start_new_session=True)
         ready=False
         ready_request=urllib.request.Request("http://127.0.0.1:8787/ready",method="POST",headers={"x-neroxa-probe":nonce})
         # Readiness is a positive authenticated response from the actual probe,
@@ -110,8 +112,8 @@ export default {async fetch(req,env){
             time.sleep(2)
         classify_startup()
         if not ready:
-            raise RuntimeError("HOLD_AUTH_REMOTE_PREVIEW")
-        print("AUTH_PREVIEW_POSITIVE_READY=PASS",flush=True)
+            raise RuntimeError("HOLD_LOCAL_WORKERD_PREVIEW")
+        print("LOCAL_WORKERD_POSITIVE_READY=PASS",flush=True)
         try:
             http.open(urllib.request.Request("http://127.0.0.1:8787/probe",method="POST"),timeout=5)
         except urllib.error.HTTPError as e:
@@ -121,11 +123,11 @@ export default {async fetch(req,env){
         req=urllib.request.Request("http://127.0.0.1:8787/probe",method="POST",headers={"x-neroxa-probe":nonce})
         with http.open(req,timeout=35) as response:
             result=json.load(response)
-        allowed={"AUTH_TRANSPORT","AUTH_REMOTE_DENIED","AUTH_REMOTE_STATUS","AUTH_REMOTE_RESPONSE","OTHER","UNEXPECTED_ACCEPT"}
+        allowed={"AUTH_TRANSPORT","AUTH_REMOTE_DENIED","AUTH_REMOTE_REDIRECT","AUTH_REMOTE_STATUS","AUTH_REMOTE_RESPONSE","OTHER","UNEXPECTED_ACCEPT"}
         attempts=result.get("attempts")
         assert isinstance(attempts,list) and len(attempts)==2
         assert all(set(x)=={"baseline","candidate"} and all(v in allowed for v in x.values()) for x in attempts)
-        print("AUTH_TRANSPORT_COMPARISON="+json.dumps(attempts,separators=(",",":")),flush=True)
+        print("WORKERD_AUTH_TRANSPORT_COMPARISON="+json.dumps({"attempts":attempts,"redirect_error_supported":result.get("redirectErrorSupported")},separators=(",",":")),flush=True)
         if attempts != [{"baseline":"AUTH_TRANSPORT","candidate":"AUTH_REMOTE_DENIED"}]*2:
             raise RuntimeError("HOLD_TRANSPORT_HYPOTHESIS_NOT_PROVEN; NO_DEPLOY")
 finally:
@@ -139,9 +141,9 @@ finally:
         except subprocess.TimeoutExpired:
             os.killpg(process.pid,signal.SIGKILL)
             process.wait(timeout=5)
-        print("LOCAL_PREVIEW_PROCESS_STOPPED=YES; REMOTE_SESSION_REVOCATION=NOT_INDEPENDENTLY_VERIFIED",flush=True)
+        print("LOCAL_WORKERD_STOPPED=YES; REMOTE_SESSION_CREATED=NO",flush=True)
     (target / "node_modules").unlink(missing_ok=True)
     for path in files:
         path.unlink(missing_ok=True)
     scratch.cleanup()
-print("REAL_AUTH_TRANSPORT_PROVEN=PASS; INVALID_TOKEN_REJECTED=PASS; DATABASE=NOT_ACCESSED; DEPLOY=NO",flush=True)
+print("LOCAL_WORKERD_AUTH_TRANSPORT_PROVEN=PASS; REAL_HTTPS_INVALID_TOKEN_REJECTED=PASS; DATABASE=NOT_ACCESSED; DEPLOY=NO",flush=True)

@@ -178,7 +178,7 @@ def main():
         return
     require(len(sys.argv) == 4 and sys.argv[1] == "--master-auth-fix", "Explicit Master correction required")
     require(os.environ.get("GITHUB_ACTOR") == "dev-luizt5" and os.environ.get("GITHUB_TRIGGERING_ACTOR") == "dev-luizt5", "Reviewer actor required")
-    require(os.environ.get("NEROXA_AUTH_TRANSPORT_PROVEN") == "PASS", "Remote transport comparison required")
+    require(os.environ.get("NEROXA_AUTH_TRANSPORT_PROVEN") == "PASS", "Local workerd and actual Auth HTTPS comparison required")
     roots = {"master": Path(sys.argv[2]).resolve()}
     tools = Path(sys.argv[3]).resolve()
     require((tools / "node_modules/.bin/wrangler").is_file(), "Pinned Wrangler missing")

@@ -314,9 +314,7 @@ jobs:
           cd ..
           npm install --prefix "$RUNNER_TEMP/neroxa-stage-tools" --ignore-scripts --no-audit --no-fund --save-exact pg@8.16.3 wrangler@4.169.0
           echo CLOSED_BUILDS=PASS
-      - name: Compare exact baseline and candidate in temporary remote Worker before any deploy
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.NEROXA_HYPERDRIVE_PROBE_TOKEN }}
+      - name: Compare baseline and candidate in local workerd with real Auth HTTPS before deploy
         run: python3 master/audits/runtime-integration/auth-transport-probe.py "$PWD/master" "$RUNNER_TEMP/neroxa-stage-tools"
       - name: Prepare real isolated bindings and stage closed versions
         env:
