@@ -304,7 +304,7 @@ jobs:
       - name: Node 24
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: '24'
+          node-version: "24"
       - name: Build both closed candidates without Cloudflare credentials
         run: |
           set -euo pipefail
@@ -330,4 +330,5 @@ jobs:
           python3 master/audits/runtime-integration/stage-private.py --stage-closed "$PWD/master" "$PWD/food" "$RUNNER_TEMP/neroxa-stage-tools"
       - name: Remove temporary files
         if: always()
-        run: rm -rf "$RUNNER_TEMP/neroxa-stage-tools" "$GITHUB_WORKSPACE/master/.output" "$GITHUB_WORKSPACE/food/.output"
+        run: |
+          rm -rf "$RUNNER_TEMP/neroxa-stage-tools" "$GITHUB_WORKSPACE/master/.output" "$GITHUB_WORKSPACE/food/.output"
