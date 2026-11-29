@@ -1,3 +1,4 @@
+import { financeRead, financeWrite } from "@/features/master/finance/private-finance-transport";
 import { supabase } from "@/integrations/supabase/client";
 import { recordNeroxaAudit } from "@/features/master/clients/services";
 import type { BillingInterval, SubscriptionOverview, SubscriptionStatus } from "./types";
@@ -38,36 +39,16 @@ type SubscriptionRow = {
 };
 
 export async function loadSubscriptionOverview(): Promise<SubscriptionOverview> {
-  const [plansResult, subscriptionsResult, clientsResult, billingResult] = await Promise.all([
-    supabase
-      .from("neroxa_plans" as never)
-      .select(
-        "id,name,slug,description,active,system_id,billing_period,price_monthly,setup_price,commercial_model,maintenance_price,gateway_provider,gateway_plan_id,gateway_status,gateway_synced_at",
-      )
-      .order("active", { ascending: false })
-      .order("name", { ascending: true }),
-    supabase
-      .from("neroxa_subscriptions" as never)
-      .select(
-        "id,organization_id,contract_id,plan_id,status,price,started_at,current_period_end,updated_at,gateway_provider,gateway_subscription_id,gateway_status,checkout_url,gateway_synced_at",
-      )
-      .order("updated_at", { ascending: false }),
-    supabase
-      .from("neroxa_clients" as never)
-      .select("id,legal_name,trade_name,status")
-      .order("updated_at", { ascending: false }),
-    supabase
-      .from("neroxa_billing_records" as never)
-      .select(
-        "id,subscription_id,organization_id,reference_month,amount,due_date,status,paid_at,payment_method,gateway_status,gateway_payment_id,created_at",
-      )
-      .order("due_date", { ascending: false }),
+  const snapshot = await financeRead("subscription-overview", [
+    "plans",
+    "subscriptions",
+    "clients",
+    "billing",
   ]);
-
-  if (plansResult.error) throw new Error(plansResult.error.message);
-  if (subscriptionsResult.error) throw new Error(subscriptionsResult.error.message);
-  if (clientsResult.error) throw new Error(clientsResult.error.message);
-  if (billingResult.error) throw new Error(billingResult.error.message);
+  const plansResult = { data: snapshot.plans ?? [] };
+  const subscriptionsResult = { data: snapshot.subscriptions ?? [] };
+  const clientsResult = { data: snapshot.clients ?? [] };
+  const billingResult = { data: snapshot.billing ?? [] };
 
   const plans = ((plansResult.data ?? []) as unknown as PlanRow[]).map((p) => ({
     id: String(p.id),
@@ -160,163 +141,21 @@ export type SubscriptionContractOption = {
 export async function listActivatableSubscriptionContracts(): Promise<
   SubscriptionContractOption[]
 > {
-  const { data, error } = await supabase
-    .from("neroxa_contracts" as never)
-    .select(
-      "id,client_id,title,contract_number,plan_id,commercial_model,billing_period,recurring_value,status",
-    )
-    .eq("status", "DRAFT")
-    .eq("commercial_model", "SUBSCRIPTION")
-    .order("updated_at", { ascending: false });
-
-  if (error) throw new Error(error.message);
-  return (data ?? []) as unknown as SubscriptionContractOption[];
+  const snapshot = await financeRead("activatable-contracts", ["contracts"]);
+  return (snapshot.contracts ?? []) as unknown as SubscriptionContractOption[];
 }
 
 export async function createSubscription(input: { contractId: string }) {
   if (!input.contractId) throw new Error("Contrato não informado.");
-
-  const { data: subscriptionId, error } = await supabase.rpc(
-    "activate_neroxa_contract_and_subscription",
-    { p_contract_id: input.contractId },
-  );
-
-  if (error) throw new Error(error.message);
-  if (!subscriptionId) {
-    throw new Error(
-      "O contrato foi ativado sem gerar uma assinatura recorrente. Verifique o modelo comercial.",
-    );
-  }
-
-  return subscriptionId;
+  const result = await financeWrite("activate-subscription", { id: input.contractId });
+  return result.subscription_id;
 }
 
 export async function updateSubscriptionStatus(
   subscriptionId: string,
   status: "ACTIVE" | "PAUSED" | "CANCELLED",
 ) {
-  const { data: subscription, error: subscriptionError } = await supabase
-    .from("neroxa_subscriptions" as never)
-    .select("id,plan_id,status")
-    .eq("id", subscriptionId)
-    .maybeSingle();
-
-  if (subscriptionError) throw new Error(subscriptionError.message);
-  if (!subscription) throw new Error("Assinatura não encontrada ou sem permissão para alterar.");
-
-  const row = subscription as { id: string; plan_id: string; status: string };
-  const currentStatus = row.status;
-
-  if (currentStatus === "CANCELLED" || currentStatus === "EXPIRED") {
-    throw new Error("Esta assinatura já foi encerrada e não pode receber novas transições.");
-  }
-
-  if (currentStatus === "TRIAL" && status !== "ACTIVE" && status !== "CANCELLED") {
-    throw new Error(
-      "Uma assinatura pendente só pode ser ativada após o primeiro pagamento ou cancelada.",
-    );
-  }
-
-  if (currentStatus === "ACTIVE" && status !== "PAUSED" && status !== "CANCELLED") {
-    throw new Error("Uma assinatura ativa só pode ser pausada ou cancelada.");
-  }
-
-  if (currentStatus === "PAUSED" && status !== "ACTIVE" && status !== "CANCELLED") {
-    throw new Error("Uma assinatura pausada só pode ser reativada ou cancelada.");
-  }
-
-  if (currentStatus === "PAST_DUE" && status !== "CANCELLED" && status !== "ACTIVE") {
-    throw new Error(
-      "Uma assinatura inadimplente só pode ser regularizada após pagamento ou cancelada.",
-    );
-  }
-
-  if (currentStatus === "TRIAL" && status === "ACTIVE") {
-    const { data: firstBilling, error: billingError } = await supabase
-      .from("neroxa_billing_records" as never)
-      .select("id,status,paid_at,due_date")
-      .eq("subscription_id", subscriptionId)
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle();
-
-    if (billingError) throw new Error(billingError.message);
-    if (
-      !firstBilling ||
-      (firstBilling as { status: string }).status !== "PAID" ||
-      !(firstBilling as { paid_at: string | null }).paid_at
-    ) {
-      throw new Error("A primeira cobrança precisa estar paga antes de ativar a assinatura.");
-    }
-  }
-
-  if (currentStatus === "PAST_DUE" && status === "ACTIVE") {
-    const { data: billing, error: billingError } = await supabase
-      .from("neroxa_billing_records" as never)
-      .select("id,status,paid_at")
-      .eq("subscription_id", subscriptionId)
-      .order("due_date", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (billingError) throw new Error(billingError.message);
-    if (
-      !billing ||
-      (billing as { status: string }).status !== "PAID" ||
-      !(billing as { paid_at: string | null }).paid_at
-    ) {
-      throw new Error("A cobrança em atraso precisa estar paga antes de regularizar a assinatura.");
-    }
-  }
-
-  const { data: plan, error: planError } = await supabase
-    .from("neroxa_plans" as never)
-    .select("id,name,active,commercial_model")
-    .eq("id", row.plan_id)
-    .maybeSingle();
-
-  if (planError) throw new Error(planError.message);
-  if (!plan) throw new Error("O plano da assinatura não foi encontrado.");
-
-  const planRow = plan as { id: string; name: string; active: boolean; commercial_model: string };
-
-  if (!planRow.active && status !== "CANCELLED") {
-    throw new Error(
-      "Não é possível ativar ou reativar uma assinatura vinculada a um plano inativo. Reative o plano antes.",
-    );
-  }
-
-  if (planRow.commercial_model === "PERMANENT" && status !== "CANCELLED") {
-    throw new Error(
-      "Planos de compra permanente não devem operar como assinatura recorrente. Use o fluxo de compra permanente.",
-    );
-  }
-
-  if (currentStatus === status) {
-    return true;
-  }
-
-  const { data, error } = await supabase
-    .from("neroxa_subscriptions" as never)
-    .update({ status } as never)
-    .eq("id", subscriptionId)
-    .select("id")
-    .maybeSingle();
-
-  if (error) throw new Error(error.message);
-  if (!data) throw new Error("Assinatura não encontrada ou sem permissão para alterar.");
-
-  await recordNeroxaAudit({
-    action: "SUBSCRIPTION_STATUS_CHANGED",
-    resourceType: "SUBSCRIPTION",
-    resourceId: subscriptionId,
-    details: {
-      previousStatus: currentStatus,
-      status,
-      planId: row.plan_id,
-    },
-  });
-
+  await financeWrite("subscription-status", { id: subscriptionId, status });
   return true;
 }
 

@@ -6,7 +6,11 @@ base = Path("audits/runtime-integration")
 out = Path("/tmp/neroxa-focal")
 out.mkdir(exist_ok=False)
 manifest = dict(line.split("  ", 1)[::-1] for line in (base / "SHA256SUMS.txt").read_text().splitlines())
-selected = {"review-only/master-onboarding-boundary.sql", "review-only/master-sales-boundary.sql"}
+selected = {
+    "review-only/master-onboarding-boundary.sql",
+    "review-only/master-sales-boundary.sql",
+    "review-only/master-finance-boundary.sql",
+}
 seen = set()
 for line in (base / "sources.ndjson").read_text().splitlines():
     record = json.loads(line)
@@ -18,4 +22,4 @@ for line in (base / "sources.ndjson").read_text().splitlines():
         (out / Path(name).name).write_bytes(content)
         seen.add(name)
 assert seen == selected
-print("EXACT_SQL_HASHES=PASS_2_OF_2")
+print("EXACT_SQL_HASHES=PASS_3_OF_3")

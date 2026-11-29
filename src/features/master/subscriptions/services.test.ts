@@ -7,7 +7,12 @@ import {
   isFinalSubscriptionStatus,
 } from "@/features/master/subscriptions/services";
 
-const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
+const { rpc, financeWrite } = vi.hoisted(() => ({ rpc: vi.fn(), financeWrite: vi.fn() }));
+
+vi.mock("@/features/master/finance/private-finance-transport", () => ({
+  financeWrite,
+  financeRead: vi.fn(),
+}));
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: { rpc },
@@ -58,50 +63,32 @@ describe("billing engine pure rules", () => {
 describe("contract activation flow", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    rpc.mockReset();
   });
 
-  it("rejects an empty contract id before touching Supabase", async () => {
+  it("rejects an empty contract id before touching the backend", async () => {
     const { createSubscription } = await import("@/features/master/subscriptions/services");
-
     await expect(createSubscription({ contractId: "" })).rejects.toThrow("Contrato não informado.");
+    expect(financeWrite).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("activates the contract through the transactional RPC", async () => {
-    rpc.mockResolvedValue({ data: "subscription-123", error: null });
-
+  it("activates only a recurring contract through the fixed private transport", async () => {
+    financeWrite.mockResolvedValueOnce({ subscription_id: "subscription-123" });
     const { createSubscription } = await import("@/features/master/subscriptions/services");
-
     await expect(createSubscription({ contractId: "contract-123" })).resolves.toBe(
       "subscription-123",
     );
-    expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenCalledWith("activate_neroxa_contract_and_subscription", {
-      p_contract_id: "contract-123",
-    });
+    expect(financeWrite).toHaveBeenCalledWith("activate-subscription", { id: "contract-123" });
+    expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("propagates an activation error without masking the database reason", async () => {
-    rpc.mockResolvedValue({
-      data: null,
-      error: { message: "O contrato só pode ser ativado após a aceitação da proposta vinculada" },
-    });
-
+  it("propagates rejection without retry or fallback", async () => {
+    financeWrite.mockRejectedValueOnce(new Error("Operação não confirmada."));
     const { createSubscription } = await import("@/features/master/subscriptions/services");
-
     await expect(createSubscription({ contractId: "contract-123" })).rejects.toThrow(
-      "O contrato só pode ser ativado após a aceitação da proposta vinculada",
+      "Operação não confirmada.",
     );
-  });
-
-  it("rejects a successful RPC that does not return a subscription id", async () => {
-    rpc.mockResolvedValue({ data: null, error: null });
-
-    const { createSubscription } = await import("@/features/master/subscriptions/services");
-
-    await expect(createSubscription({ contractId: "contract-123" })).rejects.toThrow(
-      "O contrato foi ativado sem gerar uma assinatura recorrente.",
-    );
+    expect(financeWrite).toHaveBeenCalledTimes(1);
+    expect(rpc).not.toHaveBeenCalled();
   });
 });

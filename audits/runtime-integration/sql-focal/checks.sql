@@ -2,7 +2,7 @@
 DO $$
 DECLARE f text; role_name text;
 BEGIN
- FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)']) LOOP
+ FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)']) LOOP
   FOR role_name IN SELECT unnest(ARRAY['anon','authenticated','service_role','neroxa_commercial_runtime','neroxa_commercial_admin_runtime','neroxa_commercial_master_runtime']) LOOP
    IF has_function_privilege(role_name,f,'EXECUTE') THEN RAISE EXCEPTION 'Unexpected grant % %',role_name,f; END IF;
   END LOOP;
@@ -54,9 +54,20 @@ BEGIN
  IF sub IS NULL OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND organization_id=org AND status='TRIAL') OR (SELECT count(*) FROM public.neroxa_billing_records WHERE subscription_id=sub AND amount=99 AND status='PENDING')<>1 THEN RAISE EXCEPTION 'Subscription or first billing missing'; END IF;
  IF (SELECT count(*) FROM public.neroxa_contract_signatures WHERE contract_id=contract)<>2 THEN RAISE EXCEPTION 'Missing signatures'; END IF;
  PERFORM public.expect_denied(format('SELECT private.neroxa_master_onboarding_v1(%L,%L::jsonb)','prepare-implementation',jsonb_build_object('subscription_id',sub,'name','Synthetic Shop','slug','synthetic-shop')));
- -- Synthetic payment fixture; this is NOT a commercial payment adapter test.
- UPDATE public.neroxa_billing_records SET status='PAID',paid_at=now() WHERE subscription_id=sub;
- UPDATE public.neroxa_subscriptions SET status='ACTIVE' WHERE id=sub;
+ -- Synthetic manual reconciliation through the new exact SQL, never a real payment.
+ SELECT id INTO token FROM public.neroxa_billing_records WHERE subscription_id=sub;
+ PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(%L,%L::jsonb)','register-payment',jsonb_build_object('id',token,'method','PIX','reference','SYNTHETIC')));
+ UPDATE public.neroxa_platform_members SET role='FINANCE' WHERE user_id=auth.uid();
+ PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(%L,%L::jsonb)','register-payment',jsonb_build_object('id',token,'method','PIX','reference','')));
+ receipt:=private.neroxa_master_finance_v1('register-payment',jsonb_build_object('id',token,'method','PIX','reference','SYNTHETIC-RECEIPT'));
+ IF NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND status='PAID' AND external_id='SYNTHETIC-RECEIPT' AND gateway_status='PENDING') OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='ACTIVE') OR NOT EXISTS(SELECT 1 FROM public.neroxa_audit_logs WHERE id=(receipt->>'audit_id')::uuid AND organization_id=org) THEN RAISE EXCEPTION 'Atomic manual reconciliation failed'; END IF;
+ PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(%L,%L::jsonb)','register-payment',jsonb_build_object('id',token,'method','PIX','reference','DUPLICATE')));
+ receipt:=private.neroxa_master_finance_v1('finance-overview','{}');
+ IF jsonb_array_length(receipt->'billing')<>1 THEN RAISE EXCEPTION 'Finance overview mismatch'; END IF;
+ UPDATE public.neroxa_platform_members SET role='ADMIN' WHERE user_id=auth.uid();
+ receipt:=private.neroxa_master_finance_v1('subscription-overview','{}');
+ IF jsonb_array_length(receipt->'subscriptions')<>1 THEN RAISE EXCEPTION 'Subscription overview mismatch'; END IF;
+ RAISE NOTICE 'MANUAL_FINANCE_ATOMIC=PASS; FINANCE_ROLE=PASS; DUPLICATE_DENIED=PASS; NO_GATEWAY_CONFIRMATION=PASS';
  receipt:=private.neroxa_master_onboarding_v1('prepare-implementation',jsonb_build_object('subscription_id',sub,'name','Synthetic Shop','slug','synthetic-shop')); inst:=(receipt->>'id')::uuid;
  IF inst IS NULL OR NOT EXISTS(SELECT 1 FROM public.neroxa_system_instances WHERE id=inst AND organization_id=org AND subscription_id=sub) OR (SELECT count(*) FROM public.neroxa_provisioning_jobs WHERE system_instance_id=inst)<>1 THEN RAISE EXCEPTION 'Provisioning missing'; END IF;
  IF (private.neroxa_master_onboarding_v1('prepare-implementation',jsonb_build_object('subscription_id',sub,'name','Synthetic Shop','slug','synthetic-shop'))->>'id')::uuid IS DISTINCT FROM inst THEN RAISE EXCEPTION 'Implementation duplicate'; END IF;

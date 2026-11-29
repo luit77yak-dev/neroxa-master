@@ -571,7 +571,7 @@ function InvoiceRow({
                 </label>
                 <label className="text-xs font-medium">
                   Referência externa{" "}
-                  <span className="font-normal text-muted-foreground">(opcional)</span>
+                  <span className="font-normal text-muted-foreground">(obrigatória)</span>
                   <input
                     value={externalId}
                     onChange={(e) => onExternalIdChange(e.target.value)}
@@ -583,10 +583,10 @@ function InvoiceRow({
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button
                   size="sm"
-                  disabled={saving || !paymentMethod.trim()}
+                  disabled={saving || !paymentMethod.trim() || !externalId.trim()}
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (window.confirm("Registrar esta cobrança como paga agora?"))
+                    if (window.confirm("Confirma o recebimento real e a referência informada para esta cobrança?"))
                       onRegisterPayment();
                   }}
                 >
