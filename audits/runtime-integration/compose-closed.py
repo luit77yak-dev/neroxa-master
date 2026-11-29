@@ -36,13 +36,18 @@ for line in (AUDIT / "sources.ndjson").read_text().splitlines():
     assert hashlib.sha256(content).hexdigest() == manifest[name] == record["sha256"]
     seen.add(name)
     # Review-only SQL and historical tests are never copied into the bundle.
-    if name.startswith("review-only/") or name.endswith(".test.mjs"):
+    if name.startswith("review-only/") or (name.endswith(".test.mjs") and name != "worker/master-catalog-api.test.mjs"):
         continue
     out = TARGET / name
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(content)
 assert seen == set(manifest) and len(seen) == 25
 print("RUNTIME_SOURCE_SHA256=PASS_25_OF_25", flush=True)
+if SURFACE == "master":
+    test_file = TARGET / "worker/master-catalog-api.test.mjs"
+    subprocess.run(["node", "--test", str(test_file)], check=True, timeout=60)
+    test_file.unlink()
+    print("MASTER_DEDICATED_BINDING=PASS", flush=True)
 config = json.loads((TARGET / "worker/private-config.json").read_text())
 assert config["host"] == "unconfigured.invalid" and config["deadline"] == 0
 assert config["artifactId"] == "NOT_CONFIGURED" and config["role"] == "NOT_CONFIGURED"
