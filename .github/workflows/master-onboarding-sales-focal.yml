@@ -1,0 +1,44 @@
+name: Master onboarding and sales focal (isolated PG17)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "audits/runtime-integration/sources.ndjson"
+      - "audits/runtime-integration/SHA256SUMS.txt"
+      - "audits/runtime-integration/sql-focal/**"
+      - ".github/workflows/master-onboarding-sales-focal.yml"
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      pg:
+        image: postgres:17
+        env:
+          POSTGRES_USER: fixture_root
+          POSTGRES_PASSWORD: synthetic-test-only
+          POSTGRES_DB: postgres
+        options: >-
+          --health-cmd "pg_isready -U fixture_root -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run exact closed SQL delta on disposable PostgreSQL
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.pg.id }}
+        run: |
+          set -euo pipefail
+          [[ "$FIXTURE_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$(docker inspect -f '{{.Config.Image}}' "$FIXTURE_CONTAINER")" = postgres:17 ]]
+          python3 audits/runtime-integration/sql-focal/extract.py
+          for f in fixture.sql /tmp/neroxa-focal/master-onboarding-boundary.sql /tmp/neroxa-focal/master-sales-boundary.sql checks.sql; do
+            if [[ "$f" != /* ]]; then f="audits/runtime-integration/sql-focal/$f"; fi
+            docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < "$f"
+          done
+          echo COMMERCIAL_SQL_EXECUTED=NO

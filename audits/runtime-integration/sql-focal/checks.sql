@@ -1,0 +1,70 @@
+-- Exact candidates installed closed; then synthetic owner executes focal operations.
+DO $$
+DECLARE f text; role_name text;
+BEGIN
+ FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)']) LOOP
+  FOR role_name IN SELECT unnest(ARRAY['anon','authenticated','service_role','neroxa_commercial_runtime','neroxa_commercial_admin_runtime','neroxa_commercial_master_runtime']) LOOP
+   IF has_function_privilege(role_name,f,'EXECUTE') THEN RAISE EXCEPTION 'Unexpected grant % %',role_name,f; END IF;
+  END LOOP;
+ END LOOP;
+END $$;
+CREATE FUNCTION public.expect_denied(stmt text) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE denied boolean:=false;
+BEGIN
+ BEGIN EXECUTE stmt; EXCEPTION WHEN OTHERS THEN denied:=true; END;
+ IF NOT denied THEN RAISE EXCEPTION 'Expected denial: %',stmt; END IF;
+END $$;
+BEGIN;
+INSERT INTO auth.sessions VALUES('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002');
+INSERT INTO public.neroxa_platform_members(user_id,role) VALUES('00000000-0000-4000-8000-000000000002','ADMIN');
+INSERT INTO public.neroxa_systems(id,name,slug,system_type) VALUES('00000000-0000-4000-8000-000000000003','Synthetic Food','synthetic-food','FOOD');
+INSERT INTO public.neroxa_plans(id,name,slug,system_id,price_monthly) VALUES('00000000-0000-4000-8000-000000000004','Synthetic plan','synthetic-plan','00000000-0000-4000-8000-000000000003',99);
+INSERT INTO public.neroxa_platform_settings(key,value) VALUES('legal_profile','{"legal_name":"Synthetic Provider","tax_id":"00000000000","signer_name":"Synthetic Operator","signer_role":"Admin"}');
+SELECT public.expect_denied($q$SELECT private.neroxa_master_onboarding_v1('list-clients','{}')$q$);
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub','00000000-0000-4000-8000-000000000002','session_id','00000000-0000-4000-8000-000000000001','role','authenticated','aal','aal1','exp',extract(epoch from now())::bigint+600)::text,true);
+SELECT public.expect_denied($q$SELECT private.neroxa_master_sales_v1('overview','{}')$q$);
+SELECT set_config('request.jwt.claims',jsonb_set(current_setting('request.jwt.claims')::jsonb,'{aal}','"aal2"')::text,true);
+SELECT public.expect_denied($q$SELECT private.neroxa_master_sales_v1('overview','{"extra":true}')$q$);
+DO $$
+DECLARE org uuid; prop uuid; contract uuid; sub uuid; inst uuid; receipt jsonb; token uuid;
+BEGIN
+ receipt:=private.neroxa_master_onboarding_v1('create-client','{"legal_name":"Synthetic Shop","trade_name":null,"tax_id":null,"notes":null}');
+ org:=(receipt->>'id')::uuid;
+ IF org IS NULL OR NOT EXISTS(SELECT 1 FROM public.neroxa_audit_logs WHERE id=(receipt->>'audit_id')::uuid AND organization_id=org) THEN RAISE EXCEPTION 'Client audit missing'; END IF;
+ receipt:=private.neroxa_master_onboarding_v1('create-contact',jsonb_build_object('client_id',org,'name','Synthetic Contact','role_title',NULL,'email',NULL,'phone',NULL,'whatsapp',NULL,'is_primary',true,'notes',NULL));
+ IF NOT EXISTS(SELECT 1 FROM public.neroxa_client_contacts WHERE client_id=org AND id=(receipt->>'id')::uuid AND is_primary) THEN RAISE EXCEPTION 'Contact missing'; END IF;
+ receipt:=private.neroxa_master_sales_v1('create-proposal',jsonb_build_object('client_id',org,'plan_id','00000000-0000-4000-8000-000000000004','title','Synthetic offer','notes',NULL,'valid_until',NULL));
+ prop:=(receipt->>'id')::uuid;
+ IF NOT EXISTS(SELECT 1 FROM public.neroxa_proposals WHERE id=prop AND recurring_value=99 AND client_id=org) THEN RAISE EXCEPTION 'Server price mismatch'; END IF;
+ PERFORM public.expect_denied(format('SELECT private.neroxa_master_sales_v1(%L,%L::jsonb)','create-contract',jsonb_build_object('proposal_id',prop)));
+ PERFORM private.neroxa_master_sales_v1('transition-proposal',jsonb_build_object('id',prop,'status','SENT'));
+ SELECT public_token INTO token FROM public.neroxa_proposals WHERE id=prop;
+ -- Existing public function exercised only inside the isolated fixture; not a Worker endpoint.
+ PERFORM public.respond_neroxa_public_proposal(token,'ACCEPTED');
+ receipt:=private.neroxa_master_sales_v1('create-contract',jsonb_build_object('proposal_id',prop)); contract:=(receipt->>'id')::uuid;
+ IF (private.neroxa_master_sales_v1('create-contract',jsonb_build_object('proposal_id',prop))->>'id')::uuid IS DISTINCT FROM contract THEN RAISE EXCEPTION 'Contract duplicate'; END IF;
+ PERFORM public.expect_denied(format('SELECT private.neroxa_master_sales_v1(%L,%L::jsonb)','activate-contract',jsonb_build_object('id',contract)));
+ PERFORM private.neroxa_master_sales_v1('send-contract',jsonb_build_object('id',contract));
+ PERFORM public.expect_denied(format('SELECT private.neroxa_master_sales_v1(%L,%L::jsonb)','update-contract-draft',jsonb_build_object('id',contract,'title','Changed','contract_number',NULL)));
+ SELECT public_signature_token INTO token FROM public.neroxa_contracts WHERE id=contract;
+ PERFORM public.expect_denied(format('SELECT public.sign_neroxa_contract_as_customer(%L::uuid,%L,NULL,false)',token,'Synthetic Customer'));
+ IF public.sign_neroxa_contract_as_customer(token,'Synthetic Customer',NULL,true) IS DISTINCT FROM true THEN RAISE EXCEPTION 'Customer signature absent'; END IF;
+ PERFORM private.neroxa_master_sales_v1('sign-contract-neroxa',jsonb_build_object('id',contract,'name','Synthetic Operator','role','Admin'));
+ receipt:=private.neroxa_master_sales_v1('activate-contract',jsonb_build_object('id',contract)); sub:=(receipt->>'subscription_id')::uuid;
+ IF sub IS NULL OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND organization_id=org AND status='TRIAL') OR (SELECT count(*) FROM public.neroxa_billing_records WHERE subscription_id=sub AND amount=99 AND status='PENDING')<>1 THEN RAISE EXCEPTION 'Subscription or first billing missing'; END IF;
+ IF (SELECT count(*) FROM public.neroxa_contract_signatures WHERE contract_id=contract)<>2 THEN RAISE EXCEPTION 'Missing signatures'; END IF;
+ PERFORM public.expect_denied(format('SELECT private.neroxa_master_onboarding_v1(%L,%L::jsonb)','prepare-implementation',jsonb_build_object('subscription_id',sub,'name','Synthetic Shop','slug','synthetic-shop')));
+ -- Synthetic payment fixture; this is NOT a commercial payment adapter test.
+ UPDATE public.neroxa_billing_records SET status='PAID',paid_at=now() WHERE subscription_id=sub;
+ UPDATE public.neroxa_subscriptions SET status='ACTIVE' WHERE id=sub;
+ receipt:=private.neroxa_master_onboarding_v1('prepare-implementation',jsonb_build_object('subscription_id',sub,'name','Synthetic Shop','slug','synthetic-shop')); inst:=(receipt->>'id')::uuid;
+ IF inst IS NULL OR NOT EXISTS(SELECT 1 FROM public.neroxa_system_instances WHERE id=inst AND organization_id=org AND subscription_id=sub) OR (SELECT count(*) FROM public.neroxa_provisioning_jobs WHERE system_instance_id=inst)<>1 THEN RAISE EXCEPTION 'Provisioning missing'; END IF;
+ IF (private.neroxa_master_onboarding_v1('prepare-implementation',jsonb_build_object('subscription_id',sub,'name','Synthetic Shop','slug','synthetic-shop'))->>'id')::uuid IS DISTINCT FROM inst THEN RAISE EXCEPTION 'Implementation duplicate'; END IF;
+ receipt:=private.neroxa_master_sales_v1('overview','{}');
+ IF receipt::text LIKE '%public_signature_token%' OR receipt::text LIKE '%public_token%' OR receipt::text LIKE '%customer_signer_document%' THEN RAISE EXCEPTION 'Capability leaked'; END IF;
+ UPDATE public.neroxa_platform_members SET active=false;
+ PERFORM public.expect_denied($q$SELECT private.neroxa_master_sales_v1('overview','{}')$q$);
+ RAISE NOTICE 'FOCAL_CHAIN=PASS; AUTH_NEGATIVES=PASS; RECEIPTS=PASS; PRICING=PASS; SIGNATURES=PASS; BILLING_CREATION=PASS; PROVISIONING=PASS; PUBLIC_CAPABILITIES_EXCLUDED=PASS';
+END $$;
+ROLLBACK;
+SELECT CASE WHEN count(*)=0 THEN 'SYNTHETIC_ROLLBACK=PASS' ELSE 'FAIL' END FROM public.neroxa_organizations;
