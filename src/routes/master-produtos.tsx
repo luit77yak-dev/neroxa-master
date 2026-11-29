@@ -19,7 +19,6 @@ import {
 import type { NeroxaProductPlan } from "@/features/master/products/types";
 import type { NeroxaProduct } from "@/features/master/products/types";
 
-
 export const Route = createFileRoute("/master-produtos")({ component: MasterProdutos });
 
 type Plan = { id: string; name: string; active: boolean; system_id: string | null };
@@ -82,10 +81,17 @@ function MasterProdutos() {
       setProducts(data.products);
       setSystems(data.systems);
       setLinks(data.links);
-      setProductPlans(Object.fromEntries(data.products.map((product) => [product.id, data.links
-        .filter((link) => link.product_id === product.id && link.included)
-        .map((link) => data.plans.find((plan) => plan.id === link.plan_id)?.name ?? "")
-        .filter(Boolean)])));
+      setProductPlans(
+        Object.fromEntries(
+          data.products.map((product) => [
+            product.id,
+            data.links
+              .filter((link) => link.product_id === product.id && link.included)
+              .map((link) => data.plans.find((plan) => plan.id === link.plan_id)?.name ?? "")
+              .filter(Boolean),
+          ]),
+        ),
+      );
       setReady(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível carregar os produtos.");
@@ -110,7 +116,11 @@ function MasterProdutos() {
       priceMonthly: String(product.price_monthly),
       active: product.active,
     });
-    setSelectedPlans(links.filter((link) => link.product_id === product.id && link.included).map((link) => link.plan_id));
+    setSelectedPlans(
+      links
+        .filter((link) => link.product_id === product.id && link.included)
+        .map((link) => link.plan_id),
+    );
   };
 
   const availablePlans = plans.filter(
@@ -139,10 +149,16 @@ function MasterProdutos() {
     setError(null);
     try {
       await saveManagementProduct({
-        id: editing, name: form.name.trim(), slug: form.slug.trim().toLowerCase(),
-        description: form.description.trim() || null, category: form.category.trim() || "SOLUTION",
-        system_id: form.systemId || null, setup_price: setupPrice, price_monthly: priceMonthly,
-        active: form.active, plan_ids: selectedPlans,
+        id: editing,
+        name: form.name.trim(),
+        slug: form.slug.trim().toLowerCase(),
+        description: form.description.trim() || null,
+        category: form.category.trim() || "SOLUTION",
+        system_id: form.systemId || null,
+        setup_price: setupPrice,
+        price_monthly: priceMonthly,
+        active: form.active,
+        plan_ids: selectedPlans,
       });
       reset();
       await load();

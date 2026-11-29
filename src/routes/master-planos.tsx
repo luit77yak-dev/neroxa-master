@@ -123,13 +123,30 @@ function MasterPlansPage() {
       setSystems(data.systems);
       setLinks(data.links);
       setFeatures(data.features);
-      setPlanProducts(Object.fromEntries(nextPlans.map((p) => [p.id, data.links
-        .filter((link) => link.plan_id === p.id && link.included)
-        .map((link) => data.products.find((product) => product.id === link.product_id)?.name ?? "")
-        .filter(Boolean)])));
-      setPlanFeatures(Object.fromEntries(nextPlans.map((p) => [p.id, data.features
-        .filter((feature) => feature.plan_id === p.id && feature.enabled)
-        .map((feature) => feature.feature_key)])));
+      setPlanProducts(
+        Object.fromEntries(
+          nextPlans.map((p) => [
+            p.id,
+            data.links
+              .filter((link) => link.plan_id === p.id && link.included)
+              .map(
+                (link) =>
+                  data.products.find((product) => product.id === link.product_id)?.name ?? "",
+              )
+              .filter(Boolean),
+          ]),
+        ),
+      );
+      setPlanFeatures(
+        Object.fromEntries(
+          nextPlans.map((p) => [
+            p.id,
+            data.features
+              .filter((feature) => feature.plan_id === p.id && feature.enabled)
+              .map((feature) => feature.feature_key),
+          ]),
+        ),
+      );
       setReady(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível carregar os planos.");
@@ -167,8 +184,16 @@ function MasterPlansPage() {
       maintenancePrice: plan.maintenance_price == null ? "" : String(plan.maintenance_price),
       active: plan.active,
     });
-    setSelectedProducts(links.filter((link) => link.plan_id === plan.id && link.included).map((link) => link.product_id));
-    setSelectedFeatures(features.filter((feature) => feature.plan_id === plan.id && feature.enabled).map((feature) => feature.feature_key));
+    setSelectedProducts(
+      links
+        .filter((link) => link.plan_id === plan.id && link.included)
+        .map((link) => link.product_id),
+    );
+    setSelectedFeatures(
+      features
+        .filter((feature) => feature.plan_id === plan.id && feature.enabled)
+        .map((feature) => feature.feature_key),
+    );
   };
 
   const compatibleProducts = products.filter((product) => {
@@ -198,7 +223,8 @@ function MasterPlansPage() {
   };
 
   const save = async () => {
-    if (!ready || !canPerform(role, "managePlans")) return setError("Catálogo não carregado ou acesso restrito.");
+    if (!ready || !canPerform(role, "managePlans"))
+      return setError("Catálogo não carregado ou acesso restrito.");
     if (!form.name.trim() || !form.slug.trim()) {
       setError("Informe nome e slug do plano.");
       return;
@@ -230,11 +256,19 @@ function MasterPlansPage() {
     setError(null);
     try {
       await saveManagementPlan({
-        id: editing, name: form.name.trim(), slug: form.slug.trim().toLowerCase(),
-        description: form.description.trim() || null, system_id: form.systemId || null,
-        price_monthly: priceMonthly, setup_price: setupPrice, billing_period: billingPeriod,
-        commercial_model: form.commercialModel, maintenance_price: maintenancePrice,
-        active: form.active, product_ids: selectedProducts, feature_keys: selectedFeatures,
+        id: editing,
+        name: form.name.trim(),
+        slug: form.slug.trim().toLowerCase(),
+        description: form.description.trim() || null,
+        system_id: form.systemId || null,
+        price_monthly: priceMonthly,
+        setup_price: setupPrice,
+        billing_period: billingPeriod,
+        commercial_model: form.commercialModel,
+        maintenance_price: maintenancePrice,
+        active: form.active,
+        product_ids: selectedProducts,
+        feature_keys: selectedFeatures,
       });
       setEditing(null);
       setForm(emptyForm);
