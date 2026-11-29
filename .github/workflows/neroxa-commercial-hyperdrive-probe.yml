@@ -262,7 +262,7 @@ jobs:
   orders-sandbox:
     if: inputs.targets == 'orders-sandbox' && inputs.reviewed_pr == '101' && github.actor == 'dev-luizt5' && github.triggering_actor == 'dev-luizt5' && github.ref == 'refs/heads/integration/commercial-master-private-20261128'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 26
     defaults:
       run:
         shell: bash
@@ -309,28 +309,35 @@ jobs:
             }catch{return {kind,result:'FAIL',stage};}
             finally{if(client)await client.end().catch(()=>{});}
           }
-          export default {async fetch(request,env){
-            const u=new URL(request.url);
-            if(request.method!=='POST'||u.search||typeof env.PROBE_NONCE!=='string'||env.PROBE_NONCE.length!==64||request.headers.get('x-neroxa-probe')!==env.PROBE_NONCE)return new Response(null,{status:404});
-            if(u.pathname==='/ready')return new Response('NEROXA_ORDERS_PROBE_READY_V1',{status:200,headers:{'Cache-Control':'no-store'}});
-            if(u.pathname!=='/probe')return new Response(null,{status:404});
-            const checkout=await probe(env.CHECKOUT,'checkout');
-            const webhook=await probe(env.WEBHOOK,'webhook');
-            const result=checkout.result==='PASS'&&webhook.result==='PASS'?'PASS':'FAIL';
-            return Response.json({result,checkout,webhook},{status:result==='PASS'?200:503,headers:{'Cache-Control':'no-store'}});
-          }};
+          // No callable payment or database endpoint, including accidental HTTP routes.
+          export default {
+            fetch(){return new Response(null,{status:404});},
+            async scheduled(event,env){
+              const start=Number(env.PROBE_START_MS),end=Number(env.PROBE_END_MS);
+              if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||end-start!==20*60*1000||Date.now()<start||Date.now()>=end||event.scheduledTime<start||event.scheduledTime>=end||event.cron!=='* * * * *')return;
+              // Separate invocations reduce CPU pressure on Workers Free.
+              const kind=Math.floor(event.scheduledTime/60000)%2===0?'checkout':'webhook';
+              const result=await probe(kind==='checkout'?env.CHECKOUT:env.WEBHOOK,kind);
+              console.log(JSON.stringify({schema:'NEROXA_ORDERS_CRON_V1',run:env.PROBE_RUN,scheduledTime:event.scheduledTime,...result}));
+            }
+          };
           JS
           python3 - <<'PY'
-          import json,os,secrets
-          nonce=secrets.token_hex(32)
-          with open('probe-nonce','w') as f: f.write(nonce)
-          config={'name':'neroxa-orders-probe-'+os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT'],'account_id':'8c26d033e8893cf22a84d11c629d9b42','main':'probe.mjs','compatibility_date':'2025-10-01','compatibility_flags':['nodejs_compat'],'workers_dev':False,'preview_urls':False,'hyperdrive':[{'binding':'CHECKOUT','id':'f7281054ecd04324a51a788a12fcd01a'},{'binding':'WEBHOOK','id':'5689662ed5c14b9eb8f9f333a77b6686'}],'vars':{'PROBE_NONCE':nonce}}
+          import json,os
+          name='neroxa-orders-cron-'+os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT']
+          config={'name':name,'account_id':'8c26d033e8893cf22a84d11c629d9b42','main':'probe.mjs','compatibility_date':'2025-10-01','compatibility_flags':['nodejs_compat'],'workers_dev':False,'preview_urls':False,'routes':[],'triggers':{'crons':[]},'hyperdrive':[{'binding':'CHECKOUT','id':'f7281054ecd04324a51a788a12fcd01a'},{'binding':'WEBHOOK','id':'5689662ed5c14b9eb8f9f333a77b6686'}]}
           with open('wrangler.json','w') as f: json.dump(config,f)
           PY
           node --check probe.mjs
           ./node_modules/.bin/wrangler --version
           echo PROBE_PREPARATION=PASS
-      - name: Execute isolated remote preview only
+      - name: Checkout exact reviewed orchestration
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Closed scheduled Worker, read-only receipts
+        timeout-minutes: 23
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.NEROXA_ORDERS_PROBE_TOKEN }}
           WRANGLER_SEND_METRICS: "false"
@@ -338,99 +345,21 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          cd "$RUNNER_TEMP/neroxa-orders-probe"
-          test -n "$CLOUDFLARE_API_TOKEN" || { echo HOLD_TOKEN_MISSING; exit 1; }
-          pid=""
-          cleanup() {
-            if [[ -n "$pid" ]]; then
-              kill -TERM -- "-$pid" 2>/dev/null || true
-              sleep 2
-              kill -KILL -- "-$pid" 2>/dev/null || true
-              wait "$pid" 2>/dev/null || true
-              if kill -0 -- "-$pid" 2>/dev/null; then echo HOLD_PROCESS_CLEANUP; return 1; fi
-            fi
-            rm -f probe-nonce wrangler.json preview.log result.json ready-body token-verify.json
-            unset CLOUDFLARE_API_TOKEN
-            echo LOCAL_PREVIEW_PROCESS_STOPPED=YES
-            echo REMOTE_SESSION_REVOCATION=NOT_INDEPENDENTLY_VERIFIED
-          }
-          trap cleanup EXIT
-          trap 'exit 130' INT TERM
-          # Authenticate without ever emitting the token or response body.
-          verify_http=$(curl -sS --connect-timeout 10 --max-time 20 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -o token-verify.json -w '%{http_code}' https://api.cloudflare.com/client/v4/user/tokens/verify || true)
-          echo "TOKEN_VERIFY_HTTP=${verify_http:-000}"
-          if [[ "$verify_http" == "200" ]]; then
-            jq -e '.success == true and .result.status == "active"' token-verify.json >/dev/null || { echo HOLD_TOKEN_INACTIVE; exit 1; }
-            echo TOKEN_VERIFY=ACTIVE
-          elif [[ "$verify_http" == "401" || "$verify_http" == "403" ]]; then
-            echo TOKEN_VERIFY=DENIED_OR_WRONG_TOKEN_TYPE
+          python3 audits/runtime-integration/gateway-review/orders-cron-probe.py run
+      - name: Mandatory cleanup and absence check
+        if: always()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEROXA_ORDERS_PROBE_TOKEN }}
+          WRANGLER_SEND_METRICS: "false"
+          CI: "true"
+        run: |
+          set -euo pipefail
+          if [[ -f "$RUNNER_TEMP/neroxa-orders-probe/owned" ]]; then
+            python3 audits/runtime-integration/gateway-review/orders-cron-probe.py cleanup
+          else
+            echo TEMPORARY_WORKER_CREATION_NOT_STARTED=YES
           fi
-          rm -f token-verify.json
-          setsid ./node_modules/.bin/wrangler dev --remote --ip 127.0.0.1 --port 8788 > preview.log 2>&1 &
-          pid=$!
-          ready=0
-          nonce=$(cat probe-nonce)
-          echo "::add-mask::$nonce"
-          last_status=""
-          for attempt in $(seq 1 45); do
-            if ! kill -0 "$pid" 2>/dev/null; then echo PREVIEW_PROCESS_EXITED=YES; break; fi
-            status=$(curl -s --max-time 3 -X POST -H "x-neroxa-probe: $nonce" -o ready-body -w '%{http_code}' http://127.0.0.1:8788/ready || true)
-            status=${status:-000}
-            if [[ "$status" != "$last_status" ]]; then echo "READINESS_HTTP=$status"; last_status=$status; fi
-            if [[ "$status" == "200" ]] && [[ "$(cat ready-body)" == "NEROXA_ORDERS_PROBE_READY_V1" ]]; then ready=1; break; fi
-            sleep 2
-          done
-          rm -f ready-body
-          if [[ "$ready" != 1 ]]; then
-            echo HOLD_REMOTE_PREVIEW
-            # Only fixed categories and numeric Cloudflare codes; never print raw logs.
-            python3 - <<'PY'
-          import re
-          from pathlib import Path
-          s=Path('preview.log').read_text(errors='replace')
-          for label,pattern in {
-            'STARTING_REMOTE_PREVIEW':r'Starting remote preview',
-            'READY_LOG_PRESENT':r'Ready on',
-            'PREVIEW_SESSION_CREATION_ERROR':r'Could not create remote preview session',
-            'PREVIEW_PERMISSION_ERROR':r'authentication error|unauthorized|403 Forbidden|permission denied',
-            'PREVIEW_SUBDOMAIN_ERROR':r'no workers.dev subdomain|register.*subdomain|subdomain.*not.*registered',
-            'PREVIEW_NETWORK_ERROR':r'ENOTFOUND|ECONNRESET|ETIMEDOUT|fetch failed|ECONNREFUSED|timeout',
-            'PREVIEW_MEMORY_ERROR':r'tcmalloc|MmapAligned',
-            'PREVIEW_ACCESS_CHALLENGE':r'Cloudflare Access|access login',
-            'PREVIEW_CONFIGURATION_ERROR':r'error.*config|invalid binding|invalid compatibility',
-            'PREVIEW_RUNTIME_ERROR':r'workerd.*error|write EPIPE|fatal error',
-            'PREVIEW_ERROR_PRESENT':r'\[ERROR\]|\bError:',
-          }.items():
-              print(label+'='+('YES' if re.search(pattern,s,re.I) else 'NO'))
-          codes=sorted(set(re.findall(r'\bcode:\s*(\d{3,6})\b',s,re.I)))[:15]
-          print('CLOUDFLARE_ERROR_CODES='+(','.join(codes) if codes else 'NONE'))
-          PY
-            exit 1
-          fi
-          echo REMOTE_WORKER_READY=PASS
-          test "$(curl -s --max-time 10 -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:8788/probe)" = 404
-          echo UNAUTHORIZED_PROBE_REJECTED=PASS
-          status=$(curl -s --max-time 40 -X POST -H "x-neroxa-probe: $nonce" -o result.json -w '%{http_code}' http://127.0.0.1:8788/probe)
-          unset nonce
-          python3 - "$status" <<'PY'
-          import json,sys
-          r=json.load(open('result.json'))
-          expected={x:True for x in ('identity','database','tls','target','service_only','role_limit','read_only')}
-          ok=True
-          for kind in ('checkout','webhook'):
-              x=r.get(kind,{})
-              passed=x=={'kind':kind,'result':'PASS','checks':expected}
-              print(kind.upper()+'_HYPERDRIVE='+('PASS' if passed else 'FAIL'))
-              if not passed:
-                  stage=x.get('stage')
-                  print('STAGE='+ (stage if stage in ('BINDING','CONNECT','READ_ONLY_IDENTITY') else 'CHECKS'))
-                  for k in expected: print(k.upper()+'='+str(x.get('checks',{}).get(k) is True))
-              ok=ok and passed
-          if not (ok and sys.argv[1]=='200' and r.get('result')=='PASS'): sys.exit(1)
-          print('SANDBOX_TARGET_TLS_ACL_READ_ONLY=PASS')
-          print('PAYMENT=NO; BUSINESS_MUTATION=NO; PERMANENT_DEPLOY=NO')
-          PY
-      - name: Remove temporary files
+      - name: Remove local files
         if: always()
         run: |
           rm -rf "$RUNNER_TEMP/neroxa-orders-probe" "$RUNNER_TEMP/orders-install.log"
