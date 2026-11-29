@@ -14,6 +14,7 @@ on:
         options:
           - buyer
           - admin-master
+          - stage-private
 permissions:
   contents: read
   pull-requests: read
@@ -256,3 +257,77 @@ jobs:
         run: |
           rm -rf "$RUNNER_TEMP/neroxa-am-probe" "$RUNNER_TEMP/neroxa-am-install.log"
           echo RUNNER_FILES_REMOVED=YES
+
+  stage-private:
+    if: inputs.targets == 'stage-private' && inputs.reviewed_pr == '101' && github.actor == 'dev-luizt5' && github.triggering_actor == 'dev-luizt5' && github.ref == 'refs/heads/integration/commercial-master-private-20261128'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      CI: "true"
+      WRANGLER_SEND_METRICS: "false"
+      VITE_SUPABASE_URL: "https://iefaoaqzltvpfabyeelj.supabase.co"
+      VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_-7jcJhtrCicArfXEq6Z69A_M9qdQQqe"
+      NEROXA_BACKEND_MODE: "disabled"
+      NEROXA_CHECKOUT_GATEWAY_ENABLED: "false"
+    steps:
+      - name: Independently approved exact Master and Food heads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          check_review() {
+            local repo="$1" pr="$2" branch="$3" sha="$4"
+            gh api "repos/$repo/pulls/$pr" |
+              jq -e --arg sha "$sha" --arg repo "$repo" --arg branch "$branch" '.state == "open" and .base.ref == "main" and .head.ref == $branch and .head.repo.full_name == $repo and .head.sha == $sha and .user.login == "luit77yak-dev"' >/dev/null
+            gh api --paginate --slurp "repos/$repo/pulls/$pr/reviews" |
+              jq -e --arg sha "$sha" 'flatten | map(select(.user.login == "dev-luizt5" and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))) | sort_by(.submitted_at) | last | .state == "APPROVED" and .commit_id == $sha' >/dev/null
+          }
+          check_review "$GITHUB_REPOSITORY" 101 integration/commercial-master-private-20261128 "$GITHUB_SHA"
+          check_review luit77yak-dev/pizza-perfect-plate 51 integration/v1-cloudflare-food-commercial-admin-20261128 869999d0531151a181ebd80fd1856ffe8846b54e
+          echo EXACT_DUAL_REVIEW=PASS
+      - name: Checkout exact Master
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          path: master
+          persist-credentials: false
+      - name: Checkout exact Food
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: luit77yak-dev/pizza-perfect-plate
+          ref: 869999d0531151a181ebd80fd1856ffe8846b54e
+          path: food
+          persist-credentials: false
+      - name: Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Build both closed candidates without Cloudflare credentials
+        run: |
+          set -euo pipefail
+          cd master
+          npm ci --no-audit --no-fund
+          npm run build
+          python3 audits/runtime-integration/compose-closed.py master
+          cd ../food
+          npm install --global bun@1.4.4 --no-audit --no-fund
+          bun install --frozen-lockfile --ignore-scripts
+          bun run build
+          python3 audits/runtime-integration/compose-closed.py food
+          cd ..
+          npm install --prefix "$RUNNER_TEMP/neroxa-stage-tools" --ignore-scripts --no-audit --no-fund --save-exact pg@8.16.3 wrangler@4.169.0
+          echo CLOSED_BUILDS=PASS
+      - name: Prepare real isolated bindings and stage closed versions
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEROXA_HYPERDRIVE_PROBE_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo HOLD_TOKEN_MISSING; exit 1; }
+          python3 master/audits/runtime-integration/stage-private.py --stage-closed "$PWD/master" "$PWD/food" "$RUNNER_TEMP/neroxa-stage-tools"
+      - name: Remove temporary files
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/neroxa-stage-tools" "$GITHUB_WORKSPACE/master/.output" "$GITHUB_WORKSPACE/food/.output"
