@@ -9,6 +9,8 @@ import signal
 import subprocess
 import sys
 import time
+import tempfile
+from collections import Counter
 import urllib.request
 import urllib.error
 
@@ -28,6 +30,34 @@ files = [target / "worker/composition-baseline.mjs", target / "auth-probe.mjs", 
 assert not any(p.exists() for p in files)
 assert not (target / "node_modules").exists()
 process = None
+# Keep Wrangler's explicit config outside Nitro's generated .wrangler/deploy tree.
+scratch = tempfile.TemporaryDirectory(prefix="neroxa-auth-preview-", dir=os.environ["RUNNER_TEMP"])
+config_path = Path(scratch.name) / "wrangler.json"
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+http = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+statuses = Counter()
+def classify_startup():
+    log = files[3].read_text(errors="replace").lower() if files[3].exists() else ""
+    # Never emit raw logs, preview URLs, headers or credentials.
+    patterns = {
+        "READY_MESSAGE": "ready on",
+        "PREVIEW_SESSION_ERROR": "could not create remote preview session",
+        "AUTHENTICATION_ERROR": "authentication error",
+        "PERMISSION_10000": "10000",
+        "PERMISSION_9109": "9109",
+        "BUNDLE_ERROR": "build failed",
+        "MODULE_NOT_FOUND": "could not resolve",
+        "MEMORY_MAPPING": "mmapaligned",
+        "RUNTIME_EXCEPTION": "uncaught",
+        "ILLEGAL_INVOCATION": "illegal invocation",
+        "STARTUP_VALIDATION": "validation error",
+        "ADDRESS_IN_USE": "eaddrinuse",
+        "CONFIG_REDIRECT": "redirected configuration",
+        "ACCOUNT_SUBDOMAIN": "workers.dev subdomain",
+    }
+    print("AUTH_PREVIEW_STARTUP="+json.dumps({"process_exit":process.poll() if process else None,"statuses":dict(statuses),"markers":[k for k,v in patterns.items() if v in log]},separators=(",",":")),flush=True)
 try:
     files[0].write_text(previous)
     files[1].write_text("""import app from '../index.mjs';
@@ -41,43 +71,55 @@ async function run(fn){
  catch(e){return ['AUTH_TRANSPORT','AUTH_REMOTE_DENIED','AUTH_REMOTE_STATUS','AUTH_REMOTE_RESPONSE'].includes(e?.message)?e.message:'OTHER';}
 }
 export default {async fetch(req,env){
- if(new URL(req.url).pathname!=='/probe'||req.method!=='POST'||req.headers.get('x-neroxa-probe')!==env.PROBE_NONCE||typeof env.PROBE_NONCE!=='string'||env.PROBE_NONCE.length!==64||typeof app.fetch!=='function')return new Response(null,{status:404});
+ const path=new URL(req.url).pathname;
+ if(!['/probe','/ready'].includes(path)||req.method!=='POST'||req.headers.get('x-neroxa-probe')!==env.PROBE_NONCE||typeof env.PROBE_NONCE!=='string'||env.PROBE_NONCE.length!==64)return new Response(null,{status:404});
+ if(typeof app.fetch!=='function')return new Response(null,{status:503});
+ if(path==='/ready')return Response.json({ready:'NERoxa_AUTH_PREVIEW_V2'},{headers:{'Cache-Control':'no-store'}});
  const attempts=[];
  for(let i=0;i<2;i++)attempts.push({baseline:await run(baseline),candidate:await run(candidate)});
  return Response.json({attempts},{headers:{'Cache-Control':'no-store'}});
 }};""")
     config = {"name":"neroxa-auth-probe-"+os.environ["GITHUB_RUN_ID"]+"-"+os.environ["GITHUB_RUN_ATTEMPT"],
-              "account_id":"8c26d033e8893cf22a84d11c629d9b42","main":"auth-probe.mjs",
+              "account_id":"8c26d033e8893cf22a84d11c629d9b42","main":str(files[1]),
               "compatibility_date":cfg["compatibility_date"],"compatibility_flags":cfg["compatibility_flags"],
               "workers_dev":False,"preview_urls":False,"vars":{"PROBE_NONCE":nonce}}
-    files[2].write_text(json.dumps(config))
-    files[2].chmod(0o600)
+    config_path.write_text(json.dumps(config))
+    config_path.chmod(0o600)
     (target / "node_modules").symlink_to(tools / "node_modules", target_is_directory=True)
     with files[3].open("w") as log:
-        process = subprocess.Popen([str(tools / "node_modules/.bin/wrangler"),"dev","--remote","--config",str(files[2]),"--ip","127.0.0.1","--port","8787"],cwd=target,stdout=log,stderr=log,start_new_session=True)
+        process = subprocess.Popen([str(tools / "node_modules/.bin/wrangler"),"dev","--remote","--config",str(config_path),"--ip","127.0.0.1","--port","8787"],cwd=scratch.name,stdout=log,stderr=log,start_new_session=True)
         ready=False
-        for _ in range(60):
+        ready_request=urllib.request.Request("http://127.0.0.1:8787/ready",method="POST",headers={"x-neroxa-probe":nonce})
+        # Readiness is a positive authenticated response from the actual probe,
+        # not a Wrangler banner or an arbitrary 404 from a local proxy.
+        stop_at=time.monotonic()+150
+        while time.monotonic()<stop_at:
             if process.poll() is not None:
                 break
             try:
-                urllib.request.urlopen("http://127.0.0.1:8787/",timeout=2)
+                with http.open(ready_request,timeout=4) as response:
+                    statuses[str(response.status)]+=1
+                    if response.status==200 and json.loads(response.read(1024))=={"ready":"NERoxa_AUTH_PREVIEW_V2"}:
+                        ready=True
+                        break
             except urllib.error.HTTPError as e:
-                if e.code==404 and "ready on" in files[3].read_text(errors="replace").lower():
-                    ready=True
-                    break
-            except OSError:
-                pass
+                statuses[str(e.code)]+=1
+                e.close()
+            except (OSError,ValueError):
+                statuses["not_ready"]+=1
             time.sleep(2)
+        classify_startup()
         if not ready:
             raise RuntimeError("HOLD_AUTH_REMOTE_PREVIEW")
+        print("AUTH_PREVIEW_POSITIVE_READY=PASS",flush=True)
         try:
-            urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8787/probe",method="POST"),timeout=5)
+            http.open(urllib.request.Request("http://127.0.0.1:8787/probe",method="POST"),timeout=5)
         except urllib.error.HTTPError as e:
             assert e.code==404
         else:
             raise RuntimeError("Probe not closed")
         req=urllib.request.Request("http://127.0.0.1:8787/probe",method="POST",headers={"x-neroxa-probe":nonce})
-        with urllib.request.urlopen(req,timeout=35) as response:
+        with http.open(req,timeout=35) as response:
             result=json.load(response)
         allowed={"AUTH_TRANSPORT","AUTH_REMOTE_DENIED","AUTH_REMOTE_STATUS","AUTH_REMOTE_RESPONSE","OTHER","UNEXPECTED_ACCEPT"}
         attempts=result.get("attempts")
@@ -101,4 +143,5 @@ finally:
     (target / "node_modules").unlink(missing_ok=True)
     for path in files:
         path.unlink(missing_ok=True)
+    scratch.cleanup()
 print("REAL_AUTH_TRANSPORT_PROVEN=PASS; INVALID_TOKEN_REJECTED=PASS; DATABASE=NOT_ACCESSED; DEPLOY=NO",flush=True)
