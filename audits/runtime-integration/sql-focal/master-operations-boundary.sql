@@ -21,6 +21,7 @@ DECLARE
  v_job public.neroxa_provisioning_jobs%ROWTYPE; v_inst public.neroxa_system_instances%ROWTYPE;
  v_status text; v_reference text; v_resource text; v_related uuid;
  v_revision text; v_snapshot jsonb; v_platform jsonb; v_security jsonb; v_profile jsonb;
+ v_ticket public.neroxa_support_tickets%ROWTYPE; v_message uuid; v_action text;
 BEGIN
  IF jsonb_typeof(p_input) IS DISTINCT FROM 'object' OR octet_length(p_input::text)>65536 THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
  IF v_user IS NULL OR auth.jwt()->>'role' IS DISTINCT FROM 'authenticated' OR auth.jwt()->>'aal' IS DISTINCT FROM 'aal2' OR coalesce(auth.jwt()->>'session_id','') !~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' OR coalesce(auth.jwt()->>'exp','') !~ '^[0-9]{1,12}$' THEN RAISE EXCEPTION 'Session denied' USING ERRCODE='42501'; END IF;
@@ -30,6 +31,57 @@ BEGIN
  IF v_role IS NULL THEN RAISE EXCEPTION 'Platform denied' USING ERRCODE='42501'; END IF;
  IF p_operation='legal-profile' AND v_role NOT IN ('SUPER_ADMIN','ADMIN') THEN RAISE EXCEPTION 'Profile denied' USING ERRCODE='42501'; END IF;
  IF p_operation NOT IN ('overview','list-systems','legal-profile') AND v_role NOT IN ('SUPER_ADMIN','ADMIN','SUPPORT') THEN RAISE EXCEPTION 'Operations denied' USING ERRCODE='42501'; END IF;
+ IF p_operation IN ('list-support-tickets','list-support-messages','support-create','support-status','support-priority','support-assign','support-reply') THEN
+  v_keys:=CASE p_operation WHEN 'list-support-tickets' THEN ARRAY[]::text[] WHEN 'list-support-messages' THEN ARRAY['id'] WHEN 'support-create' THEN ARRAY['organization_id','subject','description','category','priority'] WHEN 'support-status' THEN ARRAY['id','status'] WHEN 'support-priority' THEN ARRAY['id','priority'] WHEN 'support-assign' THEN ARRAY['id'] WHEN 'support-reply' THEN ARRAY['id','body','internal'] END;
+  IF NOT p_input ?& v_keys OR p_input-v_keys<>'{}'::jsonb OR EXISTS(SELECT 1 FROM jsonb_each(p_input)e WHERE jsonb_typeof(e.value) IS DISTINCT FROM CASE WHEN e.key='internal' THEN 'boolean' ELSE 'string' END) THEN RAISE EXCEPTION 'Invalid support fields' USING ERRCODE='22023'; END IF;
+  IF p_operation='list-support-tickets' THEN
+   SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.updated_at DESC,x.id DESC),'[]'::jsonb) INTO v_items FROM
+    (SELECT t.*,jsonb_build_object('id',o.id,'trade_name',o.trade_name,'legal_name',o.legal_name) AS organization FROM public.neroxa_support_tickets t JOIN public.neroxa_organizations o ON o.id=t.organization_id ORDER BY t.updated_at DESC,t.id DESC LIMIT 1001)x;
+  ELSIF p_operation='list-support-messages' THEN
+   v_id:=(p_input->>'id')::uuid;
+   IF NOT EXISTS(SELECT 1 FROM public.neroxa_support_tickets WHERE id=v_id) THEN RAISE EXCEPTION 'Ticket unavailable' USING ERRCODE='22023'; END IF;
+   SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.created_at,x.id),'[]'::jsonb) INTO v_items FROM (SELECT id,ticket_id,author_user_id,body,internal,created_at FROM public.neroxa_support_messages WHERE ticket_id=v_id ORDER BY created_at,id LIMIT 1001)x;
+  END IF;
+  IF v_items IS NOT NULL THEN
+   IF jsonb_array_length(v_items)>1000 THEN RAISE EXCEPTION 'Pagination required' USING ERRCODE='54000'; END IF;
+   RETURN jsonb_build_object('items',v_items);
+  END IF;
+  IF p_operation='support-create' THEN
+   v_org:=(p_input->>'organization_id')::uuid;
+   IF NOT EXISTS(SELECT 1 FROM public.neroxa_organizations WHERE id=v_org) OR length(btrim(p_input->>'subject')) NOT BETWEEN 1 AND 300 OR length(btrim(p_input->>'description')) NOT BETWEEN 1 AND 10000 OR length(btrim(p_input->>'category')) NOT BETWEEN 1 AND 100 OR p_input->>'priority' NOT IN ('LOW','NORMAL','HIGH','URGENT') THEN RAISE EXCEPTION 'Invalid ticket' USING ERRCODE='22023'; END IF;
+   INSERT INTO public.neroxa_support_tickets(organization_id,subject,description,category,priority,created_by_user_id)
+    VALUES(v_org,btrim(p_input->>'subject'),btrim(p_input->>'description'),btrim(p_input->>'category'),(p_input->>'priority')::public.neroxa_support_ticket_priority,v_user) RETURNING id INTO v_id;
+   v_action:='SUPPORT_TICKET_CREATED';
+  ELSE
+   v_id:=(p_input->>'id')::uuid;
+   SELECT * INTO v_ticket FROM public.neroxa_support_tickets WHERE id=v_id FOR UPDATE;
+   IF NOT FOUND THEN RAISE EXCEPTION 'Ticket unavailable' USING ERRCODE='22023'; END IF;
+   v_org:=v_ticket.organization_id;
+   v_action:='SUPPORT_TICKET_UPDATED';
+   IF p_operation='support-status' THEN
+    v_status:=p_input->>'status';
+    IF v_status NOT IN ('OPEN','IN_PROGRESS','WAITING_CLIENT','RESOLVED','CLOSED') THEN RAISE EXCEPTION 'Invalid status' USING ERRCODE='22023'; END IF;
+    UPDATE public.neroxa_support_tickets SET status=v_status::public.neroxa_support_ticket_status,
+     resolved_at=CASE WHEN v_status='RESOLVED' THEN coalesce(resolved_at,now()) WHEN v_status='CLOSED' THEN resolved_at ELSE NULL END,
+     closed_at=CASE WHEN v_status='CLOSED' THEN coalesce(closed_at,now()) ELSE NULL END,updated_at=now() WHERE id=v_id;
+   ELSIF p_operation='support-priority' THEN
+    IF p_input->>'priority' NOT IN ('LOW','NORMAL','HIGH','URGENT') THEN RAISE EXCEPTION 'Invalid priority' USING ERRCODE='22023'; END IF;
+    UPDATE public.neroxa_support_tickets SET priority=(p_input->>'priority')::public.neroxa_support_ticket_priority,updated_at=now() WHERE id=v_id;
+   ELSIF p_operation='support-assign' THEN
+    IF v_ticket.status IN ('CLOSED','RESOLVED') THEN RAISE EXCEPTION 'Reopen ticket first' USING ERRCODE='22023'; END IF;
+    UPDATE public.neroxa_support_tickets SET assignee_user_id=v_user,status='IN_PROGRESS',resolved_at=NULL,closed_at=NULL,updated_at=now() WHERE id=v_id;
+   ELSIF p_operation='support-reply' THEN
+    IF length(btrim(p_input->>'body')) NOT BETWEEN 1 AND 10000 OR (v_ticket.status IN ('CLOSED','RESOLVED') AND NOT (p_input->>'internal')::boolean) THEN RAISE EXCEPTION 'Invalid reply or reopen ticket first' USING ERRCODE='22023'; END IF;
+    INSERT INTO public.neroxa_support_messages(ticket_id,author_user_id,body,internal) VALUES(v_id,v_user,btrim(p_input->>'body'),(p_input->>'internal')::boolean) RETURNING id INTO v_message;
+    UPDATE public.neroxa_support_tickets SET last_response_at=now(),updated_at=now(),status=CASE WHEN (p_input->>'internal')::boolean THEN status ELSE 'IN_PROGRESS'::public.neroxa_support_ticket_status END WHERE id=v_id;
+    v_action:=CASE WHEN (p_input->>'internal')::boolean THEN 'SUPPORT_INTERNAL_NOTE_ADDED' ELSE 'SUPPORT_REPLY_ADDED' END;
+   END IF;
+  END IF;
+  INSERT INTO public.neroxa_audit_logs(actor_id,organization_id,action,resource_type,resource_id,details)
+   VALUES(v_user,v_org,v_action,'SUPPORT_TICKET',v_id,jsonb_build_object('channel','MASTER_PRIVATE','operation',p_operation,'message_id',v_message)) RETURNING id INTO v_audit;
+  IF v_id IS NULL OR v_audit IS NULL THEN RAISE EXCEPTION 'Missing support receipt'; END IF;
+  RETURN jsonb_build_object('id',v_id,'organization_id',v_org,'audit_id',v_audit,'committed',true);
+ END IF;
  IF p_operation IN ('settings-snapshot','settings-audit','save-settings') THEN
   IF v_role NOT IN ('SUPER_ADMIN','ADMIN') THEN RAISE EXCEPTION 'Settings denied' USING ERRCODE='42501'; END IF;
   IF p_operation='settings-audit' THEN

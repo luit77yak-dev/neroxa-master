@@ -128,12 +128,7 @@ function MasterConfiguracoes() {
   const filteredLogs = logs.filter((log) => {
     const term = filter.trim().toLowerCase();
     if (!term) return true;
-    return [
-      log.action,
-      log.resource_type,
-      log.resource_id || "",
-      log.actor_id || "",
-    ]
+    return [log.action, log.resource_type, log.resource_id || "", log.actor_id || ""]
       .join(" ")
       .toLowerCase()
       .includes(term);

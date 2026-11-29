@@ -1195,3 +1195,39 @@ CREATE TRIGGER trg_guard_neroxa_system_instance_insert BEFORE INSERT ON public.n
 CREATE TRIGGER trg_neroxa_system_instances_updated_at BEFORE UPDATE ON public.neroxa_system_instances FOR EACH ROW EXECUTE FUNCTION neroxa_set_updated_at();
 CREATE TRIGGER trg_sync_domains_with_instance_status AFTER UPDATE OF status ON public.neroxa_system_instances FOR EACH ROW WHEN ((old.status IS DISTINCT FROM new.status)) EXECUTE FUNCTION sync_domains_with_instance_status();
 CREATE TRIGGER trg_set_neroxa_systems_updated_at BEFORE UPDATE ON public.neroxa_systems FOR EACH ROW EXECUTE FUNCTION set_neroxa_systems_updated_at();
+
+-- Support fixture from historical schema; auth.users foreign keys omitted in the synthetic Auth fixture.
+do $$ begin
+  create type public.neroxa_support_ticket_status as enum ('OPEN','IN_PROGRESS','WAITING_CLIENT','RESOLVED','CLOSED');
+exception when duplicate_object then null; end $$;
+
+do $$ begin
+  create type public.neroxa_support_ticket_priority as enum ('LOW','NORMAL','HIGH','URGENT');
+exception when duplicate_object then null; end $$;
+
+create table if not exists public.neroxa_support_tickets (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.neroxa_organizations(id) on delete cascade,
+  subject text not null check (length(btrim(subject)) > 0),
+  description text not null check (length(btrim(description)) > 0),
+  category text not null default 'GENERAL',
+  priority public.neroxa_support_ticket_priority not null default 'NORMAL',
+  status public.neroxa_support_ticket_status not null default 'OPEN',
+  assignee_user_id uuid,
+  created_by_user_id uuid,
+  last_response_at timestamptz,
+  resolved_at timestamptz,
+  closed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.neroxa_support_messages (
+  id uuid primary key default gen_random_uuid(),
+  ticket_id uuid not null references public.neroxa_support_tickets(id) on delete cascade,
+  author_user_id uuid,
+  body text not null check (length(btrim(body)) > 0),
+  internal boolean not null default false,
+  created_at timestamptz not null default now()
+);
+

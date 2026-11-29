@@ -7,6 +7,13 @@ type Operation =
   | "settings-snapshot"
   | "settings-audit"
   | "save-settings"
+  | "list-support-tickets"
+  | "list-support-messages"
+  | "support-create"
+  | "support-status"
+  | "support-priority"
+  | "support-assign"
+  | "support-reply"
   | "list-systems"
   | "list-jobs"
   | "list-instances"
@@ -52,6 +59,14 @@ export async function operationsRequest(operation: Operation, input: Row = {}): 
       !row(result.legal_profile)
     )
       throw new Error("Configurações não confirmadas.");
+  } else if (operation === "support-create") {
+    if (
+      !uuid(result.id) ||
+      result.organization_id !== input.organization_id ||
+      !uuid(result.audit_id) ||
+      result.committed !== true
+    )
+      throw new Error("Chamado não confirmado. Atualize antes de repetir.");
   } else if (operation === "save-settings") {
     if (
       result.committed !== true ||
@@ -64,7 +79,12 @@ export async function operationsRequest(operation: Operation, input: Row = {}): 
     if (
       !Array.isArray(result.items) ||
       result.items.length > (operation === "settings-audit" ? 100 : 1000) ||
-      !result.items.every((x) => row(x) && uuid(x.id))
+      !result.items.every(
+        (x) =>
+          row(x) &&
+          uuid(x.id) &&
+          (operation !== "list-support-messages" || x.ticket_id === input.id),
+      )
     )
       throw new Error("Lista inválida.");
   } else if (operation !== "overview" && operation !== "legal-profile") {
