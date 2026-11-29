@@ -1,7 +1,10 @@
 // Closed, test-only orchestration. Never import a live payment adapter.
 import { createOrdersTestAdapter } from "./orders.mjs";
 
+// Admission authority namespace is not the database target.
 const project = "iefaoaqzltvpfabyeelj";
+const target = "ectpwklbhgxysccjhbhe";
+const sandboxBilling = "4bc7c033-9d09-4627-aff7-f7feed2dcc61";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[a-f0-9]{12}$/i;
 const hex = /^[a-f0-9]{64}$/;
 const roles = {
@@ -32,6 +35,8 @@ export function createOrdersSandboxWorker({
         if (u.pathname !== route || request.method !== "POST") return reply({}, 404);
         const live = () =>
           c.project === project &&
+          c.target === target &&
+          c.billingId === sandboxBilling &&
           c.mode === "TEST" &&
           !!role &&
           c.role === role &&
@@ -120,6 +125,11 @@ export function createOrdersSandboxWorker({
               identity[0].ssl !== true
             )
               throw Error("GATEWAY_DB_DENIED");
+            const marker = (
+              await db.query("SELECT private.neroxa_orders_test_identity_v1() AS target", [])
+            ).rows;
+            if (marker.length !== 1 || marker[0].target !== target)
+              throw Error("ORDERS_TARGET_DENIED");
             const rows = (
               await db.query(
                 "SELECT private.neroxa_orders_test_service_v1($1::text,$2::jsonb) AS result",

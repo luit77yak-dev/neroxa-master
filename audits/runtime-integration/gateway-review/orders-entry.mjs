@@ -7,6 +7,7 @@ import { createAccessVerifier } from "./access.mjs";
 // Produce two distinct reviewed artifacts (checkout and webhook). Never share role credentials.
 const config = Object.freeze({
   project: "iefaoaqzltvpfabyeelj",
+  target: "ectpwklbhgxysccjhbhe",
   mode: "TEST",
   surface: "NOT_CONFIGURED",
   role: "NOT_CONFIGURED",

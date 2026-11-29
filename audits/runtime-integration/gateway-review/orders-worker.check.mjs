@@ -4,7 +4,7 @@ import { createHash, createHmac } from "node:crypto";
 import { createOrdersSandboxWorker } from "./orders-worker.mjs";
 
 const now = () => 1780000000000;
-const billingId = "00000000-0000-4000-8000-000000000001";
+const billingId = "4bc7c033-9d09-4627-aff7-f7feed2dcc61";
 const intentId = "00000000-0000-4000-8000-000000000002";
 const host = "sandbox.example.invalid";
 const orderId = "ORDTST01KS5AJ6HTK2HRQ3XJ3C2JCKP9";
@@ -12,6 +12,7 @@ const paymentId = "PAY01J67CQQH5904WDBVZEM4JMEP3";
 const secret = "synthetic-webhook-secret-not-real-123";
 const base = {
   project: "iefaoaqzltvpfabyeelj",
+  target: "ectpwklbhgxysccjhbhe",
   mode: "TEST",
   billingId,
   merchantId: "456",
@@ -85,6 +86,8 @@ function fixture(surface, overrides = {}) {
         async query(sql, args) {
           if (sql.startsWith("SELECT current_user"))
             return { rows: [{ actor: role, session_actor: role, db: "postgres", ssl: true }] };
+          if (sql === "SELECT private.neroxa_orders_test_identity_v1() AS target")
+            return { rows: [{ target: "ectpwklbhgxysccjhbhe" }] };
           if (!sql.startsWith("SELECT private.")) {
             calls.push(sql);
             return { rows: [] };

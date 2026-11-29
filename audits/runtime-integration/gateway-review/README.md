@@ -54,3 +54,7 @@ The application uses Checkout Pro Orders, not legacy Preferences. Added a closed
 ## Orders sandbox ledger and Worker
 
 Added the closed Orders-specific TEST ledger and orchestration. Order and payment references have separate uniqueness constraints; observed_at is database observation time, never fabricated payment approval time. The service has distinct role names and a dedicated binding, no production mode or public finance writes. Existing Preferences implementation is retained as historical evidence, not deployed. Actual Orders credential, callback and response shape must be validated with an isolated test target and separately admitted artifacts. No live Orders payment confirmation or automatic commercial activation is implemented.
+
+## Isolated target binding
+
+The admission project remains the authority namespace; the Orders DB target is independently pinned to the sandbox and synthetic billing UUID. Before calling the service, the Worker must read the exact identity marker from the database, using the dedicated role over TLS. The marker is installed exclusively in the synthetic sandbox and grants no table access. The two Hyperdrives use separate service users and the same CA in verify-full mode, caching off, origin limit 5. Live Hyperdrive runtime testing is still required.
