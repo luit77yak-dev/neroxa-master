@@ -37,6 +37,9 @@ jobs:
           npx prettier src/features/master/commercial/private-sales-transport.ts | diff -u src/features/master/commercial/private-sales-transport.ts - || true
           npx prettier src/features/master/finance/private-finance-transport.ts | diff -u src/features/master/finance/private-finance-transport.ts - || true
           npx prettier src/routes/master-financeiro.tsx | diff -u src/routes/master-financeiro.tsx - || true
+          for f in src/features/master/commercial/customer-links.ts src/routes/proposta-publica.tsx src/routes/assinar-contrato.tsx src/routes/master-comercial.tsx src/routes/master-contratos.tsx; do
+            npx prettier "$f" | diff -u "$f" - || true
+          done
 
       - name: Lint
         # Report lint even when format fails; never waive the failing format check.

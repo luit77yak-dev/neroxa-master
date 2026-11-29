@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { CheckCircle2, FileCheck2, Loader2, ShieldCheck, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { supabase } from "@/integrations/supabase/client";
+import { customerRequest, customerToken } from "@/features/master/commercial/customer-links";
 
 type PublicContract = {
   id: string;
@@ -43,8 +43,7 @@ function money(value: number | null) {
 }
 
 function SignContractPage() {
-  const search = typeof window === "undefined" ? "" : window.location.search;
-  const token = new URLSearchParams(search).get("token");
+  const token = customerToken();
   const [contract, setContract] = useState<PublicContract | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -59,13 +58,15 @@ function SignContractPage() {
       setLoading(false);
       return;
     }
-    const { data, error } = await supabase.rpc(
-      "get_neroxa_public_contract" as never,
-      { p_token: token } as never,
-    );
-    if (error) setMessage(error.message);
-    else setContract((data as PublicContract | null) ?? null);
-    setLoading(false);
+    try {
+      const data = await customerRequest("contract", token);
+      setContract(data as unknown as PublicContract);
+    } catch (cause) {
+      setContract(null);
+      setMessage(cause instanceof Error ? cause.message : "Link indisponível.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -76,24 +77,23 @@ function SignContractPage() {
     if (!token) return;
     setSaving(true);
     setMessage(null);
-    const { error } = await supabase.rpc(
-      "sign_neroxa_contract_as_customer" as never,
-      {
-        p_token: token,
-        p_signer_name: name,
-        p_signer_document: document || null,
-        p_confirmed: confirmed,
-      } as never,
-    );
-    if (error) {
-      setMessage(error.message);
-    } else {
+    try {
+      const result = await customerRequest("sign", token, {
+        name,
+        document: document || null,
+        confirmed,
+      });
+      if (result.id !== contract?.id || result.confirmed !== true)
+        throw new Error("Assinatura não confirmada.");
       setMessage(
         "Assinatura do cliente registrada com sucesso. Agora o contrato aguarda a assinatura da Neroxa.",
       );
       await load();
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : "Assinatura não confirmada.");
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   if (loading)

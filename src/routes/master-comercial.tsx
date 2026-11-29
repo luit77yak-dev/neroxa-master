@@ -1,3 +1,4 @@
+import { issueCustomerLink } from "@/features/master/commercial/customer-links";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -170,12 +171,8 @@ function MasterCommercialPage() {
     if (!canPerform(role, "manageCommercial")) return;
     setError(null);
     try {
-      if (!proposal.public_token)
-        throw new Error("Compartilhamento público ainda não admitido no canal privado.");
-      if (proposal.status === "DRAFT") await updateProposalStatus(proposal.id, "SENT");
-      const link = window.location.origin + "/proposta-publica?token=" + proposal.public_token;
+      const link = await issueCustomerLink("proposal", proposal.id);
       setShareLink(link);
-      setShareProposalId(proposal.id);
       setShareProposalId(proposal.id);
       try {
         await navigator.clipboard?.writeText(link);

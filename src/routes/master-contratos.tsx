@@ -1,3 +1,4 @@
+import { issueCustomerLink } from "@/features/master/commercial/customer-links";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -33,7 +34,6 @@ import {
 } from "@/features/master/commercial/types";
 import {
   loadCommercialOverview,
-  sendContractForSignature,
   signContractAsNeroxa,
   updateContractDraft,
   updateContractStatus,
@@ -150,10 +150,7 @@ function MasterContractsPage() {
     setSaving(contract.id);
     setError(null);
     try {
-      const token = contract.public_signature_token;
-      if (!token) throw new Error("Assinatura pública ainda não admitida no canal privado.");
-      await sendContractForSignature(contract.id);
-      const link = token ? window.location.origin + "/assinar-contrato?token=" + token : null;
+      const link = await issueCustomerLink("contract", contract.id);
       setShareLink(link);
       setShareContractId(contract.id);
       if (link) await navigator.clipboard?.writeText(link).catch(() => undefined);

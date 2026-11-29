@@ -3,7 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { CheckCircle2, FileText, Loader2, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { supabase } from "@/integrations/supabase/client";
+import { customerRequest, customerToken } from "@/features/master/commercial/customer-links";
 
 type PublicProposal = {
   id: string;
@@ -38,8 +38,7 @@ function money(value: number | null) {
 }
 
 function PublicProposalPage() {
-  const search = typeof window === "undefined" ? "" : window.location.search;
-  const token = new URLSearchParams(search).get("token");
+  const token = customerToken();
   const [proposal, setProposal] = useState<PublicProposal | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -51,13 +50,20 @@ function PublicProposalPage() {
       setLoading(false);
       return;
     }
-    const { data, error } = await supabase.rpc(
-      "get_neroxa_public_proposal" as never,
-      { p_token: token } as never,
-    );
-    if (error) setMessage(error.message);
-    else setProposal((data as PublicProposal | null) ?? null);
-    setLoading(false);
+    try {
+      const data = await customerRequest("proposal", token);
+      if (data.status === "REJECTED") {
+        setProposal(null);
+        setMessage("Proposta recusada.");
+      } else {
+        setProposal(data as unknown as PublicProposal);
+      }
+    } catch (cause) {
+      setProposal(null);
+      setMessage(cause instanceof Error ? cause.message : "Link indisponível.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -68,18 +74,18 @@ function PublicProposalPage() {
     if (!token) return;
     setSaving(true);
     setMessage(null);
-    const { data, error } = await supabase.rpc(
-      "respond_neroxa_public_proposal" as never,
-      { p_token: token, p_action: action } as never,
-    );
-    if (error) {
-      setMessage(error.message);
-    } else {
-      const result = data as { status: PublicProposal["status"] };
-      setProposal((current) => (current ? { ...current, status: result.status } : current));
+    try {
+      const result = await customerRequest("respond", token, { action });
+      if (result.id !== proposal?.id || result.status !== action)
+        throw new Error("Resposta não confirmada.");
+      if (action === "REJECTED") setProposal(null);
+      else setProposal((current) => (current ? { ...current, status: "ACCEPTED" } : current));
       setMessage(action === "ACCEPTED" ? "Proposta aceita com sucesso." : "Proposta recusada.");
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : "Resposta não confirmada.");
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   if (loading) {
