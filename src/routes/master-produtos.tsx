@@ -10,18 +10,15 @@ import {
 import { canPerform } from "@/features/master/permissions";
 import { MasterLogin } from "@/features/master/shell/MasterLogin";
 import { MasterShell } from "@/features/master/shell/MasterShell";
-import { listNeroxaSystems, type NeroxaSystem } from "@/features/master/systems/services";
+import type { NeroxaSystem } from "@/features/master/systems/services";
 import {
-  createProduct,
-  deleteProduct,
-  listProducts,
-  listProductPlans,
-  removePlanProduct,
-  setPlanProduct,
-  updateProduct,
-} from "@/features/master/products/services";
+  loadManagementSnapshot,
+  saveManagementProduct,
+  deleteManagement,
+} from "@/features/master/management/transport";
+import type { NeroxaProductPlan } from "@/features/master/products/types";
 import type { NeroxaProduct } from "@/features/master/products/types";
-import { supabase } from "@/integrations/supabase/client";
+
 
 export const Route = createFileRoute("/master-produtos")({ component: MasterProdutos });
 
@@ -60,6 +57,8 @@ function MasterProdutos() {
   const [systems, setSystems] = useState<NeroxaSystem[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [selectedPlans, setSelectedPlans] = useState<string[]>([]);
+  const [links, setLinks] = useState<NeroxaProductPlan[]>([]);
+  const [ready, setReady] = useState(false);
   const [productPlans, setProductPlans] = useState<Record<string, string[]>>({});
   const [editing, setEditing] = useState<string | null>(null);
   const [expandedProduct, setExpandedProduct] = useState<string | null>(null);
@@ -77,43 +76,17 @@ function MasterProdutos() {
       setAuthorized(Boolean(access?.active));
       setRole(access?.active ? access.role : null);
       if (!access?.active) return;
-      const [{ data: planData, error: planError }, productData, systemData] = await Promise.all([
-        supabase
-          .from("neroxa_plans" as never)
-          .select("id,name,active,system_id")
-          .order("name", { ascending: true }),
-        listProducts(),
-        listNeroxaSystems(),
-      ]);
-      if (planError) throw new Error(planError.message);
-      const nextPlans = (planData ?? []) as unknown as Plan[];
-      setPlans(nextPlans);
-      setProducts(productData);
-      setSystems(systemData);
-      setLoading(false);
-
-      // Vinculações são complementares: uma falha aqui não pode impedir a tela de Produtos.
-      void Promise.all(
-        productData.map(async (product) => {
-          try {
-            return [product.id, await listProductPlans(product.id)] as const;
-          } catch {
-            return [product.id, []] as const;
-          }
-        }),
-      ).then((links) => {
-        setProductPlans(
-          Object.fromEntries(
-            links.map(([productId, productLinks]) => [
-              productId,
-              productLinks
-                .filter((link) => link.included)
-                .map((link) => nextPlans.find((plan) => plan.id === link.plan_id)?.name)
-                .filter((name): name is string => Boolean(name)),
-            ]),
-          ),
-        );
-      });
+      setReady(false);
+      const data = await loadManagementSnapshot();
+      setPlans(data.plans);
+      setProducts(data.products);
+      setSystems(data.systems);
+      setLinks(data.links);
+      setProductPlans(Object.fromEntries(data.products.map((product) => [product.id, data.links
+        .filter((link) => link.product_id === product.id && link.included)
+        .map((link) => data.plans.find((plan) => plan.id === link.plan_id)?.name ?? "")
+        .filter(Boolean)])));
+      setReady(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível carregar os produtos.");
     } finally {
@@ -125,7 +98,7 @@ function MasterProdutos() {
     void load();
   }, []);
 
-  const startEdit = async (product: NeroxaProduct) => {
+  const startEdit = (product: NeroxaProduct) => {
     setEditing(product.id);
     setForm({
       name: product.name,
@@ -137,14 +110,7 @@ function MasterProdutos() {
       priceMonthly: String(product.price_monthly),
       active: product.active,
     });
-    try {
-      const links = await listProductPlans(product.id);
-      setSelectedPlans(links.filter((link) => link.included).map((link) => link.plan_id));
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Não foi possível carregar os planos do produto.",
-      );
-    }
+    setSelectedPlans(links.filter((link) => link.product_id === product.id && link.included).map((link) => link.plan_id));
   };
 
   const availablePlans = plans.filter(
@@ -158,6 +124,7 @@ function MasterProdutos() {
   };
 
   const save = async () => {
+    if (!ready) return setError("Catálogo não carregado.");
     const setupPrice = Number(form.setupPrice);
     const priceMonthly = Number(form.priceMonthly);
     if (!form.name.trim() || !form.slug.trim()) return setError("Informe nome e slug do produto.");
@@ -171,31 +138,12 @@ function MasterProdutos() {
     setSaving(true);
     setError(null);
     try {
-      const input = {
-        name: form.name,
-        slug: form.slug,
-        description: form.description,
-        category: form.category,
-        systemId: form.systemId || null,
-        setupPrice,
-        priceMonthly,
-        active: form.active,
-      };
-      const id = editing
-        ? (await updateProduct({ id: editing, ...input }), editing)
-        : await createProduct(input);
-      const current = await listProductPlans(id);
-      const desired = new Set(selectedPlans);
-      await Promise.all(
-        current.map((link) =>
-          desired.has(link.plan_id) ? Promise.resolve() : removePlanProduct(link.plan_id, id),
-        ),
-      );
-      await Promise.all(
-        selectedPlans
-          .filter((planId) => !current.some((link) => link.plan_id === planId))
-          .map((planId) => setPlanProduct({ planId, productId: id, included: true })),
-      );
+      await saveManagementProduct({
+        id: editing, name: form.name.trim(), slug: form.slug.trim().toLowerCase(),
+        description: form.description.trim() || null, category: form.category.trim() || "SOLUTION",
+        system_id: form.systemId || null, setup_price: setupPrice, price_monthly: priceMonthly,
+        active: form.active, plan_ids: selectedPlans,
+      });
       reset();
       await load();
     } catch (cause) {
@@ -209,7 +157,7 @@ function MasterProdutos() {
     if (!window.confirm(`Excluir o produto "${product.name}"?`)) return;
     setError(null);
     try {
-      await deleteProduct(product.id);
+      await deleteManagement("product", product.id);
       if (editing === product.id) reset();
       await load();
     } catch (cause) {

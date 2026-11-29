@@ -43,6 +43,7 @@ import {
 } from "@/features/master/commercial/services";
 import { loadSubscriptionOverview } from "@/features/master/subscriptions/services";
 import type { SubscriptionPlan } from "@/features/master/subscriptions/types";
+import { listNeroxaSystems, type NeroxaSystem } from "@/features/master/systems/services";
 
 export const Route = createFileRoute("/master-comercial")({
   component: MasterCommercialPage,
@@ -86,6 +87,7 @@ function MasterCommercialPage() {
   const [editingContractId, setEditingContractId] = useState<string | null>(null);
   const [contractDraft, setContractDraft] = useState({ title: "", contractNumber: "" });
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
+  const [systems, setSystems] = useState<NeroxaSystem[]>([]);
   const [showNewProposal, setShowNewProposal] = useState(
     Boolean(contextClientId || contextOrganizationId),
   );
@@ -122,10 +124,12 @@ function MasterCommercialPage() {
       setRole(access?.role ?? null);
       if (!staff) return;
 
-      const [overview, subscriptionOverview] = await Promise.all([
+      const [overview, subscriptionOverview, systemData] = await Promise.all([
         loadCommercialOverview(),
         loadSubscriptionOverview(),
+        listNeroxaSystems(),
       ]);
+      setSystems(systemData);
       setPlans(subscriptionOverview.plans.filter((plan) => plan.active));
       setProposals(overview.proposals);
       setContracts(overview.contracts);
@@ -395,7 +399,9 @@ function MasterCommercialPage() {
                   <option value="">Selecione um plano</option>
                   {plans.map((plan) => (
                     <option key={plan.id} value={plan.id}>
-                      {plan.name}
+                      {systems.find((system) => system.id === plan.system_id)?.name ??
+                        (plan.system_id ? "Sistema não identificado" : "Global")}{" — "}
+                      {plan.name} ({plan.slug})
                     </option>
                   ))}
                 </select>

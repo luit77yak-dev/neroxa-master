@@ -259,7 +259,7 @@ jobs:
           echo RUNNER_FILES_REMOVED=YES
 
   stage-private:
-    if: inputs.targets == 'master-auth-transport' && inputs.reviewed_pr == '101' && github.actor == 'dev-luizt5' && github.triggering_actor == 'dev-luizt5' && github.ref == 'refs/heads/integration/commercial-master-private-20261128'
+    if: false && inputs.targets == 'master-auth-transport' && inputs.reviewed_pr == '101' && github.actor == 'dev-luizt5' && github.triggering_actor == 'dev-luizt5' && github.ref == 'refs/heads/integration/commercial-master-private-20261128'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:

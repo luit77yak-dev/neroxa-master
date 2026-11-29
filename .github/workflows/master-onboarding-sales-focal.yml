@@ -41,4 +41,7 @@ jobs:
             if [[ "$f" != /* ]]; then f="audits/runtime-integration/sql-focal/$f"; fi
             docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < "$f"
           done
+          for f in management-fixture.sql management-boundary.sql management-checks.sql; do
+            docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < "audits/runtime-integration/sql-focal/$f"
+          done
           echo COMMERCIAL_SQL_EXECUTED=NO

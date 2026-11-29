@@ -1,4 +1,5 @@
 import { operationsRequest } from "@/features/master/operations/transport";
+import { saveManagementSystem, deleteManagement } from "@/features/master/management/transport";
 import { supabase } from "@/integrations/supabase/client";
 
 export const SYSTEM_TYPES = [
@@ -56,36 +57,11 @@ export async function createNeroxaSystem(input: {
   description?: string;
   version?: string;
 }) {
-  const normalizedSlug = input.slug.trim().toLowerCase();
-
-  if (!input.name.trim() || !normalizedSlug) {
-    throw new Error("Informe nome e slug do sistema.");
-  }
-
-  const { data, error } = await supabase
-    .from("neroxa_systems" as never)
-    .insert({
-      name: input.name.trim(),
-      slug: normalizedSlug,
-      system_type: input.systemType,
-      description: input.description?.trim() || null,
-      version: input.version?.trim() || "1.0.0",
-      active: true,
-    } as never)
-    .select("*")
-    .single();
-
-  if (error) throw new Error(error.message);
-  return data as unknown as NeroxaSystem;
+  return saveManagementSystem({ id: null, name: input.name.trim(), slug: input.slug.trim().toLowerCase(), system_type: input.systemType, description: input.description?.trim() || null, version: input.version?.trim() || "1.0.0", active: true });
 }
 
 export async function deleteNeroxaSystem(id: string) {
-  const { error } = await supabase
-    .from("neroxa_systems" as never)
-    .delete()
-    .eq("id", id);
-
-  if (error) throw new Error(error.message);
+  await deleteManagement("system", id);
 }
 
 export async function updateNeroxaSystem(input: {
@@ -97,22 +73,7 @@ export async function updateNeroxaSystem(input: {
   version?: string;
   active: boolean;
 }) {
-  const { data, error } = await supabase
-    .from("neroxa_systems" as never)
-    .update({
-      name: input.name.trim(),
-      slug: input.slug.trim().toLowerCase(),
-      system_type: input.systemType,
-      description: input.description?.trim() || null,
-      version: input.version?.trim() || "1.0.0",
-      active: input.active,
-    } as never)
-    .eq("id", input.id)
-    .select("*")
-    .single();
-
-  if (error) throw new Error(error.message);
-  return data as unknown as NeroxaSystem;
+  return saveManagementSystem({ id: input.id, name: input.name.trim(), slug: input.slug.trim().toLowerCase(), system_type: input.systemType, description: input.description?.trim() || null, version: input.version?.trim() || "1.0.0", active: input.active });
 }
 
 export async function createNeroxaSystemInstance(input: {
