@@ -20,6 +20,7 @@ DECLARE
  v_keys text[]; v_result jsonb; v_items jsonb; v_id uuid; v_org uuid; v_audit uuid;
  v_job public.neroxa_provisioning_jobs%ROWTYPE; v_inst public.neroxa_system_instances%ROWTYPE;
  v_status text; v_reference text; v_resource text; v_related uuid;
+ v_revision text; v_snapshot jsonb; v_platform jsonb; v_security jsonb; v_profile jsonb;
 BEGIN
  IF jsonb_typeof(p_input) IS DISTINCT FROM 'object' OR octet_length(p_input::text)>65536 THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
  IF v_user IS NULL OR auth.jwt()->>'role' IS DISTINCT FROM 'authenticated' OR auth.jwt()->>'aal' IS DISTINCT FROM 'aal2' OR coalesce(auth.jwt()->>'session_id','') !~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' OR coalesce(auth.jwt()->>'exp','') !~ '^[0-9]{1,12}$' THEN RAISE EXCEPTION 'Session denied' USING ERRCODE='42501'; END IF;
@@ -29,6 +30,60 @@ BEGIN
  IF v_role IS NULL THEN RAISE EXCEPTION 'Platform denied' USING ERRCODE='42501'; END IF;
  IF p_operation='legal-profile' AND v_role NOT IN ('SUPER_ADMIN','ADMIN') THEN RAISE EXCEPTION 'Profile denied' USING ERRCODE='42501'; END IF;
  IF p_operation NOT IN ('overview','list-systems','legal-profile') AND v_role NOT IN ('SUPER_ADMIN','ADMIN','SUPPORT') THEN RAISE EXCEPTION 'Operations denied' USING ERRCODE='42501'; END IF;
+ IF p_operation IN ('settings-snapshot','settings-audit','save-settings') THEN
+  IF v_role NOT IN ('SUPER_ADMIN','ADMIN') THEN RAISE EXCEPTION 'Settings denied' USING ERRCODE='42501'; END IF;
+  IF p_operation='settings-audit' THEN
+   IF p_input<>'{}'::jsonb THEN RAISE EXCEPTION 'Invalid fields' USING ERRCODE='22023'; END IF;
+   -- Historical details are deliberately omitted: they may contain sensitive payloads.
+   SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.created_at DESC,x.id DESC),'[]'::jsonb) INTO v_items
+   FROM (SELECT id,actor_id,organization_id,action,resource_type,resource_id,'{}'::jsonb AS details,created_at
+         FROM public.neroxa_audit_logs ORDER BY created_at DESC,id DESC LIMIT 100)x;
+   RETURN jsonb_build_object('items',v_items);
+  END IF;
+  IF p_operation='save-settings' THEN
+   -- Serialize with other writers, including legacy paths. No new grant.
+   LOCK TABLE public.neroxa_platform_settings IN SHARE ROW EXCLUSIVE MODE;
+  ELSIF p_input<>'{}'::jsonb THEN RAISE EXCEPTION 'Invalid fields' USING ERRCODE='22023';
+  END IF;
+  WITH defaults(key,defaults) AS (VALUES
+   ('platform','{"name":"Neroxa","timezone":"America/Sao_Paulo","currency":"BRL","maintenance_mode":false}'::jsonb),
+   ('security','{"session_timeout_minutes":480,"require_reauthentication_for_sensitive_actions":true}'::jsonb),
+   ('legal_profile','{"entity_type":"INDIVIDUAL","trade_name":"Neroxa | Soluções Personalizadas","legal_name":"","tax_id":"","signer_name":"","signer_role":"Fundador / Responsável pela Neroxa"}'::jsonb))
+  SELECT md5(jsonb_object_agg(d.key,jsonb_build_object('value',s.value,'updated_at',s.updated_at))::text),
+   jsonb_object_agg(d.key,d.defaults||coalesce((SELECT jsonb_object_agg(e.key,e.value) FROM jsonb_each(s.value)e WHERE d.defaults ? e.key),'{}'::jsonb))
+   INTO v_revision,v_snapshot FROM defaults d LEFT JOIN public.neroxa_platform_settings s USING(key);
+  IF p_operation='settings-snapshot' THEN RETURN v_snapshot||jsonb_build_object('revision',v_revision); END IF;
+  IF NOT p_input ?& ARRAY['revision','platform','security','legal_profile'] OR p_input-ARRAY['revision','platform','security','legal_profile']<>'{}'::jsonb
+     OR jsonb_typeof(p_input->'revision') IS DISTINCT FROM 'string' OR p_input->>'revision' IS DISTINCT FROM v_revision THEN
+   RAISE EXCEPTION 'Settings changed; reload required' USING ERRCODE='22023';
+  END IF;
+  v_platform:=p_input->'platform'; v_security:=p_input->'security'; v_profile:=p_input->'legal_profile';
+  IF jsonb_typeof(v_platform) IS DISTINCT FROM 'object' OR NOT v_platform ?& ARRAY['name','timezone','currency','maintenance_mode']
+     OR v_platform-ARRAY['name','timezone','currency','maintenance_mode']<>'{}'::jsonb
+     OR jsonb_typeof(v_platform->'name') IS DISTINCT FROM 'string' OR length(btrim(v_platform->>'name')) NOT BETWEEN 1 AND 300
+     OR jsonb_typeof(v_platform->'timezone') IS DISTINCT FROM 'string' OR v_platform->>'timezone' NOT IN ('America/Sao_Paulo','America/Manaus','America/Belem','UTC')
+     OR jsonb_typeof(v_platform->'currency') IS DISTINCT FROM 'string' OR v_platform->>'currency' NOT IN ('BRL','USD','EUR')
+     OR jsonb_typeof(v_platform->'maintenance_mode') IS DISTINCT FROM 'boolean' THEN RAISE EXCEPTION 'Invalid platform settings' USING ERRCODE='22023'; END IF;
+  IF jsonb_typeof(v_security) IS DISTINCT FROM 'object' OR NOT v_security ?& ARRAY['session_timeout_minutes','require_reauthentication_for_sensitive_actions']
+     OR v_security-ARRAY['session_timeout_minutes','require_reauthentication_for_sensitive_actions']<>'{}'::jsonb
+     OR jsonb_typeof(v_security->'session_timeout_minutes') IS DISTINCT FROM 'number' OR v_security->>'session_timeout_minutes' !~ '^[0-9]{1,4}$'
+     OR jsonb_typeof(v_security->'require_reauthentication_for_sensitive_actions') IS DISTINCT FROM 'boolean' THEN RAISE EXCEPTION 'Invalid security settings' USING ERRCODE='22023'; END IF;
+  IF (v_security->>'session_timeout_minutes')::integer NOT BETWEEN 15 AND 1440 THEN RAISE EXCEPTION 'Invalid timeout' USING ERRCODE='22023'; END IF;
+  IF jsonb_typeof(v_profile) IS DISTINCT FROM 'object' OR NOT v_profile ?& ARRAY['entity_type','trade_name','legal_name','tax_id','signer_name','signer_role']
+     OR v_profile-ARRAY['entity_type','trade_name','legal_name','tax_id','signer_name','signer_role']<>'{}'::jsonb
+     OR v_profile->>'entity_type' IS DISTINCT FROM 'INDIVIDUAL'
+     OR EXISTS(SELECT 1 FROM jsonb_each(v_profile)e WHERE jsonb_typeof(e.value) IS DISTINCT FROM 'string' OR length(e.value#>>'{}')>300)
+     OR length(btrim(v_profile->>'trade_name'))<1 OR length(v_profile->>'tax_id')>32 THEN RAISE EXCEPTION 'Invalid legal profile' USING ERRCODE='22023'; END IF;
+  INSERT INTO public.neroxa_platform_settings AS old(key,value,updated_by_user_id,updated_at)
+   VALUES('platform',v_platform,v_user,clock_timestamp()),('security',v_security,v_user,clock_timestamp()),('legal_profile',v_profile,v_user,clock_timestamp())
+   ON CONFLICT(key) DO UPDATE SET value=old.value||excluded.value,updated_by_user_id=excluded.updated_by_user_id,updated_at=excluded.updated_at;
+  INSERT INTO public.neroxa_audit_logs(actor_id,action,resource_type,details)
+   VALUES(v_user,'PLATFORM_SETTINGS_UPDATED','platform_settings','{"keys":["platform","security","legal_profile"],"channel":"MASTER_PRIVATE"}'::jsonb)
+   RETURNING id INTO v_audit;
+  SELECT md5(jsonb_object_agg(key,jsonb_build_object('value',value,'updated_at',updated_at))::text) INTO v_revision FROM public.neroxa_platform_settings WHERE key IN ('platform','security','legal_profile');
+  IF v_audit IS NULL OR v_revision IS NULL THEN RAISE EXCEPTION 'Missing settings receipt'; END IF;
+  RETURN jsonb_build_object('revision',v_revision,'audit_id',v_audit,'committed',true);
+ END IF;
  v_keys:=CASE p_operation WHEN 'overview' THEN ARRAY[]::text[] WHEN 'legal-profile' THEN ARRAY[]::text[] WHEN 'list-systems' THEN ARRAY[]::text[] WHEN 'list-jobs' THEN ARRAY[]::text[] WHEN 'list-instances' THEN ARRAY[]::text[] WHEN 'job-status' THEN ARRAY['id','status','reference'] WHEN 'retry-job' THEN ARRAY['id'] WHEN 'instance-status' THEN ARRAY['id','status'] WHEN 'edit-instance' THEN ARRAY['id','name','slug','system_type'] WHEN 'delete-instance' THEN ARRAY['id'] ELSE NULL END;
  IF v_keys IS NULL OR p_input-v_keys<>'{}'::jsonb OR NOT p_input ?& v_keys OR EXISTS(SELECT 1 FROM jsonb_each(p_input)e WHERE jsonb_typeof(e.value) IS DISTINCT FROM 'string') THEN RAISE EXCEPTION 'Invalid fields' USING ERRCODE='22023'; END IF;
  IF p_operation='overview' THEN

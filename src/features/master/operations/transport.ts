@@ -4,6 +4,9 @@ type Row = Record<string, unknown>;
 type Operation =
   | "overview"
   | "legal-profile"
+  | "settings-snapshot"
+  | "settings-audit"
+  | "save-settings"
   | "list-systems"
   | "list-jobs"
   | "list-instances"
@@ -40,10 +43,27 @@ export async function operationsRequest(operation: Operation, input: Row = {}): 
   if (!response.ok) throw new Error("Operação não confirmada. Atualize antes de repetir.");
   const result: unknown = await response.json();
   if (!row(result)) throw new Error("Resposta inválida.");
-  if (operation.startsWith("list-")) {
+  if (operation === "settings-snapshot") {
+    if (
+      typeof result.revision !== "string" ||
+      !/^[a-f0-9]{32}$/.test(result.revision) ||
+      !row(result.platform) ||
+      !row(result.security) ||
+      !row(result.legal_profile)
+    )
+      throw new Error("Configurações não confirmadas.");
+  } else if (operation === "save-settings") {
+    if (
+      result.committed !== true ||
+      !uuid(result.audit_id) ||
+      typeof result.revision !== "string" ||
+      !/^[a-f0-9]{32}$/.test(result.revision)
+    )
+      throw new Error("Configurações não confirmadas. Atualize antes de repetir.");
+  } else if (operation.startsWith("list-") || operation === "settings-audit") {
     if (
       !Array.isArray(result.items) ||
-      result.items.length > 1000 ||
+      result.items.length > (operation === "settings-audit" ? 100 : 1000) ||
       !result.items.every((x) => row(x) && uuid(x.id))
     )
       throw new Error("Lista inválida.");

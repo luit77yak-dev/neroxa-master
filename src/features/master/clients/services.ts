@@ -1,5 +1,6 @@
 import { commercialCatalogRequest } from "@/features/master/catalog/commercial-transport";
 import { onboardingRequest } from "@/features/master/clients/onboarding-transport";
+import { operationsRequest } from "@/features/master/operations/transport";
 import { supabase } from "@/integrations/supabase/client";
 import type { ClientStatus, NeroxaClient, NeroxaClientContact } from "./types";
 
@@ -48,13 +49,9 @@ export type NeroxaAuditLog = {
 };
 
 export async function listNeroxaAuditLogs(limit = 50): Promise<NeroxaAuditLog[]> {
-  const { data, error } = await supabase
-    .from("neroxa_audit_logs" as never)
-    .select("id,actor_id,organization_id,action,resource_type,resource_id,details,created_at")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (error) throw new Error(error.message);
-  return (data ?? []) as unknown as NeroxaAuditLog[];
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Limite inválido.");
+  const result = await operationsRequest("settings-audit");
+  return (result.items as NeroxaAuditLog[]).slice(0, limit);
 }
 
 export async function isNeroxaStaff() {

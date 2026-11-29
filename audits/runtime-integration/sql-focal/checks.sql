@@ -101,6 +101,28 @@ BEGIN
  IF jsonb_array_length(receipt->'items')<>1 THEN RAISE EXCEPTION 'Systems mismatch'; END IF;
  receipt:=private.neroxa_master_operations_v1('legal-profile','{}');
  IF receipt->>'legal_name' IS DISTINCT FROM 'Synthetic Provider' THEN RAISE EXCEPTION 'Legal profile mismatch'; END IF;
+ receipt:=private.neroxa_master_operations_v1('settings-snapshot','{}');
+ IF receipt->'platform'->>'currency' IS DISTINCT FROM 'BRL' OR receipt->'legal_profile'->>'legal_name' IS DISTINCT FROM 'Synthetic Provider' OR receipt->'security'->>'session_timeout_minutes' IS DISTINCT FROM '480' THEN RAISE EXCEPTION 'Settings snapshot mismatch'; END IF;
+ DECLARE payload jsonb; previous_revision text; saved jsonb; audit_rows jsonb;
+ BEGIN
+  previous_revision:=receipt->>'revision';
+  payload:=jsonb_build_object('revision',previous_revision,'platform',jsonb_set(receipt->'platform','{name}','"Synthetic platform"'),'security',receipt->'security','legal_profile',receipt->'legal_profile');
+  PERFORM public.expect_denied(format('SELECT private.neroxa_master_operations_v1(%L,%L::jsonb)','save-settings',jsonb_set(payload,'{security,session_timeout_minutes}','1')));
+  IF EXISTS(SELECT 1 FROM public.neroxa_platform_settings WHERE key='platform') THEN RAISE EXCEPTION 'Invalid settings partially written'; END IF;
+  saved:=private.neroxa_master_operations_v1('save-settings',payload);
+  IF saved->>'committed' IS DISTINCT FROM 'true' OR NOT EXISTS(SELECT 1 FROM public.neroxa_audit_logs WHERE id=(saved->>'audit_id')::uuid AND actor_id=auth.uid() AND resource_type='platform_settings') THEN RAISE EXCEPTION 'Settings receipt missing'; END IF;
+  receipt:=private.neroxa_master_operations_v1('settings-snapshot','{}');
+  IF receipt->>'revision' IS DISTINCT FROM saved->>'revision' OR receipt->>'revision'=previous_revision OR receipt->'platform'->>'name' IS DISTINCT FROM 'Synthetic platform' THEN RAISE EXCEPTION 'Settings revision mismatch'; END IF;
+  PERFORM public.expect_denied(format('SELECT private.neroxa_master_operations_v1(%L,%L::jsonb)','save-settings',payload));
+  audit_rows:=private.neroxa_master_operations_v1('settings-audit','{}');
+  IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(audit_rows->'items')e WHERE e->>'id'=saved->>'audit_id' AND e->'details'='{}'::jsonb) THEN RAISE EXCEPTION 'Settings audit missing or not redacted'; END IF;
+  UPDATE public.neroxa_platform_members SET role='SUPPORT' WHERE user_id=auth.uid();
+  PERFORM public.expect_denied($q$SELECT private.neroxa_master_operations_v1('settings-snapshot','{}')$q$);
+  PERFORM public.expect_denied($q$SELECT private.neroxa_master_operations_v1('settings-audit','{}')$q$);
+  PERFORM public.expect_denied(format('SELECT private.neroxa_master_operations_v1(%L,%L::jsonb)','save-settings',payload));
+  UPDATE public.neroxa_platform_members SET role='ADMIN' WHERE user_id=auth.uid();
+ END;
+ RAISE NOTICE 'SETTINGS_ATOMIC=PASS; SETTINGS_STALE_DENIED=PASS; SETTINGS_ADMIN_ONLY=PASS; AUDIT_METADATA=PASS';
  receipt:=private.neroxa_master_operations_v1('list-jobs','{}');
  token:=(receipt->'items'->0->>'id')::uuid;
  PERFORM public.expect_denied(format('SELECT private.neroxa_master_operations_v1(%L,%L::jsonb)','job-status',jsonb_build_object('id',token,'status','COMPLETED','reference','')));
