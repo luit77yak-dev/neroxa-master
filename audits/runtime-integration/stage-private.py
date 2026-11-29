@@ -30,7 +30,7 @@ SURFACES = {
         "host": "master.neroxa.ia.br",
         "access_app_id": "3afe9992-8c38-43eb-a201-433176c35afb",
         "name": "neroxa-v1-commercial-master",
-        "old_version": "a58bfbb2-f3a3-40ee-9ba6-dd6960e04f39",
+        "old_version": "0c088abd-78fa-40ef-927d-589d3b5cf8f1",
         "role": "neroxa_commercial_master_runtime",
         "audience": "19e507d2cba5f6a43ff1520bfa3eadf4e14c380a00693ae23b3d8cf180af7ce4",
         "hyperdrive": [{"binding": "MASTER_HYPERDRIVE", "id": "710504ff36534eeeb172f89ac6ecb8c5"}],
@@ -134,7 +134,7 @@ def preflight():
         require(sub.get("enabled") is False and sub.get("previews_enabled") is False, "Unexpected Worker exposure")
         require(cf(worker + "/deployments")["deployments"][0]["versions"] == [{"version_id": s["old_version"], "percentage": 100}], "Unexpected active version")
         versions = cf(worker + "/versions")["items"]
-        require({v["id"] for v in versions} == {"5384ff46-a32f-41b6-a173-4644bbebf7a7", s["old_version"]}, "Unexpected uploaded version; inspect before retry")
+        require({v["id"] for v in versions} == {"5384ff46-a32f-41b6-a173-4644bbebf7a7", "a58bfbb2-f3a3-40ee-9ba6-dd6960e04f39", s["old_version"]}, "Unexpected uploaded version; inspect before retry")
         ds = [d for d in domains if d.get("hostname") == s["host"] or d.get("service") == s["name"]]
         require(len(ds) == 1 and ds[0].get("hostname") == s["host"] and ds[0].get("service") == s["name"] and ds[0].get("zone_id") == ZONE and ds[0].get("enabled") is True and ds[0].get("previews_enabled") is False, "Existing domain mismatch")
         require(cf(worker + "/secrets") == [], "Existing secret; do not rotate")
@@ -178,6 +178,7 @@ def main():
         return
     require(len(sys.argv) == 4 and sys.argv[1] == "--master-auth-fix", "Explicit Master correction required")
     require(os.environ.get("GITHUB_ACTOR") == "dev-luizt5" and os.environ.get("GITHUB_TRIGGERING_ACTOR") == "dev-luizt5", "Reviewer actor required")
+    require(os.environ.get("NEROXA_AUTH_TRANSPORT_PROVEN") == "PASS", "Remote transport comparison required")
     roots = {"master": Path(sys.argv[2]).resolve()}
     tools = Path(sys.argv[3]).resolve()
     require((tools / "node_modules/.bin/wrangler").is_file(), "Pinned Wrangler missing")
@@ -217,7 +218,7 @@ def main():
     uploaded = []
     for surface, target, s, artifact in prepared:
         worker = "/accounts/" + ACCOUNT + "/workers/scripts/" + s["name"]
-        message = "NEROXA master auth fix closed " + artifact
+        message = "NEROXA master auth transport closed " + artifact
         args = [str(tools / "node_modules/.bin/wrangler"), "versions", "upload", "--config", str(target / "wrangler.json"), "--message", message]
         # The buyer API previously lacked its required quota HMAC secret.
         # Generate exactly once, inside the runner, never print or commit it.

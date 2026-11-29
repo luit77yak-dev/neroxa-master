@@ -14,7 +14,7 @@ on:
         options:
           - buyer
           - admin-master
-          - master-auth-fix
+          - master-auth-transport
 permissions:
   contents: read
   pull-requests: read
@@ -259,7 +259,7 @@ jobs:
           echo RUNNER_FILES_REMOVED=YES
 
   stage-private:
-    if: inputs.targets == 'master-auth-fix' && inputs.reviewed_pr == '101' && github.actor == 'dev-luizt5' && github.triggering_actor == 'dev-luizt5' && github.ref == 'refs/heads/integration/commercial-master-private-20261128'
+    if: inputs.targets == 'master-auth-transport' && inputs.reviewed_pr == '101' && github.actor == 'dev-luizt5' && github.triggering_actor == 'dev-luizt5' && github.ref == 'refs/heads/integration/commercial-master-private-20261128'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -314,6 +314,10 @@ jobs:
           cd ..
           npm install --prefix "$RUNNER_TEMP/neroxa-stage-tools" --ignore-scripts --no-audit --no-fund --save-exact pg@8.16.3 wrangler@4.169.0
           echo CLOSED_BUILDS=PASS
+      - name: Compare exact baseline and candidate in temporary remote Worker before any deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEROXA_HYPERDRIVE_PROBE_TOKEN }}
+        run: python3 master/audits/runtime-integration/auth-transport-probe.py "$PWD/master" "$RUNNER_TEMP/neroxa-stage-tools"
       - name: Prepare real isolated bindings and stage closed versions
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.NEROXA_HYPERDRIVE_PROBE_TOKEN }}
@@ -321,7 +325,7 @@ jobs:
           set -euo pipefail
           umask 077
           test -n "$CLOUDFLARE_API_TOKEN" || { echo HOLD_TOKEN_MISSING; exit 1; }
-          python3 master/audits/runtime-integration/stage-private.py --master-auth-fix "$PWD/master" "$RUNNER_TEMP/neroxa-stage-tools"
+          NEROXA_AUTH_TRANSPORT_PROVEN=PASS python3 master/audits/runtime-integration/stage-private.py --master-auth-fix "$PWD/master" "$RUNNER_TEMP/neroxa-stage-tools"
       - name: Remove temporary files
         if: always()
         run: |
