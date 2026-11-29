@@ -34,7 +34,7 @@ jobs:
       - name: Test closed scheduled handler without credentials
         run: node --test audits/runtime-integration/cron-review/handler.check.mjs
       - name: Test gateway protocol using synthetic responses only
-        run: node --test audits/runtime-integration/gateway-review/mercado-pago.check.mjs
+        run: node --test audits/runtime-integration/gateway-review/mercado-pago.check.mjs audits/runtime-integration/gateway-review/worker.check.mjs
       - name: Run exact closed SQL delta on disposable PostgreSQL
         env:
           FIXTURE_CONTAINER: ${{ job.services.pg.id }}

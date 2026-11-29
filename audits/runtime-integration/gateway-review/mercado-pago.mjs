@@ -1,7 +1,9 @@
 // REVIEW ONLY: server protocol, test credentials only. No DB or HTTP route.
 const api = "https://api.mercadopago.com";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const numericId = (v) => /^[1-9][0-9]{0,17}$/.test(String(v));
+const numericId = (v) =>
+  (typeof v === "string" || (typeof v === "number" && Number.isSafeInteger(v))) &&
+  /^[1-9][0-9]{0,17}$/.test(String(v));
 const hex = /^[a-f0-9]{64}$/;
 const encoder = new TextEncoder();
 const checkoutHosts = new Set(["sandbox.mercadopago.com.br", "sandbox.mercadopago.com"]);
@@ -44,7 +46,14 @@ function checkCheckoutUrl(raw) {
   return u.href;
 }
 
-export function createTestGateway({ accessToken, webhookSecret, collectorId, fetcher, now }) {
+export function createTestGateway({
+  accessToken,
+  webhookSecret,
+  collectorId,
+  fetcher,
+  now,
+  notificationUrl,
+}) {
   if (
     typeof accessToken !== "string" ||
     !accessToken.startsWith("TEST-") ||
@@ -77,6 +86,7 @@ export function createTestGateway({ accessToken, webhookSecret, collectorId, fet
     // No automatic retry on ambiguous response. Recover from provider before another POST.
     const r = await request("/checkout/preferences", "POST", {
       external_reference: intent.id,
+      ...(notificationUrl ? { notification_url: notificationUrl } : {}),
       items: [
         {
           id: intent.billingId,
