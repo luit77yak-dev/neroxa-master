@@ -311,7 +311,9 @@ jobs:
           }
           export default {async fetch(request,env){
             const u=new URL(request.url);
-            if(request.method!=='POST'||u.pathname!=='/probe'||u.search||typeof env.PROBE_NONCE!=='string'||env.PROBE_NONCE.length!==64||request.headers.get('x-neroxa-probe')!==env.PROBE_NONCE)return new Response(null,{status:404});
+            if(request.method!=='POST'||u.search||typeof env.PROBE_NONCE!=='string'||env.PROBE_NONCE.length!==64||request.headers.get('x-neroxa-probe')!==env.PROBE_NONCE)return new Response(null,{status:404});
+            if(u.pathname==='/ready')return new Response('NEROXA_ORDERS_PROBE_READY_V1',{status:200,headers:{'Cache-Control':'no-store'}});
+            if(u.pathname!=='/probe')return new Response(null,{status:404});
             const checkout=await probe(env.CHECKOUT,'checkout');
             const webhook=await probe(env.WEBHOOK,'webhook');
             const result=checkout.result==='PASS'&&webhook.result==='PASS'?'PASS':'FAIL';
@@ -347,30 +349,67 @@ jobs:
               wait "$pid" 2>/dev/null || true
               if kill -0 -- "-$pid" 2>/dev/null; then echo HOLD_PROCESS_CLEANUP; return 1; fi
             fi
-            rm -f probe-nonce wrangler.json preview.log result.json
+            rm -f probe-nonce wrangler.json preview.log result.json ready-body token-verify.json
             unset CLOUDFLARE_API_TOKEN
             echo LOCAL_PREVIEW_PROCESS_STOPPED=YES
             echo REMOTE_SESSION_REVOCATION=NOT_INDEPENDENTLY_VERIFIED
           }
           trap cleanup EXIT
           trap 'exit 130' INT TERM
+          # Authenticate without ever emitting the token or response body.
+          verify_http=$(curl -sS --connect-timeout 10 --max-time 20 -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -o token-verify.json -w '%{http_code}' https://api.cloudflare.com/client/v4/user/tokens/verify || true)
+          echo "TOKEN_VERIFY_HTTP=${verify_http:-000}"
+          if [[ "$verify_http" == "200" ]]; then
+            jq -e '.success == true and .result.status == "active"' token-verify.json >/dev/null || { echo HOLD_TOKEN_INACTIVE; exit 1; }
+            echo TOKEN_VERIFY=ACTIVE
+          elif [[ "$verify_http" == "401" || "$verify_http" == "403" ]]; then
+            echo TOKEN_VERIFY=DENIED_OR_WRONG_TOKEN_TYPE
+          fi
+          rm -f token-verify.json
           setsid ./node_modules/.bin/wrangler dev --remote --ip 127.0.0.1 --port 8788 > preview.log 2>&1 &
           pid=$!
           ready=0
+          nonce=$(cat probe-nonce)
+          echo "::add-mask::$nonce"
+          last_status=""
           for attempt in $(seq 1 45); do
-            if ! kill -0 "$pid" 2>/dev/null; then break; fi
-            status=$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8788/ || true)
-            if [[ "$status" == "404" ]] && grep -qi 'Ready on' preview.log; then ready=1; break; fi
+            if ! kill -0 "$pid" 2>/dev/null; then echo PREVIEW_PROCESS_EXITED=YES; break; fi
+            status=$(curl -s --max-time 3 -X POST -H "x-neroxa-probe: $nonce" -o ready-body -w '%{http_code}' http://127.0.0.1:8788/ready || true)
+            status=${status:-000}
+            if [[ "$status" != "$last_status" ]]; then echo "READINESS_HTTP=$status"; last_status=$status; fi
+            if [[ "$status" == "200" ]] && [[ "$(cat ready-body)" == "NEROXA_ORDERS_PROBE_READY_V1" ]]; then ready=1; break; fi
             sleep 2
           done
+          rm -f ready-body
           if [[ "$ready" != 1 ]]; then
             echo HOLD_REMOTE_PREVIEW
-            if grep -qiE 'authentication error|code: 10000|code: 9109|403 Forbidden' preview.log; then echo PREVIEW_PERMISSION_SUSPECTED=YES; fi
-            if grep -qiE 'tcmalloc|MmapAligned' preview.log; then echo LOCAL_MEMORY_MAPPING=FAIL; fi
+            # Only fixed categories and numeric Cloudflare codes; never print raw logs.
+            python3 - <<'PY'
+          import re
+          from pathlib import Path
+          s=Path('preview.log').read_text(errors='replace')
+          for label,pattern in {
+            'STARTING_REMOTE_PREVIEW':r'Starting remote preview',
+            'READY_LOG_PRESENT':r'Ready on',
+            'PREVIEW_SESSION_CREATION_ERROR':r'Could not create remote preview session',
+            'PREVIEW_PERMISSION_ERROR':r'authentication error|unauthorized|403 Forbidden|permission denied',
+            'PREVIEW_SUBDOMAIN_ERROR':r'no workers.dev subdomain|register.*subdomain|subdomain.*not.*registered',
+            'PREVIEW_NETWORK_ERROR':r'ENOTFOUND|ECONNRESET|ETIMEDOUT|fetch failed|ECONNREFUSED|timeout',
+            'PREVIEW_MEMORY_ERROR':r'tcmalloc|MmapAligned',
+            'PREVIEW_ACCESS_CHALLENGE':r'Cloudflare Access|access login',
+            'PREVIEW_CONFIGURATION_ERROR':r'error.*config|invalid binding|invalid compatibility',
+            'PREVIEW_RUNTIME_ERROR':r'workerd.*error|write EPIPE|fatal error',
+            'PREVIEW_ERROR_PRESENT':r'\[ERROR\]|\bError:',
+          }.items():
+              print(label+'='+('YES' if re.search(pattern,s,re.I) else 'NO'))
+          codes=sorted(set(re.findall(r'\bcode:\s*(\d{3,6})\b',s,re.I)))[:15]
+          print('CLOUDFLARE_ERROR_CODES='+(','.join(codes) if codes else 'NONE'))
+          PY
             exit 1
           fi
+          echo REMOTE_WORKER_READY=PASS
           test "$(curl -s --max-time 10 -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:8788/probe)" = 404
-          nonce=$(cat probe-nonce)
+          echo UNAUTHORIZED_PROBE_REJECTED=PASS
           status=$(curl -s --max-time 40 -X POST -H "x-neroxa-probe: $nonce" -o result.json -w '%{http_code}' http://127.0.0.1:8788/probe)
           unset nonce
           python3 - "$status" <<'PY'
