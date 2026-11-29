@@ -279,14 +279,15 @@ jobs:
         run: |
           set -euo pipefail
           check_review() {
-            local repo="$1" pr="$2" branch="$3" sha="$4"
+            local repo="$1" pr="$2" branch="$3" sha="$4" base="$5"
+            echo "CHECK_REVIEW=$repo#$pr BASE=$base"
             gh api "repos/$repo/pulls/$pr" |
-              jq -e --arg sha "$sha" --arg repo "$repo" --arg branch "$branch" '.state == "open" and .base.ref == "main" and .head.ref == $branch and .head.repo.full_name == $repo and .head.sha == $sha and .user.login == "luit77yak-dev"' >/dev/null
+              jq -e --arg sha "$sha" --arg repo "$repo" --arg branch "$branch" --arg base "$base" '.state == "open" and .base.ref == $base and .head.ref == $branch and .head.repo.full_name == $repo and .head.sha == $sha and .user.login == "luit77yak-dev"' >/dev/null
             gh api --paginate --slurp "repos/$repo/pulls/$pr/reviews" |
               jq -e --arg sha "$sha" 'flatten | map(select(.user.login == "dev-luizt5" and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))) | sort_by(.submitted_at) | last | .state == "APPROVED" and .commit_id == $sha' >/dev/null
           }
-          check_review "$GITHUB_REPOSITORY" 101 integration/commercial-master-private-20261128 "$GITHUB_SHA"
-          check_review luit77yak-dev/pizza-perfect-plate 51 integration/v1-cloudflare-food-commercial-admin-20261128 869999d0531151a181ebd80fd1856ffe8846b54e
+          check_review "$GITHUB_REPOSITORY" 101 integration/commercial-master-private-20261128 "$GITHUB_SHA" main
+          check_review luit77yak-dev/pizza-perfect-plate 51 integration/v1-cloudflare-food-commercial-admin-20261128 869999d0531151a181ebd80fd1856ffe8846b54e integration/v1-cloudflare-food-20261120
           echo EXACT_DUAL_REVIEW=PASS
       - name: Checkout exact Master
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
