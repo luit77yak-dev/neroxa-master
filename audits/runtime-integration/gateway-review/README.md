@@ -1,6 +1,7 @@
 # Mercado Pago protocol candidate — CLOSED
 
 Official references:
+
 - https://www.mercadopago.com.br/developers/pt/reference/online-payments/checkout-pro-preferences/create-preference/post
 - https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-preferences/payment-notifications
 - https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-preferences/integration-test/test-purchases
@@ -15,6 +16,7 @@ Real notification shapes and test credential/collector compatibility need sandbo
 homologation. Delayed deliveries need an admitted reconciliation process.
 
 Remaining integration work (must not be bypassed):
+
 1. Closed SQL intent reservation bound to signed contract, subscription, invoice,
    currency, frozen amount, merchant and test/production environment; persistent
    idempotency and unique provider payment binding.
@@ -30,3 +32,7 @@ Remaining integration work (must not be bypassed):
 
 The old browser route now displays an unavailable message instead of invoking the
 unreviewed Edge Function. It remains outside the protected SSR allowlist.
+
+## Persistence follow-up
+
+The closed SQL in `sql-focal/gateway-intent-boundary.sql` now reserves one intent per billing record and mode, derives the amount from the signed contract, claims preference creation exactly once, attaches the provider preference, and stores a unique payment reference per environment. Sandbox confirmation updates only the private test ledger. A separate production-only synthetic fixture exercises atomic public billing/subscription update and audit, then rolls it back. No production transport, credentials or role grants exist. The SQL functions implement matching payment-period predicates; consolidation with the manual payment core, concurrency and legacy ACL validation remain necessary before admission. Ambiguous preference recovery and refund handling remain closed.

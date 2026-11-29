@@ -43,7 +43,7 @@ jobs:
           [[ "$FIXTURE_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
           [[ "$(docker inspect -f '{{.Config.Image}}' "$FIXTURE_CONTAINER")" = postgres:17 ]]
           python3 audits/runtime-integration/sql-focal/extract.py
-          for f in fixture.sql /tmp/neroxa-focal/master-onboarding-boundary.sql /tmp/neroxa-focal/master-sales-boundary.sql /tmp/neroxa-focal/master-finance-boundary.sql customer-link-boundary.sql master-operations-boundary.sql provisioning-type-boundary.sql domains-boundary.sql checks.sql; do
+          for f in fixture.sql /tmp/neroxa-focal/master-onboarding-boundary.sql /tmp/neroxa-focal/master-sales-boundary.sql /tmp/neroxa-focal/master-finance-boundary.sql customer-link-boundary.sql master-operations-boundary.sql provisioning-type-boundary.sql domains-boundary.sql gateway-intent-boundary.sql checks.sql; do
             if [[ "$f" != /* ]]; then f="audits/runtime-integration/sql-focal/$f"; fi
             docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < "$f"
           done

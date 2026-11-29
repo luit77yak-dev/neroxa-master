@@ -2,7 +2,7 @@
 DO $$
 DECLARE f text; role_name text;
 BEGIN
- FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_process_renewal_core_v1(uuid,uuid)','private.neroxa_billing_cron_batch_core_v1()','private.neroxa_billing_cron_tick_v1()','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)','private.neroxa_master_operations_v1(text,jsonb)','private.neroxa_master_domains_v1(text,jsonb)']) LOOP
+ FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_process_renewal_core_v1(uuid,uuid)','private.neroxa_billing_cron_batch_core_v1()','private.neroxa_billing_cron_tick_v1()','private.neroxa_gateway_core_v1(text,text,jsonb)','private.neroxa_gateway_service_v1(text,jsonb)','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)','private.neroxa_master_operations_v1(text,jsonb)','private.neroxa_master_domains_v1(text,jsonb)']) LOOP
   FOR role_name IN SELECT unnest(ARRAY['anon','authenticated','service_role','neroxa_commercial_runtime','neroxa_commercial_admin_runtime','neroxa_commercial_master_runtime']) LOOP
    IF has_function_privilege(role_name,f,'EXECUTE') THEN RAISE EXCEPTION 'Unexpected grant % %',role_name,f; END IF;
   END LOOP;
@@ -69,6 +69,44 @@ BEGIN
  PERFORM public.expect_denied(format('SELECT private.neroxa_master_onboarding_v1(%L,%L::jsonb)','prepare-implementation',jsonb_build_object('subscription_id',sub,'name','Synthetic Shop','slug','synthetic-shop')));
  -- Synthetic manual reconciliation through the new exact SQL, never a real payment.
  SELECT id INTO token FROM public.neroxa_billing_records WHERE subscription_id=sub;
+ -- TEST checkout proof is sandbox ledger only. Roll back the synthetic test scope.
+ DECLARE intent uuid; proof jsonb; confirmation jsonb; reserved jsonb; stamp text;
+ BEGIN
+   PERFORM public.expect_denied('SELECT private.neroxa_gateway_service_v1(''read'',''{}'')');
+   reserved:=private.neroxa_gateway_core_v1('TEST','reserve',jsonb_build_object('billing_id',token,'collector_id','123'));
+   intent:=(reserved->>'id')::uuid;
+   IF reserved->>'amountCents' IS DISTINCT FROM '9900' OR reserved->>'mode' IS DISTINCT FROM 'TEST' THEN RAISE EXCEPTION 'Sandbox reservation wrong amount'; END IF;
+   IF (private.neroxa_gateway_core_v1('TEST','reserve',jsonb_build_object('billing_id',token,'collector_id','123'))->>'id')::uuid IS DISTINCT FROM intent THEN RAISE EXCEPTION 'Reservation duplicated'; END IF;
+   PERFORM private.neroxa_gateway_core_v1('TEST','claim',jsonb_build_object('id',intent));
+   PERFORM public.expect_denied(format('SELECT private.neroxa_gateway_core_v1(''TEST'',''claim'',%L::jsonb)',jsonb_build_object('id',intent)));
+   PERFORM private.neroxa_gateway_core_v1('TEST','attach',jsonb_build_object('id',intent,'preference_id','synthetic-pref'));
+   stamp:=clock_timestamp()::text;
+   proof:=jsonb_build_object('id',intent,'payment_id','12345','collector_id','123','amount_cents',9900,'currency','BRL','approved_at',stamp);
+   PERFORM public.expect_denied(format('SELECT private.neroxa_gateway_core_v1(''PRODUCTION'',''confirm'',%L::jsonb)',proof));
+   PERFORM public.expect_denied(format('SELECT private.neroxa_gateway_core_v1(''TEST'',''confirm'',%L::jsonb)',proof||'{"amount_cents":9899}'));
+   confirmation:=private.neroxa_gateway_core_v1('TEST','confirm',proof);
+   IF confirmation->>'changed' IS DISTINCT FROM 'true' OR confirmation->>'state' IS DISTINCT FROM 'CONFIRMED' OR NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND status='PENDING' AND gateway_provider IS NULL) OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='TRIAL') THEN RAISE EXCEPTION 'Sandbox leaked into commercial finance'; END IF;
+   IF private.neroxa_gateway_core_v1('TEST','confirm',proof)->>'changed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'Sandbox replay changed state'; END IF;
+   PERFORM public.expect_denied(format('SELECT private.neroxa_gateway_core_v1(''TEST'',''confirm'',%L::jsonb)',proof||'{"payment_id":"12346"}'));
+   -- Separate synthetic production branch; deliberately rolled back before original manual focal.
+   BEGIN
+     reserved:=private.neroxa_gateway_core_v1('PRODUCTION','reserve',jsonb_build_object('billing_id',token,'collector_id','456'));
+     intent:=(reserved->>'id')::uuid;
+     IF NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND gateway_provider='MERCADO_PAGO' AND status='PENDING') THEN RAISE EXCEPTION 'Production reservation ownership missing'; END IF;
+     UPDATE public.neroxa_platform_members SET role='FINANCE' WHERE user_id=auth.uid();
+     PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(''register-payment'',%L::jsonb)',jsonb_build_object('id',token,'method','PIX','reference','DENIED')));
+     PERFORM private.neroxa_gateway_core_v1('PRODUCTION','claim',jsonb_build_object('id',intent));
+     PERFORM private.neroxa_gateway_core_v1('PRODUCTION','attach',jsonb_build_object('id',intent,'preference_id','synthetic-prod-pref'));
+     proof:=jsonb_build_object('id',intent,'payment_id','98765','collector_id','456','amount_cents',9900,'currency','BRL','approved_at',clock_timestamp()::text);
+     confirmation:=private.neroxa_gateway_core_v1('PRODUCTION','confirm',proof);
+     IF confirmation->>'changed' IS DISTINCT FROM 'true' OR NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND status='PAID' AND gateway_payment_id='98765') OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='ACTIVE') OR NOT EXISTS(SELECT 1 FROM public.neroxa_audit_logs WHERE id=(confirmation->>'audit_id')::uuid AND action='GATEWAY_PAYMENT_CONFIRMED') THEN RAISE EXCEPTION 'Atomic gateway confirmation failed'; END IF;
+     IF private.neroxa_gateway_core_v1('PRODUCTION','confirm',proof)->>'changed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'Production replay changed state'; END IF;
+     RAISE EXCEPTION 'Synthetic scope rollback' USING ERRCODE='P9999';
+   EXCEPTION WHEN SQLSTATE 'P9999' THEN NULL;
+   END;
+   IF NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND status='PENDING' AND gateway_provider IS NULL) THEN RAISE EXCEPTION 'Synthetic rollback failed'; END IF;
+ END;
+ RAISE NOTICE 'GATEWAY_RESERVATION=PASS; CLAIM_ONCE=PASS; SANDBOX_NO_FINANCE_WRITE=PASS; GATEWAY_REPLAY=PASS; SYNTHETIC_ATOMIC_PAYMENT=PASS';
  PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(%L,%L::jsonb)','register-payment',jsonb_build_object('id',token,'method','PIX','reference','SYNTHETIC')));
  UPDATE public.neroxa_platform_members SET role='FINANCE' WHERE user_id=auth.uid();
  PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(%L,%L::jsonb)','register-payment',jsonb_build_object('id',token,'method','PIX','reference','')));

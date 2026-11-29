@@ -13,8 +13,8 @@ function MasterCheckoutPage() {
         <Card className="space-y-3 p-6">
           <p className="font-medium">Integração ainda não liberada.</p>
           <p className="text-sm text-muted-foreground">
-            O checkout anterior foi desativado. A nova integração depende de uma cobrança
-            vinculada ao contrato assinado e de confirmação segura pelo servidor.
+            O checkout anterior foi desativado. A nova integração depende de uma cobrança vinculada
+            ao contrato assinado e de confirmação segura pelo servidor.
           </p>
           <Link to="/master">
             <Button variant="outline">Voltar ao Master</Button>

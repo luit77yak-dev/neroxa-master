@@ -117,8 +117,7 @@ export function createTestGateway({ accessToken, webhookSecret, collectorId, fet
     const parts = sig.split(",").map((x) => x.trim());
     const ts = parts.find((x) => x.startsWith("ts="))?.slice(3);
     const hash = parts.find((x) => x.startsWith("v1="))?.slice(3);
-    if (parts.length !== 2 || !/^\d{10}(\d{3})?$/.test(ts ?? "") || !hex.test(hash ?? ""))
-      denied();
+    if (parts.length !== 2 || !/^\d{10}(\d{3})?$/.test(ts ?? "") || !hex.test(hash ?? "")) denied();
     const millis = ts.length === 10 ? Number(ts) * 1000 : Number(ts);
     if (Math.abs(now() - millis) > 300000) denied();
     const key = await crypto.subtle.importKey(
