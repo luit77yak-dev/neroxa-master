@@ -136,7 +136,10 @@ function webhookRequest(signature) {
     .digest("hex");
   return new Request("https://" + host + "/sandbox/webhook?data.id=123&type=payment", {
     method: "POST",
-    headers: { "x-request-id": "synthetic", "x-signature": "ts=" + ts + ",v1=" + (signature ?? hash) },
+    headers: {
+      "x-request-id": "synthetic",
+      "x-signature": "ts=" + ts + ",v1=" + (signature ?? hash),
+    },
   });
 }
 
@@ -170,7 +173,10 @@ test("rejects supplied billing ID and mixed bindings", async () => {
     body: JSON.stringify({ billingId: "other" }),
   });
   assert.equal((await worker.fetch(input, env)).status, 400);
-  assert.equal((await worker.fetch(checkoutRequest(), { ...env, MASTER_HYPERDRIVE: {} })).status, 503);
+  assert.equal(
+    (await worker.fetch(checkoutRequest(), { ...env, MASTER_HYPERDRIVE: {} })).status,
+    503,
+  );
   assert.deepEqual(calls, []);
 });
 
