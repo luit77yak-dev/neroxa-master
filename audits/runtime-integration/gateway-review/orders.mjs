@@ -12,8 +12,7 @@ function deny() {
 }
 
 function amount(value) {
-  if (typeof value !== "string" || !/^(0|[1-9][0-9]{0,9})(\.[0-9]{1,2})?$/.test(value))
-    deny();
+  if (typeof value !== "string" || !/^(0|[1-9][0-9]{0,9})(\.[0-9]{1,2})?$/.test(value)) deny();
   const [whole, fraction = ""] = value.split(".");
   return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
 }
@@ -57,7 +56,9 @@ export function createOrdersTestAdapter({
 
   async function request(path, method, body, key) {
     const digest = await crypto.subtle.digest("SHA-256", enc.encode(accessToken));
-    const actual = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    const actual = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join(
+      "",
+    );
     if (actual !== credentialSha256) deny();
     const res = await fetcher(api + path, {
       method,
@@ -149,10 +150,8 @@ export function createOrdersTestAdapter({
     const parts = sig.split(",").map((x) => x.trim());
     const ts = parts.find((x) => x.startsWith("ts="))?.slice(3);
     const hash = parts.find((x) => x.startsWith("v1="))?.slice(3);
-    if (parts.length !== 2 || !/^\d{10}(\d{3})?$/.test(ts ?? "") || !hex.test(hash ?? ""))
-      deny();
-    if (Math.abs(now() - (ts.length === 10 ? Number(ts) * 1000 : Number(ts))) > 300000)
-      deny();
+    if (parts.length !== 2 || !/^\d{10}(\d{3})?$/.test(ts ?? "") || !hex.test(hash ?? "")) deny();
+    if (Math.abs(now() - (ts.length === 10 ? Number(ts) * 1000 : Number(ts))) > 300000) deny();
     const key = await crypto.subtle.importKey(
       "raw",
       enc.encode(webhookSecret),
@@ -161,7 +160,9 @@ export function createOrdersTestAdapter({
       ["verify"],
     );
     const bytes = Uint8Array.from(hash.match(/../g), (x) => parseInt(x, 16));
-    const manifest = enc.encode("id:" + id.toLowerCase() + ";request-id:" + rid + ";ts:" + ts + ";");
+    const manifest = enc.encode(
+      "id:" + id.toLowerCase() + ";request-id:" + rid + ";ts:" + ts + ";",
+    );
     if (!(await crypto.subtle.verify("HMAC", key, bytes, manifest))) deny();
     return id;
   }

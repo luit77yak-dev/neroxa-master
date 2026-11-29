@@ -50,3 +50,7 @@ The operator may now create or reuse the NEROXA Checkout Pro application (Prefer
 ## Orders API migration
 
 The application uses Checkout Pro Orders, not legacy Preferences. Added a closed Orders protocol candidate using POST /v1/orders, GET /v1/orders/{id}, a durable intent UUID for idempotency, order-scoped HMAC and merchant/application binding. The documented test order prefix and BRL checkout redirect are checked. This is observation-only; the old preference worker is not a usable Orders worker. The private ledger still requires order/payment identifier and timestamp semantics migration. No deployment or provider call. Test-token provenance must be independently verified; current documentation has conflicting credential guidance. The new module rejects APP_USR and requires a SHA256 pin of the reviewed TEST token. Real response shapes and signature normalization need sandbox confirmation.
+
+## Orders sandbox ledger and Worker
+
+Added the closed Orders-specific TEST ledger and orchestration. Order and payment references have separate uniqueness constraints; observed_at is database observation time, never fabricated payment approval time. The service has distinct role names and a dedicated binding, no production mode or public finance writes. Existing Preferences implementation is retained as historical evidence, not deployed. Actual Orders credential, callback and response shape must be validated with an isolated test target and separately admitted artifacts. No live Orders payment confirmation or automatic commercial activation is implemented.
