@@ -67,7 +67,9 @@ export async function commercialCatalogRequest(operation: Operation, input: Row)
     if (operation === "access") {
       const code = response.headers.get("X-Neroxa-Diagnostic") ?? "";
       const diagnostic = /^[A-Z][A-Z0-9_]{2,40}$/.test(code) ? ` / ${code}` : "";
-      throw new Error(`Acesso administrativo não confirmado (HTTP ${response.status}${diagnostic}).`);
+      throw new Error(
+        `Acesso administrativo não confirmado (HTTP ${response.status}${diagnostic}).`,
+      );
     }
     throw new Error("Operação comercial não confirmada. Atualize antes de repetir.");
   }
