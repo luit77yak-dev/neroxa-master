@@ -2,7 +2,7 @@
 DO $$
 DECLARE f text; role_name text;
 BEGIN
- FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)','private.neroxa_master_operations_v1(text,jsonb)']) LOOP
+ FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)','private.neroxa_master_operations_v1(text,jsonb)','private.neroxa_master_domains_v1(text,jsonb)']) LOOP
   FOR role_name IN SELECT unnest(ARRAY['anon','authenticated','service_role','neroxa_commercial_runtime','neroxa_commercial_admin_runtime','neroxa_commercial_master_runtime']) LOOP
    IF has_function_privilege(role_name,f,'EXECUTE') THEN RAISE EXCEPTION 'Unexpected grant % %',role_name,f; END IF;
   END LOOP;
@@ -26,7 +26,7 @@ SELECT public.expect_denied($q$SELECT private.neroxa_master_sales_v1('overview',
 SELECT set_config('request.jwt.claims',jsonb_set(current_setting('request.jwt.claims')::jsonb,'{aal}','"aal2"')::text,true);
 SELECT public.expect_denied($q$SELECT private.neroxa_master_sales_v1('overview','{"extra":true}')$q$);
 DO $$
-DECLARE org uuid; prop uuid; contract uuid; sub uuid; inst uuid; receipt jsonb; token uuid; cap text; old_cap text;
+DECLARE org uuid; prop uuid; contract uuid; sub uuid; inst uuid; domid uuid; receipt jsonb; token uuid; cap text; old_cap text;
 BEGIN
  receipt:=private.neroxa_master_onboarding_v1('create-client','{"legal_name":"Synthetic Shop","trade_name":null,"tax_id":null,"notes":null}');
  org:=(receipt->>'id')::uuid;
@@ -84,6 +84,17 @@ BEGIN
  receipt:=private.neroxa_master_onboarding_v1('prepare-implementation',jsonb_build_object('subscription_id',sub,'name','Synthetic Shop','slug','synthetic-shop')); inst:=(receipt->>'id')::uuid;
  IF inst IS NULL OR NOT EXISTS(SELECT 1 FROM public.neroxa_system_instances WHERE id=inst AND organization_id=org AND subscription_id=sub) OR (SELECT count(*) FROM public.neroxa_provisioning_jobs WHERE system_instance_id=inst)<>1 THEN RAISE EXCEPTION 'Provisioning missing'; END IF;
  IF (private.neroxa_master_onboarding_v1('prepare-implementation',jsonb_build_object('subscription_id',sub,'name','Synthetic Shop','slug','synthetic-shop'))->>'id')::uuid IS DISTINCT FROM inst THEN RAISE EXCEPTION 'Implementation duplicate'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.neroxa_system_instances WHERE id=inst AND system_type='FOOD') THEN RAISE EXCEPTION 'Canonical system type mismatch'; END IF;
+ receipt:=private.neroxa_master_domains_v1('create',jsonb_build_object('instance_id',inst,'domain','food.neroxa.ia.br','is_primary',true)); domid:=(receipt->>'id')::uuid;
+ IF NOT EXISTS(SELECT 1 FROM public.neroxa_system_domains WHERE id=domid AND system_instance_id=inst AND status='PENDING') THEN RAISE EXCEPTION 'Pending domain missing'; END IF;
+ PERFORM public.expect_denied(format('SELECT private.neroxa_master_domains_v1(%L,%L::jsonb)','verify',jsonb_build_object('id',domid,'domain','food.neroxa.ia.br')));
+ PERFORM public.expect_denied(format('SELECT private.neroxa_master_domains_v1(%L,%L::jsonb)','verify',jsonb_build_object('id',domid,'domain','other.example','proof',jsonb_build_object('provider','CLOUDFLARE_WORKER_DOMAIN'))));
+ -- This is a fixture-only server proof, not a real Cloudflare validation.
+ receipt:=private.neroxa_master_domains_v1('verify',jsonb_build_object('id',domid,'domain','food.neroxa.ia.br','proof',jsonb_build_object('provider','CLOUDFLARE_WORKER_DOMAIN','domain','food.neroxa.ia.br','route_id',repeat('a',32),'certificate_id','00000000-0000-4000-8000-000000000999')));
+ IF NOT EXISTS(SELECT 1 FROM public.neroxa_system_domains WHERE id=domid AND status='VERIFIED' AND verified_at IS NOT NULL) OR NOT EXISTS(SELECT 1 FROM public.neroxa_audit_logs WHERE id=(receipt->>'audit_id')::uuid AND organization_id=org) THEN RAISE EXCEPTION 'Domain proof receipt missing'; END IF;
+ PERFORM public.expect_denied(format('SELECT private.neroxa_master_domains_v1(%L,%L::jsonb)','disable',jsonb_build_object('id',domid)));
+ PERFORM public.expect_denied(format('SELECT private.neroxa_master_domains_v1(%L,%L::jsonb)','update',jsonb_build_object('id',domid,'domain','different.example','is_primary',true)));
+ RAISE NOTICE 'CANONICAL_SYSTEM_TYPE=PASS; DOMAIN_PENDING=PASS; MISSING_PROOF_DENIED=PASS; FIXTURE_PROOF=PASS; PRIMARY_PROTECTION=PASS';
  receipt:=private.neroxa_master_operations_v1('overview','{}');
  IF (receipt->>'clients')::int<>1 OR (receipt->>'implementations')::int<>1 OR (receipt->>'mrr')::numeric<>99 THEN RAISE EXCEPTION 'Overview mismatch'; END IF;
  receipt:=private.neroxa_master_operations_v1('list-systems','{}');

@@ -1,6 +1,5 @@
 import { operationsRequest } from "@/features/master/operations/transport";
 import { onboardingRequest } from "@/features/master/clients/onboarding-transport";
-import { supabase } from "@/integrations/supabase/client";
 
 export type ProvisioningStatus = "PENDING" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED";
 export type InstanceStatus = "PROVISIONING" | "ACTIVE" | "SUSPENDED" | "ARCHIVED";
@@ -51,31 +50,8 @@ export async function createImplementationInstance(input: {
   systemId?: string | null;
   subscriptionId?: string | null;
 }) {
-  const name = input.name.trim();
-  const slug = input.slug.trim().toLowerCase();
-  const systemType = input.systemType.trim().toUpperCase();
-  if (!input.organizationId || !name || !slug || !systemType)
-    throw new Error("Informe cliente, nome, slug e tipo de sistema.");
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))
-    throw new Error("O slug deve usar apenas letras minúsculas, números e hífens.");
-  const { data, error } = await supabase
-    .from("neroxa_system_instances" as never)
-    .insert({
-      organization_id: input.organizationId,
-      name,
-      slug,
-      system_type: systemType,
-      plan_id: input.planId || null,
-      system_id: input.systemId || null,
-      subscription_id: input.subscriptionId || null,
-      status: "PROVISIONING",
-    } as never)
-    .select(
-      "id,organization_id,system_id,plan_id,subscription_id,name,slug,system_type,status,created_at,updated_at",
-    )
-    .single();
-  if (error) throw new Error(error.message);
-  return data as unknown as ImplementationInstance;
+  void input;
+  throw new Error("Use a preparação vinculada à assinatura ativa.");
 }
 
 export async function updateImplementationInstance(input: {
@@ -104,19 +80,8 @@ export async function createProvisioningJob(input: {
   action: string;
   payload?: Record<string, unknown>;
 }) {
-  const { data, error } = await supabase
-    .from("neroxa_provisioning_jobs" as never)
-    .insert({
-      organization_id: input.organizationId,
-      system_instance_id: input.systemInstanceId || null,
-      action: input.action,
-      payload: input.payload ?? {},
-      status: "PENDING",
-    } as never)
-    .select("*")
-    .single();
-  if (error) throw new Error(error.message);
-  return data as unknown as ProvisioningJob;
+  void input;
+  throw new Error("O job é criado pelo fluxo oficial da assinatura.");
 }
 
 export async function updateProvisioningJob(input: {

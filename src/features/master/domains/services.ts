@@ -8,16 +8,7 @@ export type DomainDnsValidation = {
   status?: string;
   reason?: string;
   message?: string;
-  records?: {
-    a: string[];
-    cname: string[];
-    nameservers: string[];
-  };
-  recommended?: {
-    apexA: string;
-    cname: string;
-    nameservers: string[];
-  };
+  records?: { a: string[]; cname: string[]; nameservers: string[] };
 };
 
 export type DomainDnsCheck = {
@@ -29,99 +20,87 @@ export type DomainDnsCheck = {
   message: string;
 };
 
-function getExpectedDns(domain: string) {
-  const hostname = domain.trim().toLowerCase().replace(/\.$/, "");
-  const labels = hostname.split(".");
-  const isApex = labels.length <= 2;
-  return {
-    hostname,
-    recordType: isApex ? ("A" as const) : ("CNAME" as const),
-    expected: isApex ? "76.76.21.21" : "cname.vercel-dns.com",
-  };
+const uuid = (x: unknown): x is string =>
+  typeof x === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[a-f0-9]{12}$/i.test(x);
+type Operation = "create" | "update" | "disable" | "delete" | "verify";
+
+async function domainRequest(operation: Operation, input: Record<string, unknown>) {
+  if (typeof window === "undefined" || window.location.protocol !== "https:")
+    throw new Error("Origem privada necessária.");
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session?.access_token) throw new Error("Sessão administrativa necessária.");
+  const nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), (x) =>
+    x.toString(16).padStart(2, "0"),
+  ).join("");
+  const response = await fetch("/api/commercial/master/domains/" + operation, {
+    method: "POST",
+    credentials: "same-origin",
+    redirect: "error",
+    cache: "no-store",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + data.session.access_token,
+      "X-Neroxa-Request-Nonce": nonce,
+    },
+    body: JSON.stringify(input),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok)
+    throw new Error(
+      "Domínio não confirmado (HTTP " + response.status + "). Atualize antes de repetir.",
+    );
+  const result: unknown = await response.json();
+  if (result === null || typeof result !== "object" || Array.isArray(result))
+    throw new Error("Resposta inválida.");
+  const row = result as Record<string, unknown>;
+  if (
+    row.committed !== true ||
+    !uuid(row.id) ||
+    !uuid(row.organization_id) ||
+    !uuid(row.audit_id) ||
+    (operation === "create" ? row.instance_id !== input.instance_id : row.id !== input.id)
+  )
+    throw new Error("Mutação não confirmada.");
+  return row;
+}
+
+export function normalizeDomain(input: string) {
+  const normalized = input.trim().toLowerCase().replace(/\.$/, "");
+  if (
+    normalized.length > 253 ||
+    !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(normalized)
+  )
+    throw new Error("Informe um domínio válido, sem protocolo ou caminhos.");
+  return normalized;
 }
 
 export async function checkDomainDns(domain: string): Promise<DomainDnsCheck> {
-  const target = getExpectedDns(domain);
-  const type = target.recordType;
-  const response = await fetch(
-    `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(target.hostname)}&type=${type}`,
-    { headers: { Accept: "application/dns-json" } },
-  );
-
-  if (!response.ok) {
-    throw new Error("Não foi possível consultar o DNS público do domínio.");
-  }
-
-  const payload = (await response.json()) as {
-    Answer?: Array<{ data?: string }>;
-  };
-  const observed = (payload.Answer ?? [])
-    .map((answer) => answer.data?.trim().replace(/\.$/, ""))
-    .filter((value): value is string => Boolean(value));
-
-  const ok =
-    type === "A"
-      ? observed.includes(target.expected)
-      : observed.some((value) => value.toLowerCase() === target.expected);
-
-  return {
-    ...target,
-    observed,
-    ok,
-    message: ok
-      ? "DNS compatível com a configuração recomendada pela Vercel."
-      : `DNS ainda não aponta para ${target.expected}.`,
-  };
+  void domain;
+  throw new Error("Use a validação protegida do domínio cadastrado.");
 }
 
 export async function transitionDomainStatus(domainId: string, status: DomainStatus) {
-  const { data, error } = await supabase.rpc(
-    "transition_neroxa_domain_status" as never,
-    {
-      p_domain_id: domainId,
-      p_new_status: status,
-    } as never,
-  );
-
-  if (error) throw new Error(error.message);
-  return String(data) as DomainStatus;
+  if (status !== "DISABLED") throw new Error("Use a validação protegida para confirmar o domínio.");
+  const result = await domainRequest("disable", { id: domainId });
+  if (result.status !== "DISABLED") throw new Error("Desativação não confirmada.");
+  return "DISABLED" as DomainStatus;
 }
 
 export async function validateDomainDns(
   domainId: string,
   domain: string,
 ): Promise<DomainDnsValidation> {
-  const normalized = domain
-    .trim()
-    .toLowerCase()
-    .replace(new RegExp("^https?://"), "")
-    .replace(new RegExp("/$"), "");
-  if (!normalized || normalized.includes("/") || normalized.includes(" ")) {
-    throw new Error("Domínio inválido para validação DNS.");
-  }
-
-  const { data, error } = await supabase.functions.invoke("neroxa-verify-domain-dns", {
-    body: { domainId, domain: normalized },
-  });
-
-  if (error) throw new Error(error.message);
-  if (!data || typeof data !== "object") {
-    throw new Error("A validação DNS retornou uma resposta inválida.");
-  }
-
-  return data as DomainDnsValidation;
-}
-
-export function normalizeDomain(input: string) {
-  const normalized = input
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/\/$/, "");
-  if (!normalized || normalized.includes("/") || normalized.includes(" ")) {
-    throw new Error("Informe um domínio válido, sem https:// ou caminhos.");
-  }
-  return normalized;
+  const normalized = normalizeDomain(domain);
+  if (normalized !== "food.neroxa.ia.br")
+    throw new Error("Validação de domínios externos ainda não admitida.");
+  const result = await domainRequest("verify", { id: domainId, domain: normalized });
+  if (result.status !== "VERIFIED") throw new Error("Roteamento não confirmado.");
+  return {
+    ok: true,
+    domain: normalized,
+    status: "VERIFIED",
+    message: "Roteamento do Worker e certificado emitido confirmados pela Cloudflare.",
+  };
 }
 
 export async function createDomain(input: {
@@ -129,19 +108,14 @@ export async function createDomain(input: {
   domain: string;
   isPrimary?: boolean;
 }) {
-  const normalized = normalizeDomain(input.domain);
-  const { data, error } = await supabase
-    .from("neroxa_system_domains" as never)
-    .insert({
-      system_instance_id: input.instanceId,
-      domain: normalized,
-      is_primary: Boolean(input.isPrimary),
-      status: "PENDING",
-    } as never)
-    .select("id")
-    .single();
-  if (error) throw new Error(error.message);
-  return (data as { id: string }).id;
+  const result = await domainRequest("create", {
+    instance_id: input.instanceId,
+    domain: normalizeDomain(input.domain),
+    is_primary: Boolean(input.isPrimary),
+  });
+  if (typeof result.id !== "string" || result.status !== "PENDING")
+    throw new Error("Cadastro não confirmado.");
+  return result.id;
 }
 
 export async function updateDomain(input: {
@@ -149,40 +123,15 @@ export async function updateDomain(input: {
   domain: string;
   isPrimary?: boolean;
 }) {
-  const normalized = normalizeDomain(input.domain);
-  const { data: current, error: currentError } = await supabase
-    .from("neroxa_system_domains" as never)
-    .select("domain,status,is_primary")
-    .eq("id", input.domainId)
-    .single();
-
-  if (currentError) throw new Error(currentError.message);
-
-  const currentDomain = current as { domain: string; status: DomainStatus; is_primary: boolean };
-  const { error } = await supabase
-    .from("neroxa_system_domains" as never)
-    .update({
-      domain: normalized,
-      is_primary: Boolean(input.isPrimary),
-    } as never)
-    .eq("id", input.domainId);
-
-  if (error) throw new Error(error.message);
-
-  if (currentDomain.domain !== normalized && currentDomain.status === "VERIFIED") {
-    // The database trigger also enforces this invariant; this keeps the client behavior explicit.
-    return;
-  }
+  await domainRequest("update", {
+    id: input.domainId,
+    domain: normalizeDomain(input.domain),
+    is_primary: Boolean(input.isPrimary),
+  });
 }
 
 export async function deleteDomain(domainId: string) {
-  const { data, error } = await supabase.rpc(
-    "delete_neroxa_system_domain_safely" as never,
-    {
-      p_domain_id: domainId,
-    } as never,
-  );
-
-  if (error) throw new Error(error.message);
-  return data as { deleted: boolean; domain_id: string };
+  const result = await domainRequest("delete", { id: domainId });
+  if (result.deleted !== true) throw new Error("Exclusão não confirmada.");
+  return { deleted: true, domain_id: domainId };
 }

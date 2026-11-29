@@ -400,7 +400,8 @@ function MasterCommercialPage() {
                   {plans.map((plan) => (
                     <option key={plan.id} value={plan.id}>
                       {systems.find((system) => system.id === plan.system_id)?.name ??
-                        (plan.system_id ? "Sistema não identificado" : "Global")}{" — "}
+                        (plan.system_id ? "Sistema não identificado" : "Global")}
+                      {" — "}
                       {plan.name} ({plan.slug})
                     </option>
                   ))}

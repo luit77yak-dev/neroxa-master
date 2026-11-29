@@ -29,17 +29,16 @@ jobs:
       - name: Format check (non-mutating)
         run: npx prettier --check .
 
-      - name: Show exact transport formatting diff on failure
+      - name: Show exact formatting diff on failure
         if: ${{ failure() && steps.dependencies.outcome == 'success' }}
         run: |
-          npx prettier src/features/master/catalog/commercial-transport.ts | diff -u src/features/master/catalog/commercial-transport.ts - || true
-          npx prettier src/features/master/clients/onboarding-transport.ts | diff -u src/features/master/clients/onboarding-transport.ts - || true
-          npx prettier src/features/master/commercial/private-sales-transport.ts | diff -u src/features/master/commercial/private-sales-transport.ts - || true
-          npx prettier src/features/master/finance/private-finance-transport.ts | diff -u src/features/master/finance/private-finance-transport.ts - || true
-          npx prettier src/routes/master-financeiro.tsx | diff -u src/routes/master-financeiro.tsx - || true
-          for f in src/features/master/commercial/customer-links.ts src/routes/proposta-publica.tsx src/routes/assinar-contrato.tsx src/routes/master-comercial.tsx src/routes/master-contratos.tsx src/features/master/operations/transport.ts src/routes/master.tsx src/features/master/settings/services.ts src/features/master/systems/services.ts src/features/master/implementation/services.ts src/routes/master-implantacao.tsx; do
-            npx prettier "$f" | diff -u "$f" - || true
-          done
+          set -o pipefail
+          npx prettier --list-different . > /tmp/neroxa-format-files || true
+          while IFS= read -r f; do
+            if test -f "$f" && git ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
+              npx prettier "$f" | diff -u "$f" - || true
+            fi
+          done < /tmp/neroxa-format-files
 
       - name: Lint
         # Report lint even when format fails; never waive the failing format check.

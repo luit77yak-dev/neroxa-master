@@ -202,7 +202,6 @@ function MasterDominios() {
     setError(null);
 
     try {
-      await transitionDomainStatus(domain.id, "VERIFYING");
       const result = await validateDomainDns(domain.id, domain.domain);
 
       setDnsResult((current) => ({
@@ -212,8 +211,8 @@ function MasterDominios() {
           message:
             result.message ??
             (result.ok
-              ? "DNS configurado para a Vercel."
-              : "O DNS ainda não aponta para a configuração esperada da Vercel."),
+              ? "Roteamento Cloudflare confirmado."
+              : "Roteamento Cloudflare não confirmado."),
           records: result.records ?? { a: [], cname: [], nameservers: [] },
         },
       }));
@@ -233,14 +232,6 @@ function MasterDominios() {
       setError(
         changeError instanceof Error ? changeError.message : "Não foi possível validar o DNS.",
       );
-      try {
-        const current = domains.find((item) => item.id === domain.id);
-        if (current?.status === "VERIFYING") {
-          await transitionDomainStatus(domain.id, "FAILED");
-        }
-      } catch {
-        // Preserve the original validation error; the status can be retried manually.
-      }
       await load();
     } finally {
       setWorking(null);
@@ -331,7 +322,7 @@ function MasterDominios() {
                 const canStart =
                   canManage &&
                   !disabled &&
-                  ["PENDING", "FAILED", "DISABLED"].includes(domain.status);
+                  ["PENDING", "VERIFYING", "FAILED", "DISABLED"].includes(domain.status);
                 const canDisable =
                   canManage && !disabled && domain.status === "VERIFIED" && !domain.is_primary;
                 const canDelete =
@@ -370,7 +361,7 @@ function MasterDominios() {
                           onClick={() => void validateDns(domain)}
                         >
                           <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-                          {domain.status === "FAILED" ? "Validar novamente" : "Validar DNS"}
+                          {domain.status === "FAILED" ? "Validar novamente" : "Validar Cloudflare"}
                         </Button>
                       )}
 
@@ -412,10 +403,7 @@ function MasterDominios() {
                           className={`w-full rounded-lg border p-3 text-xs lg:w-auto lg:max-w-md ${dnsResult[domain.id].ok ? "border-emerald-200 bg-success/10 text-emerald-800" : "border-red-200 bg-red-50 text-red-700"}`}
                         >
                           <p className="font-medium">{dnsResult[domain.id].message}</p>
-                          <p className="mt-1">
-                            A: {dnsResult[domain.id].records.a.join(", ") || "—"}
-                          </p>
-                          <p>CNAME: {dnsResult[domain.id].records.cname.join(", ") || "—"}</p>
+                          <p className="mt-1">Validação do roteamento, não da loja ativa.</p>
                         </div>
                       )}
                     </div>
