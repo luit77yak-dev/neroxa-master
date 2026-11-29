@@ -54,3 +54,7 @@ Baseline Master b3454c915cf3c8356e6ee9b343f581d032fb4305, Food 869999d0531151a18
 ## Sandbox onboarding checkpoint
 
 - Fixed both exact formatting diffs in the sandbox worker checks; prior functional SQL/native tests passed. Official current Checkout Pro test-account documentation says automatically created test-seller tokens can use APP_USR, so the TEST-prefix-only adapter cannot yet be assumed compatible with the actual account. No guard weakened. Account application creation can proceed without exposing any credential. Before provider writes, independently verify sandbox identity, credential provenance, URL behavior, isolated DB and reviewer-controlled admission. No production endpoint, role, secret or payment.
+
+## Orders API migration checkpoint
+
+- User created an Orders application after seeing a Preferences deprecation warning. Added a closed Orders adapter and synthetic checks; existing financial rules and legacy evidence retained. Exact intent-derived idempotency key, test order identifier, merchant/application/currency/amount checks and signed order notification followed by provider GET. Observation only; no payment approval date inferred from last_updated_date. Existing preference ledger and Worker must be migrated before deployment. No provider request or credentials used. The test credential prefix and independently reviewed SHA256 pin remain required; contradictory reference documentation must be resolved in sandbox before any POST.
