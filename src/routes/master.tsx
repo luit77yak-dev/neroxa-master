@@ -1,3 +1,4 @@
+import { operationsRequest } from "@/features/master/operations/transport";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
@@ -118,63 +119,27 @@ function MasterOverviewPage() {
 
         setAuthorized(true);
 
-        const [
-          clientsResult,
-          subscriptionsResult,
-          contractsResult,
-          proposalsResult,
-          billingResult,
-          implementationsResult,
-        ] = await Promise.all([
-          supabase.from("neroxa_clients" as never).select("id", { count: "exact", head: true }),
-          supabase
-            .from("neroxa_subscriptions" as never)
-            .select("price")
-            .eq("status", "ACTIVE"),
-          supabase
-            .from("neroxa_contracts" as never)
-            .select("id", { count: "exact", head: true })
-            .eq("status", "ACTIVE"),
-          supabase
-            .from("neroxa_proposals" as never)
-            .select("id", { count: "exact", head: true })
-            .in("status", ["DRAFT", "SENT", "NEGOTIATION"]),
-          supabase
-            .from("neroxa_billing_records" as never)
-            .select("id", { count: "exact", head: true })
-            .in("status", ["PENDING", "OVERDUE"]),
-          supabase
-            .from("neroxa_system_instances" as never)
-            .select("id", { count: "exact", head: true }),
-        ]);
-
-        const results = [
-          clientsResult,
-          subscriptionsResult,
-          contractsResult,
-          proposalsResult,
-          billingResult,
-          implementationsResult,
+        const snapshot = await operationsRequest("overview");
+        const keys = [
+          "clients",
+          "mrr",
+          "activeContracts",
+          "implementations",
+          "openProposals",
+          "activeSubscriptions",
+          "openInvoices",
         ];
-
-        const failed = results.find((result) => result.error);
-        if (failed?.error) throw new Error(failed.error.message);
-
+        if (
+          !keys.every(
+            (key) =>
+              typeof snapshot[key] === "number" &&
+              Number.isFinite(snapshot[key]) &&
+              Number(snapshot[key]) >= 0,
+          )
+        )
+          throw new Error("Indicadores inválidos.");
         if (!active) return;
-
-        const subscriptions = (subscriptionsResult.data ?? []) as unknown as Array<{
-          price?: number | null;
-        }>;
-
-        setData({
-          clients: clientsResult.count ?? 0,
-          mrr: subscriptions.reduce((total, item) => total + Number(item.price ?? 0), 0),
-          activeContracts: contractsResult.count ?? 0,
-          implementations: implementationsResult.count ?? 0,
-          openProposals: proposalsResult.count ?? 0,
-          activeSubscriptions: subscriptions.length,
-          openInvoices: billingResult.count ?? 0,
-        });
+        setData(snapshot as unknown as OverviewData);
         setError(null);
       } catch (cause) {
         if (!active) return;

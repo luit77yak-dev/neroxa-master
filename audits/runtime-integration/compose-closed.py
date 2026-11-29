@@ -41,8 +41,8 @@ for line in (AUDIT / "sources.ndjson").read_text().splitlines():
     out = TARGET / name
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(content)
-assert seen == set(manifest) and len(seen) == 24
-print("RUNTIME_SOURCE_SHA256=PASS_24_OF_24", flush=True)
+assert seen == set(manifest) and len(seen) == 25
+print("RUNTIME_SOURCE_SHA256=PASS_25_OF_25", flush=True)
 config = json.loads((TARGET / "worker/private-config.json").read_text())
 assert config["host"] == "unconfigured.invalid" and config["deadline"] == 0
 assert config["artifactId"] == "NOT_CONFIGURED" and config["role"] == "NOT_CONFIGURED"

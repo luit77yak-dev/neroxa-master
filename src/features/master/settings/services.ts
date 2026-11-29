@@ -1,3 +1,4 @@
+import { operationsRequest } from "@/features/master/operations/transport";
 import { supabase } from "@/integrations/supabase/client";
 import { recordNeroxaAudit } from "@/features/master/clients/services";
 
@@ -63,7 +64,8 @@ export async function getSecuritySettings() {
 }
 
 export async function getNeroxaLegalProfile() {
-  return getSetting<NeroxaLegalProfile>("legal_profile", DEFAULT_LEGAL_PROFILE);
+  const result = await operationsRequest("legal-profile");
+  return result as unknown as NeroxaLegalProfile;
 }
 
 export async function updatePlatformSettings(settings: PlatformSettings) {

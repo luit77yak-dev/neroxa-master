@@ -2,7 +2,7 @@
 DO $$
 DECLARE f text; role_name text;
 BEGIN
- FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)']) LOOP
+ FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)','private.neroxa_master_operations_v1(text,jsonb)']) LOOP
   FOR role_name IN SELECT unnest(ARRAY['anon','authenticated','service_role','neroxa_commercial_runtime','neroxa_commercial_admin_runtime','neroxa_commercial_master_runtime']) LOOP
    IF has_function_privilege(role_name,f,'EXECUTE') THEN RAISE EXCEPTION 'Unexpected grant % %',role_name,f; END IF;
   END LOOP;
@@ -84,6 +84,24 @@ BEGIN
  receipt:=private.neroxa_master_onboarding_v1('prepare-implementation',jsonb_build_object('subscription_id',sub,'name','Synthetic Shop','slug','synthetic-shop')); inst:=(receipt->>'id')::uuid;
  IF inst IS NULL OR NOT EXISTS(SELECT 1 FROM public.neroxa_system_instances WHERE id=inst AND organization_id=org AND subscription_id=sub) OR (SELECT count(*) FROM public.neroxa_provisioning_jobs WHERE system_instance_id=inst)<>1 THEN RAISE EXCEPTION 'Provisioning missing'; END IF;
  IF (private.neroxa_master_onboarding_v1('prepare-implementation',jsonb_build_object('subscription_id',sub,'name','Synthetic Shop','slug','synthetic-shop'))->>'id')::uuid IS DISTINCT FROM inst THEN RAISE EXCEPTION 'Implementation duplicate'; END IF;
+ receipt:=private.neroxa_master_operations_v1('overview','{}');
+ IF (receipt->>'clients')::int<>1 OR (receipt->>'implementations')::int<>1 OR (receipt->>'mrr')::numeric<>99 THEN RAISE EXCEPTION 'Overview mismatch'; END IF;
+ receipt:=private.neroxa_master_operations_v1('list-systems','{}');
+ IF jsonb_array_length(receipt->'items')<>1 THEN RAISE EXCEPTION 'Systems mismatch'; END IF;
+ receipt:=private.neroxa_master_operations_v1('legal-profile','{}');
+ IF receipt->>'legal_name' IS DISTINCT FROM 'Synthetic Provider' THEN RAISE EXCEPTION 'Legal profile mismatch'; END IF;
+ receipt:=private.neroxa_master_operations_v1('list-jobs','{}');
+ token:=(receipt->'items'->0->>'id')::uuid;
+ PERFORM public.expect_denied(format('SELECT private.neroxa_master_operations_v1(%L,%L::jsonb)','job-status',jsonb_build_object('id',token,'status','COMPLETED','reference','')));
+ PERFORM private.neroxa_master_operations_v1('job-status',jsonb_build_object('id',token,'status','RUNNING','reference',''));
+ PERFORM public.expect_denied(format('SELECT private.neroxa_master_operations_v1(%L,%L::jsonb)','job-status',jsonb_build_object('id',token,'status','COMPLETED','reference','')));
+ receipt:=private.neroxa_master_operations_v1('job-status',jsonb_build_object('id',token,'status','COMPLETED','reference','SYNTHETIC-ONLY'));
+ IF NOT EXISTS(SELECT 1 FROM public.neroxa_system_instances WHERE id=inst AND status='ACTIVE') OR NOT EXISTS(SELECT 1 FROM public.neroxa_audit_logs WHERE id=(receipt->>'audit_id')::uuid) THEN RAISE EXCEPTION 'Completion receipt mismatch'; END IF;
+ UPDATE public.neroxa_platform_members SET role='SUPPORT' WHERE user_id=auth.uid();
+ PERFORM public.expect_denied($q$SELECT private.neroxa_master_operations_v1('legal-profile','{}')$q$);
+ PERFORM private.neroxa_master_operations_v1('list-instances','{}');
+ UPDATE public.neroxa_platform_members SET role='ADMIN' WHERE user_id=auth.uid();
+ RAISE NOTICE 'OPERATIONS_OVERVIEW=PASS; JOB_TRANSITION=PASS; MANUAL_REFERENCE_REQUIRED=PASS; PROFILE_SCOPE=PASS';
  receipt:=private.neroxa_master_sales_v1('overview','{}');
  IF receipt::text LIKE '%public_signature_token%' OR receipt::text LIKE '%public_token%' OR receipt::text LIKE '%customer_signer_document%' THEN RAISE EXCEPTION 'Capability leaked'; END IF;
  UPDATE public.neroxa_platform_members SET active=false;

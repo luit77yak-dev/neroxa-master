@@ -975,6 +975,201 @@ begin
   return result;
 end;
 $function$;
+CREATE OR REPLACE FUNCTION public.delete_neroxa_system_instance_safely(p_instance_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO 'public'
+AS $function$
+declare v_instance public.neroxa_system_instances%rowtype;
+begin
+  if not public.neroxa_has_platform_role(array['SUPER_ADMIN'::public.neroxa_platform_role,'ADMIN'::public.neroxa_platform_role,'SUPPORT'::public.neroxa_platform_role]) then
+    raise exception using errcode='42501', message='Você não tem permissão para excluir instâncias.';
+  end if;
+  select * into v_instance from public.neroxa_system_instances where id=p_instance_id for update;
+  if not found then raise exception using errcode='P0002', message='INSTANCE_NOT_FOUND: A instância não foi encontrada ou já foi removida.'; end if;
+  if v_instance.status <> 'ARCHIVED'::public.neroxa_instance_status then
+    raise exception using errcode='P0001', message=format('INSTANCE_STATUS_NOT_ARCHIVED: A instância está em %s e só pode ser excluída quando estiver ARCHIVED.',v_instance.status);
+  end if;
+  if v_instance.subscription_id is not null then raise exception using errcode='P0001', message='INSTANCE_HAS_SUBSCRIPTION: Esta instância está vinculada a uma assinatura e não pode ser excluída.'; end if;
+  if v_instance.system_id is not null then raise exception using errcode='P0001', message='INSTANCE_HAS_SYSTEM: Esta instância está vinculada a um sistema e não pode ser excluída.'; end if;
+  if exists(select 1 from public.neroxa_system_domains d where d.system_instance_id=v_instance.id) then raise exception using errcode='P0001', message='INSTANCE_HAS_DOMAINS: Esta instância possui domínios vinculados e não pode ser excluída.'; end if;
+  if exists(select 1 from public.neroxa_provisioning_jobs j where j.system_instance_id=v_instance.id) then raise exception using errcode='P0001', message='INSTANCE_HAS_PROVISIONING_HISTORY: Esta instância possui histórico de implantação e não pode ser excluída.'; end if;
+  delete from public.neroxa_system_instances where id=v_instance.id;
+  return jsonb_build_object('deleted',true,'instance_id',v_instance.id,'status',v_instance.status);
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.retry_neroxa_provisioning_job(p_job_id uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+declare
+  v_job public.neroxa_provisioning_jobs%rowtype;
+  v_instance public.neroxa_system_instances%rowtype;
+  v_existing uuid;
+  v_new_job uuid;
+begin
+  if not public.neroxa_has_platform_role(array[
+    'SUPER_ADMIN'::public.neroxa_platform_role,
+    'ADMIN'::public.neroxa_platform_role,
+    'SUPPORT'::public.neroxa_platform_role
+  ]) then
+    raise exception 'Sem permissão para tentar novamente o provisionamento';
+  end if;
+
+  select * into v_job from public.neroxa_provisioning_jobs
+  where id=p_job_id for update;
+  if not found then raise exception 'Job de provisionamento não encontrado'; end if;
+  if v_job.status not in ('FAILED','CANCELLED') then
+    raise exception 'Somente jobs falhos ou cancelados podem ser tentados novamente';
+  end if;
+  if v_job.system_instance_id is null then
+    raise exception 'O job não está vinculado a uma instância';
+  end if;
+
+  select * into v_instance from public.neroxa_system_instances
+  where id=v_job.system_instance_id for update;
+  if not found then raise exception 'Instância do job não encontrada'; end if;
+  if v_instance.status='ARCHIVED' then
+    raise exception 'Uma instância arquivada não pode receber novo provisionamento';
+  end if;
+
+  select id into v_existing from public.neroxa_provisioning_jobs
+  where system_instance_id=v_instance.id
+    and status in ('PENDING','RUNNING')
+    and id<>v_job.id
+  order by created_at desc,id desc limit 1;
+  if v_existing is not null then
+    raise exception 'Já existe um job de provisionamento ativo para esta instância';
+  end if;
+
+  perform set_config('neroxa.implementation_write_path','official',true);
+
+  insert into public.neroxa_provisioning_jobs
+    (organization_id,system_instance_id,action,status,payload)
+  values
+    (v_job.organization_id,v_job.system_instance_id,v_job.action,'PENDING',
+     jsonb_set(coalesce(v_job.payload,'{}'::jsonb),'{retry}','true'::jsonb,true))
+  returning id into v_new_job;
+
+  return v_new_job;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.transition_neroxa_instance_status(p_instance_id uuid, p_status neroxa_instance_status)
+ RETURNS neroxa_instance_status
+ LANGUAGE plpgsql
+ SET search_path TO 'public'
+AS $function$
+declare v_instance public.neroxa_system_instances%rowtype;
+begin
+  if not public.neroxa_has_platform_role(array['SUPER_ADMIN'::public.neroxa_platform_role,'ADMIN'::public.neroxa_platform_role,'SUPPORT'::public.neroxa_platform_role]) then raise exception 'Sem permissão para alterar o status da instância'; end if;
+  select * into v_instance from public.neroxa_system_instances where id=p_instance_id for update;
+  if not found then raise exception 'Instância não encontrada'; end if;
+  if v_instance.status=p_status then return v_instance.status; end if;
+  if v_instance.status='ARCHIVED' then raise exception 'Uma instância arquivada não pode ter o status alterado'; end if;
+  if v_instance.status='PROVISIONING' and p_status not in ('ACTIVE','SUSPENDED','ARCHIVED') then raise exception 'Uma instância em provisionamento só pode ficar ativa, suspensa ou arquivada'; end if;
+  if v_instance.status='ACTIVE' and p_status not in ('SUSPENDED','ARCHIVED') then raise exception 'Uma instância ativa só pode ser suspensa ou arquivada'; end if;
+  if v_instance.status='SUSPENDED' and p_status not in ('ACTIVE','ARCHIVED') then raise exception 'Uma instância suspensa só pode ser reativada ou arquivada'; end if;
+  update public.neroxa_system_instances set status=p_status,updated_at=now() where id=p_instance_id;
+  return p_status;
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.update_neroxa_provisioning_job_status(p_job_id uuid, p_status neroxa_provisioning_status, p_error_message text DEFAULT NULL::text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_job public.neroxa_provisioning_jobs%rowtype;
+  v_latest_status public.neroxa_provisioning_status;
+  v_now timestamptz := now();
+begin
+  if not public.neroxa_has_platform_role(array[
+    'SUPER_ADMIN'::public.neroxa_platform_role,
+    'ADMIN'::public.neroxa_platform_role,
+    'SUPPORT'::public.neroxa_platform_role
+  ]) then
+    raise exception 'Sem permissão para atualizar o job de implantação';
+  end if;
+
+  select *
+    into v_job
+    from public.neroxa_provisioning_jobs
+   where id = p_job_id
+   for update;
+
+  if not found then
+    raise exception 'Job de implantação não encontrado';
+  end if;
+
+  if v_job.status in ('COMPLETED', 'FAILED', 'CANCELLED') then
+    raise exception 'O job de implantação já foi encerrado';
+  end if;
+
+  if v_job.status = 'PENDING' and p_status not in ('RUNNING', 'FAILED', 'CANCELLED') then
+    raise exception 'Um job pendente só pode iniciar, falhar ou ser cancelado';
+  end if;
+
+  if v_job.status = 'RUNNING' and p_status not in ('COMPLETED', 'FAILED', 'CANCELLED') then
+    raise exception 'Um job em execução só pode concluir, falhar ou ser cancelado';
+  end if;
+
+  if v_job.system_instance_id is not null then
+    perform 1
+      from public.neroxa_system_instances
+     where id = v_job.system_instance_id
+     for update;
+
+    if not found then
+      raise exception 'Instância da implantação não encontrada';
+    end if;
+  end if;
+
+  update public.neroxa_provisioning_jobs
+     set status = p_status,
+         error_message = case
+           when p_status = 'FAILED' then nullif(trim(coalesce(p_error_message, '')), '')
+           else null
+         end,
+         started_at = case
+           when p_status = 'RUNNING' then coalesce(started_at, v_now)
+           else started_at
+         end,
+         completed_at = case
+           when p_status in ('COMPLETED', 'FAILED', 'CANCELLED') then coalesce(completed_at, v_now)
+           else completed_at
+         end
+   where id = p_job_id;
+
+  if v_job.system_instance_id is null then
+    return;
+  end if;
+
+  select status
+    into v_latest_status
+    from public.neroxa_provisioning_jobs
+   where system_instance_id = v_job.system_instance_id
+   order by created_at desc, id desc
+   limit 1;
+
+  if v_latest_status = 'COMPLETED' then
+    update public.neroxa_system_instances
+       set status = 'ACTIVE',
+           updated_at = v_now
+     where id = v_job.system_instance_id
+       and status <> 'ARCHIVED';
+  else
+    update public.neroxa_system_instances
+       set status = 'PROVISIONING',
+           updated_at = v_now
+     where id = v_job.system_instance_id
+       and status not in ('ARCHIVED', 'SUSPENDED');
+  end if;
+end;
+$function$;
 SET check_function_bodies=on;
 
 CREATE TRIGGER trg_neroxa_billing_record_integrity BEFORE INSERT OR UPDATE ON public.neroxa_billing_records FOR EACH ROW EXECUTE FUNCTION validate_neroxa_billing_record_integrity();

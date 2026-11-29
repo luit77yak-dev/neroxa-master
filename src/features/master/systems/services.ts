@@ -1,3 +1,4 @@
+import { operationsRequest } from "@/features/master/operations/transport";
 import { supabase } from "@/integrations/supabase/client";
 
 export const SYSTEM_TYPES = [
@@ -44,14 +45,8 @@ export const SYSTEM_TYPE_LABELS: Record<SystemType, string> = {
 };
 
 export async function listNeroxaSystems() {
-  const { data, error } = await supabase
-    .from("neroxa_systems" as never)
-    .select("*")
-    .order("active", { ascending: false })
-    .order("name", { ascending: true });
-
-  if (error) throw new Error(error.message);
-  return (data ?? []) as unknown as NeroxaSystem[];
+  const result = await operationsRequest("list-systems");
+  return result.items as NeroxaSystem[];
 }
 
 export async function createNeroxaSystem(input: {
