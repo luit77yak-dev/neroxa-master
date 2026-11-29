@@ -2,7 +2,7 @@
 DO $$
 DECLARE f text; role_name text;
 BEGIN
- FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)']) LOOP
+ FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)']) LOOP
   FOR role_name IN SELECT unnest(ARRAY['anon','authenticated','service_role','neroxa_commercial_runtime','neroxa_commercial_admin_runtime','neroxa_commercial_master_runtime']) LOOP
    IF has_function_privilege(role_name,f,'EXECUTE') THEN RAISE EXCEPTION 'Unexpected grant % %',role_name,f; END IF;
   END LOOP;
@@ -26,7 +26,7 @@ SELECT public.expect_denied($q$SELECT private.neroxa_master_sales_v1('overview',
 SELECT set_config('request.jwt.claims',jsonb_set(current_setting('request.jwt.claims')::jsonb,'{aal}','"aal2"')::text,true);
 SELECT public.expect_denied($q$SELECT private.neroxa_master_sales_v1('overview','{"extra":true}')$q$);
 DO $$
-DECLARE org uuid; prop uuid; contract uuid; sub uuid; inst uuid; receipt jsonb; token uuid;
+DECLARE org uuid; prop uuid; contract uuid; sub uuid; inst uuid; receipt jsonb; token uuid; cap text; old_cap text;
 BEGIN
  receipt:=private.neroxa_master_onboarding_v1('create-client','{"legal_name":"Synthetic Shop","trade_name":null,"tax_id":null,"notes":null}');
  org:=(receipt->>'id')::uuid;
@@ -37,18 +37,31 @@ BEGIN
  prop:=(receipt->>'id')::uuid;
  IF NOT EXISTS(SELECT 1 FROM public.neroxa_proposals WHERE id=prop AND recurring_value=99 AND client_id=org) THEN RAISE EXCEPTION 'Server price mismatch'; END IF;
  PERFORM public.expect_denied(format('SELECT private.neroxa_master_sales_v1(%L,%L::jsonb)','create-contract',jsonb_build_object('proposal_id',prop)));
- PERFORM private.neroxa_master_sales_v1('transition-proposal',jsonb_build_object('id',prop,'status','SENT'));
- SELECT public_token INTO token FROM public.neroxa_proposals WHERE id=prop;
- -- Existing public function exercised only inside the isolated fixture; not a Worker endpoint.
- PERFORM public.respond_neroxa_public_proposal(token,'ACCEPTED');
+ old_cap:=private.neroxa_issue_customer_link_v1('proposal',jsonb_build_object('id',prop))->>'token';
+ cap:=private.neroxa_issue_customer_link_v1('proposal',jsonb_build_object('id',prop))->>'token';
+ IF cap=old_cap OR length(cap)<>64 THEN RAISE EXCEPTION 'Capability rotation failed'; END IF;
+ PERFORM public.expect_denied(format('SELECT private.neroxa_customer_link_v1(%L,%L::jsonb)','proposal',jsonb_build_object('token',old_cap)));
+ PERFORM public.expect_denied(format('SELECT private.neroxa_customer_link_v1(%L,%L::jsonb)','contract',jsonb_build_object('token',cap)));
+ UPDATE private.neroxa_customer_links_v1 SET issued_at=now()-interval '2 days',expires_at=now()-interval '1 day' WHERE resource_id=prop;
+ PERFORM public.expect_denied(format('SELECT private.neroxa_customer_link_v1(%L,%L::jsonb)','proposal',jsonb_build_object('token',cap)));
+ cap:=private.neroxa_issue_customer_link_v1('proposal',jsonb_build_object('id',prop))->>'token';
+ receipt:=private.neroxa_customer_link_v1('proposal',jsonb_build_object('token',cap));
+ IF receipt->>'id' IS DISTINCT FROM prop::text OR receipt ? 'public_token' THEN RAISE EXCEPTION 'Capability scope mismatch'; END IF;
+ PERFORM private.neroxa_customer_link_v1('respond',jsonb_build_object('token',cap,'action','ACCEPTED'));
+ PERFORM public.expect_denied(format('SELECT private.neroxa_customer_link_v1(%L,%L::jsonb)','respond',jsonb_build_object('token',cap,'action','REJECTED')));
  receipt:=private.neroxa_master_sales_v1('create-contract',jsonb_build_object('proposal_id',prop)); contract:=(receipt->>'id')::uuid;
  IF (private.neroxa_master_sales_v1('create-contract',jsonb_build_object('proposal_id',prop))->>'id')::uuid IS DISTINCT FROM contract THEN RAISE EXCEPTION 'Contract duplicate'; END IF;
  PERFORM public.expect_denied(format('SELECT private.neroxa_master_sales_v1(%L,%L::jsonb)','activate-contract',jsonb_build_object('id',contract)));
- PERFORM private.neroxa_master_sales_v1('send-contract',jsonb_build_object('id',contract));
+ cap:=private.neroxa_issue_customer_link_v1('contract',jsonb_build_object('id',contract))->>'token';
  PERFORM public.expect_denied(format('SELECT private.neroxa_master_sales_v1(%L,%L::jsonb)','update-contract-draft',jsonb_build_object('id',contract,'title','Changed','contract_number',NULL)));
- SELECT public_signature_token INTO token FROM public.neroxa_contracts WHERE id=contract;
- PERFORM public.expect_denied(format('SELECT public.sign_neroxa_contract_as_customer(%L::uuid,%L,NULL,false)',token,'Synthetic Customer'));
- IF public.sign_neroxa_contract_as_customer(token,'Synthetic Customer',NULL,true) IS DISTINCT FROM true THEN RAISE EXCEPTION 'Customer signature absent'; END IF;
+ PERFORM public.expect_denied(format('SELECT private.neroxa_customer_link_v1(%L,%L::jsonb)','sign',jsonb_build_object('token',cap,'name','Synthetic Customer','document',NULL,'confirmed',false)));
+ receipt:=private.neroxa_customer_link_v1('contract',jsonb_build_object('token',cap));
+ IF receipt->>'id' IS DISTINCT FROM contract::text OR receipt ? 'public_signature_token' THEN RAISE EXCEPTION 'Contract scope mismatch'; END IF;
+ receipt:=private.neroxa_customer_link_v1('sign',jsonb_build_object('token',cap,'name','Synthetic Customer','document',NULL,'confirmed',true));
+ IF receipt->>'confirmed' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Customer signature absent'; END IF;
+ PERFORM public.expect_denied(format('SELECT private.neroxa_customer_link_v1(%L,%L::jsonb)','sign',jsonb_build_object('token',cap,'name','Other Customer','document',NULL,'confirmed',true)));
+ IF has_function_privilege('anon','public.sign_neroxa_contract_as_customer(uuid,text,text,boolean)','EXECUTE') OR has_function_privilege('authenticated','public.respond_neroxa_public_proposal(uuid,text)','EXECUTE') THEN RAISE EXCEPTION 'Legacy link still executable'; END IF;
+ RAISE NOTICE 'CUSTOMER_CAPABILITY=PASS; ROTATION=PASS; EXPIRY=PASS; WRONG_KIND_DENIED=PASS; REPLAY_DENIED=PASS; LEGACY_ACL=PASS';
  PERFORM private.neroxa_master_sales_v1('sign-contract-neroxa',jsonb_build_object('id',contract,'name','Synthetic Operator','role','Admin'));
  receipt:=private.neroxa_master_sales_v1('activate-contract',jsonb_build_object('id',contract)); sub:=(receipt->>'subscription_id')::uuid;
  IF sub IS NULL OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND organization_id=org AND status='TRIAL') OR (SELECT count(*) FROM public.neroxa_billing_records WHERE subscription_id=sub AND amount=99 AND status='PENDING')<>1 THEN RAISE EXCEPTION 'Subscription or first billing missing'; END IF;

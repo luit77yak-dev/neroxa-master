@@ -3,10 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 type Row = Record<string, unknown>;
 type Read = "finance-overview" | "subscription-overview" | "activatable-contracts";
 type Write =
-  | "activate-subscription"
-  | "register-payment"
-  | "cancel-billing"
-  | "subscription-status";
+  "activate-subscription" | "register-payment" | "cancel-billing" | "subscription-status";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[a-f0-9]{12}$/i;
 const uuid = (x: unknown): x is string => typeof x === "string" && UUID.test(x);
 const row = (x: unknown): x is Row => x !== null && typeof x === "object" && !Array.isArray(x);
