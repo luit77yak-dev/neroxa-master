@@ -14,6 +14,7 @@ on:
         options:
           - buyer
           - admin-master
+          - orders-sandbox
           - master-auth-transport
 permissions:
   contents: read
@@ -256,6 +257,144 @@ jobs:
         if: always()
         run: |
           rm -rf "$RUNNER_TEMP/neroxa-am-probe" "$RUNNER_TEMP/neroxa-am-install.log"
+          echo RUNNER_FILES_REMOVED=YES
+
+  orders-sandbox:
+    if: inputs.targets == 'orders-sandbox' && inputs.reviewed_pr == '101' && github.actor == 'dev-luizt5' && github.triggering_actor == 'dev-luizt5' && github.ref == 'refs/heads/integration/commercial-master-private-20261128'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Require independent review of exact head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/pulls/101" |
+            jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '.state == "open" and .base.ref == "main" and .head.ref == "integration/commercial-master-private-20261128" and .head.repo.full_name == $repo and .head.sha == $sha and .user.login == "luit77yak-dev"' >/dev/null
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/101/reviews" |
+            jq -e --arg sha "$GITHUB_SHA" 'flatten | map(select(.user.login == "dev-luizt5" and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))) | sort_by(.submitted_at) | last | .state == "APPROVED" and .commit_id == $sha' >/dev/null
+          echo INDEPENDENT_REVIEW=PASS
+      - name: Prepare probe without credentials
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir "$RUNNER_TEMP/neroxa-orders-probe"
+          cd "$RUNNER_TEMP/neroxa-orders-probe"
+          node_bin=$(printf '%s\n' "$RUNNER_TOOL_CACHE"/node/22.*/x64/bin | sort -V | tail -1)
+          test -x "$node_bin/node"
+          export PATH="$node_bin:$PATH"
+          echo "$node_bin" >> "$GITHUB_PATH"
+          printf '{"private":true,"type":"module"}\n' > package.json
+          npm install --ignore-scripts --no-audit --no-fund --save-exact pg@8.16.3 wrangler@4.50.0 > "$RUNNER_TEMP/orders-install.log" 2>&1 || { echo HOLD_NPM_INSTALL; exit 1; }
+          cat > probe.mjs <<'JS'
+          import { Client } from 'pg';
+          const query = "SELECT current_user AS actor, session_user AS session_actor, current_database() AS db, (SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()) AS ssl, private.neroxa_orders_test_identity_v1() AS target, has_function_privilege(current_user,'private.neroxa_orders_test_service_v1(text,jsonb)','EXECUTE') AS service_execute, has_function_privilege(current_user,'private.neroxa_orders_test_core_v1(text,jsonb)','EXECUTE') AS core_execute, EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname IN ('public','private') AND c.relname LIKE 'neroxa_%' AND c.relkind='r' AND has_table_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')) AS direct_table_access, (SELECT rolconnlimit FROM pg_catalog.pg_roles WHERE rolname=current_user) AS lim, current_setting('transaction_read_only')='on' AS ro";
+          async function probe(binding,kind){
+            if(!binding?.connectionString)return {kind,result:'FAIL',stage:'BINDING'};
+            let client,stage='CONNECT';
+            try{
+              client=new Client({connectionString:binding.connectionString,connectionTimeoutMillis:5000,query_timeout:7000,application_name:'neroxa-orders-probe'});
+              await client.connect();
+              stage='READ_ONLY_IDENTITY';
+              await client.query('BEGIN READ ONLY');
+              await client.query("SET LOCAL statement_timeout = '5s'");
+              const {rows}=await client.query(query);
+              await client.query('ROLLBACK');
+              const r=rows[0],role='neroxa_orders_test_'+kind;
+              const checks={identity:r?.actor===role&&r?.session_actor===role,database:r?.db==='postgres',tls:r?.ssl===true,target:r?.target==='ectpwklbhgxysccjhbhe',service_only:r?.service_execute===true&&r?.core_execute===false&&r?.direct_table_access===false,role_limit:r?.lim===2,read_only:r?.ro===true};
+              return {kind,result:rows.length===1&&Object.values(checks).every(Boolean)?'PASS':'FAIL',checks};
+            }catch{return {kind,result:'FAIL',stage};}
+            finally{if(client)await client.end().catch(()=>{});}
+          }
+          export default {async fetch(request,env){
+            const u=new URL(request.url);
+            if(request.method!=='POST'||u.pathname!=='/probe'||u.search||typeof env.PROBE_NONCE!=='string'||env.PROBE_NONCE.length!==64||request.headers.get('x-neroxa-probe')!==env.PROBE_NONCE)return new Response(null,{status:404});
+            const checkout=await probe(env.CHECKOUT,'checkout');
+            const webhook=await probe(env.WEBHOOK,'webhook');
+            const result=checkout.result==='PASS'&&webhook.result==='PASS'?'PASS':'FAIL';
+            return Response.json({result,checkout,webhook},{status:result==='PASS'?200:503,headers:{'Cache-Control':'no-store'}});
+          }};
+          JS
+          python3 - <<'PY'
+          import json,os,secrets
+          nonce=secrets.token_hex(32)
+          with open('probe-nonce','w') as f: f.write(nonce)
+          config={'name':'neroxa-orders-probe-'+os.environ['GITHUB_RUN_ID']+'-'+os.environ['GITHUB_RUN_ATTEMPT'],'account_id':'8c26d033e8893cf22a84d11c629d9b42','main':'probe.mjs','compatibility_date':'2025-10-01','compatibility_flags':['nodejs_compat'],'workers_dev':False,'preview_urls':False,'hyperdrive':[{'binding':'CHECKOUT','id':'f7281054ecd04324a51a788a12fcd01a'},{'binding':'WEBHOOK','id':'5689662ed5c14b9eb8f9f333a77b6686'}],'vars':{'PROBE_NONCE':nonce}}
+          with open('wrangler.json','w') as f: json.dump(config,f)
+          PY
+          node --check probe.mjs
+          ./node_modules/.bin/wrangler --version
+          echo PROBE_PREPARATION=PASS
+      - name: Execute isolated remote preview only
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEROXA_ORDERS_PROBE_TOKEN }}
+          WRANGLER_SEND_METRICS: "false"
+          CI: "true"
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/neroxa-orders-probe"
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo HOLD_TOKEN_MISSING; exit 1; }
+          pid=""
+          cleanup() {
+            if [[ -n "$pid" ]]; then
+              kill -TERM -- "-$pid" 2>/dev/null || true
+              sleep 2
+              kill -KILL -- "-$pid" 2>/dev/null || true
+              wait "$pid" 2>/dev/null || true
+              if kill -0 -- "-$pid" 2>/dev/null; then echo HOLD_PROCESS_CLEANUP; return 1; fi
+            fi
+            rm -f probe-nonce wrangler.json preview.log result.json
+            unset CLOUDFLARE_API_TOKEN
+            echo LOCAL_PREVIEW_PROCESS_STOPPED=YES
+            echo REMOTE_SESSION_REVOCATION=NOT_INDEPENDENTLY_VERIFIED
+          }
+          trap cleanup EXIT
+          trap 'exit 130' INT TERM
+          setsid ./node_modules/.bin/wrangler dev --remote --ip 127.0.0.1 --port 8788 > preview.log 2>&1 &
+          pid=$!
+          ready=0
+          for attempt in $(seq 1 45); do
+            if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            status=$(curl -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8788/ || true)
+            if [[ "$status" == "404" ]] && grep -qi 'Ready on' preview.log; then ready=1; break; fi
+            sleep 2
+          done
+          if [[ "$ready" != 1 ]]; then
+            echo HOLD_REMOTE_PREVIEW
+            if grep -qiE 'authentication error|code: 10000|code: 9109|403 Forbidden' preview.log; then echo PREVIEW_PERMISSION_SUSPECTED=YES; fi
+            if grep -qiE 'tcmalloc|MmapAligned' preview.log; then echo LOCAL_MEMORY_MAPPING=FAIL; fi
+            exit 1
+          fi
+          test "$(curl -s --max-time 10 -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:8788/probe)" = 404
+          nonce=$(cat probe-nonce)
+          status=$(curl -s --max-time 40 -X POST -H "x-neroxa-probe: $nonce" -o result.json -w '%{http_code}' http://127.0.0.1:8788/probe)
+          unset nonce
+          python3 - "$status" <<'PY'
+          import json,sys
+          r=json.load(open('result.json'))
+          expected={x:True for x in ('identity','database','tls','target','service_only','role_limit','read_only')}
+          ok=True
+          for kind in ('checkout','webhook'):
+              x=r.get(kind,{})
+              passed=x=={'kind':kind,'result':'PASS','checks':expected}
+              print(kind.upper()+'_HYPERDRIVE='+('PASS' if passed else 'FAIL'))
+              if not passed:
+                  stage=x.get('stage')
+                  print('STAGE='+ (stage if stage in ('BINDING','CONNECT','READ_ONLY_IDENTITY') else 'CHECKS'))
+                  for k in expected: print(k.upper()+'='+str(x.get('checks',{}).get(k) is True))
+              ok=ok and passed
+          if not (ok and sys.argv[1]=='200' and r.get('result')=='PASS'): sys.exit(1)
+          print('SANDBOX_TARGET_TLS_ACL_READ_ONLY=PASS')
+          print('PAYMENT=NO; BUSINESS_MUTATION=NO; PERMANENT_DEPLOY=NO')
+          PY
+      - name: Remove temporary files
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/neroxa-orders-probe" "$RUNNER_TEMP/orders-install.log"
           echo RUNNER_FILES_REMOVED=YES
 
   stage-private:
