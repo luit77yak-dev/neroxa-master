@@ -34,7 +34,10 @@ export function createBillingCron({ config, authorizeVersion, connect, now = Dat
       )
         throw Error("CRON_CONFIG_DENIED");
       const admitted = () =>
-        authorizeVersion({ project, artifactId: c.artifactId, version, host, deadline: c.deadline }, env);
+        authorizeVersion(
+          { project, artifactId: c.artifactId, version, host, deadline: c.deadline },
+          env,
+        );
       if ((await admitted()) !== true || !live()) throw Error("CRON_ADMISSION_DENIED");
       let db;
       let tx = false;

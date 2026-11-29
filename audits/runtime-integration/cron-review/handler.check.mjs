@@ -40,7 +40,11 @@ function fixture({ authorizeVersion = async () => true, identity = {}, result = 
               ],
             };
           if (sql.startsWith("SELECT private."))
-            return { rows: [{ result: { committed: true, attempted: 1, changed: 1, blocked: 0, ...result } }] };
+            return {
+              rows: [
+                { result: { committed: true, attempted: 1, changed: 1, blocked: 0, ...result } },
+              ],
+            };
           return { rows: [] };
         },
         async release() {
@@ -60,7 +64,10 @@ test("HTTP always closed and missing admission never connects", async () => {
 test("rejects wrong schedule and mixed binding", async () => {
   const { handler, calls } = fixture();
   await assert.rejects(handler.scheduled({ ...event, cron: "wrong" }, env), /CONFIG_DENIED/);
-  await assert.rejects(handler.scheduled(event, { ...env, MASTER_HYPERDRIVE: {} }), /CONFIG_DENIED/);
+  await assert.rejects(
+    handler.scheduled(event, { ...env, MASTER_HYPERDRIVE: {} }),
+    /CONFIG_DENIED/,
+  );
   assert.deepEqual(calls, []);
 });
 test("exact dedicated role, fixed SQL, receipt and commit", async () => {
@@ -72,7 +79,10 @@ test("exact dedicated role, fixed SQL, receipt and commit", async () => {
 test("wrong database identity never invokes the tick", async () => {
   const { handler, calls } = fixture({ identity: { ssl: false } });
   await assert.rejects(handler.scheduled(event, env), /NOT_CONFIRMED/);
-  assert.equal(calls.some((x) => x.startsWith("SELECT private.")), false);
+  assert.equal(
+    calls.some((x) => x.startsWith("SELECT private.")),
+    false,
+  );
   assert.deepEqual(calls.slice(-2), ["ROLLBACK", "RELEASE"]);
 });
 test("invalid receipt rolls back", async () => {
