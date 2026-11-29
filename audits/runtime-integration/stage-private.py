@@ -23,6 +23,7 @@ AUTH_PUBLIC = "sb_publishable_-7jcJhtrCicArfXEq6Z69A_M9qdQQqe"
 SURFACES = {
     "master": {
         "host": "master.neroxa.ia.br",
+        "access_app_id": "3afe9992-8c38-43eb-a201-433176c35afb",
         "name": "neroxa-v1-commercial-master",
         "role": "neroxa_commercial_master_runtime",
         "audience": "19e507d2cba5f6a43ff1520bfa3eadf4e14c380a00693ae23b3d8cf180af7ce4",
@@ -30,6 +31,7 @@ SURFACES = {
     },
     "food": {
         "host": "food.neroxa.ia.br",
+        "access_app_id": "a06b8a6d-42ba-4994-b60e-2229035519f8",
         "name": "neroxa-v1-commercial-food",
         "role": "neroxa_commercial_runtime",
         "audience": "4c8ef0a92f18b6ad2938a970c1d3d9921a65a80212d8e81e3eca0fc831bbc2ce",
@@ -112,12 +114,26 @@ def main():
     scripts = cf("/accounts/" + ACCOUNT + "/workers/scripts")
     existing = {x["id"] for x in scripts}
     require(not any(s["name"] in existing for s in SURFACES.values()), "Existing target: do not overwrite")
-    apps = cf("/accounts/" + ACCOUNT + "/access/apps")
-    for surface in SURFACES.values():
-        found = [x for x in apps if x.get("aud") == surface["audience"] and x.get("destinations") == [{"type": "public", "uri": surface["host"]}]]
-        require(len(found) == 1, "Access destination mismatch")
-        policies = cf("/accounts/" + ACCOUNT + "/access/apps/" + found[0]["id"] + "/policies")
-        require(len(policies) == 1 and policies[0].get("decision") == "allow" and policies[0].get("session_duration") == "15m" and len(policies[0].get("include", [])) == 1 and "email" in policies[0]["include"][0], "Access policy mismatch")
+    for name, surface in SURFACES.items():
+        path = "/accounts/" + ACCOUNT + "/access/apps/" + surface["access_app_id"]
+        app = cf(path)
+        require(app.get("id") == surface["access_app_id"], name + ": Access application ID mismatch")
+        require(app.get("aud") == surface["audience"], name + ": Access audience mismatch")
+        require(app.get("type") == "self_hosted" and app.get("domain") == surface["host"], name + ": Access application type or host mismatch")
+        require(app.get("session_duration") == "15m", name + ": Access session mismatch")
+        destinations = app.get("destinations")
+        require(isinstance(destinations, list) and len(destinations) == 1, name + ": Access destination count mismatch")
+        dest = destinations[0]
+        require(dest.get("type") == "public" and dest.get("uri") == surface["host"] and not dest.get("overrides"), name + ": Access destination or overrides mismatch")
+        policies = cf(path + "/policies")
+        require(isinstance(policies, list) and len(policies) == 1, name + ": Access policy count mismatch")
+        policy = policies[0]
+        include = policy.get("include", [])
+        require(policy.get("decision") == "allow" and policy.get("session_duration") == "15m" and not policy.get("exclude") and not policy.get("require"), name + ": Access policy mismatch")
+        require(len(include) == 1 and set(include[0]) == {"email"} and set(include[0]["email"]) == {"email"}, name + ": Access identity rule mismatch")
+        email = include[0]["email"]["email"]
+        require(isinstance(email, str) and hashlib.sha256(email.encode()).hexdigest() == "52dec8b86af8abc724665af0bad53621ba3fac39d871ed1cf5949ce7fdd22215", name + ": Access identity mismatch")
+        print("ACCESS_APP_" + name.upper() + "=PASS", flush=True)
     keys = public_keys()
     print("ACCESS_JWKS_AND_ADMISSION_FINGERPRINT=PASS", flush=True)
     deadline = int(time.time() * 1000) + 900000
