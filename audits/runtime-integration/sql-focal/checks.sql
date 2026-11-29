@@ -2,7 +2,7 @@
 DO $$
 DECLARE f text; role_name text;
 BEGIN
- FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)','private.neroxa_master_operations_v1(text,jsonb)','private.neroxa_master_domains_v1(text,jsonb)']) LOOP
+ FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_process_renewal_core_v1(uuid,uuid)','private.neroxa_billing_cron_batch_core_v1()','private.neroxa_billing_cron_tick_v1()','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)','private.neroxa_master_operations_v1(text,jsonb)','private.neroxa_master_domains_v1(text,jsonb)']) LOOP
   FOR role_name IN SELECT unnest(ARRAY['anon','authenticated','service_role','neroxa_commercial_runtime','neroxa_commercial_admin_runtime','neroxa_commercial_master_runtime']) LOOP
    IF has_function_privilege(role_name,f,'EXECUTE') THEN RAISE EXCEPTION 'Unexpected grant % %',role_name,f; END IF;
   END LOOP;
@@ -179,9 +179,15 @@ BEGIN
   UPDATE public.neroxa_subscriptions SET gateway_provider='SYNTHETIC_GATEWAY' WHERE id=sub;
   PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(%L,%L::jsonb)','process-renewal',jsonb_build_object('id',sub)));
   UPDATE public.neroxa_subscriptions SET gateway_provider=NULL WHERE id=sub;
+  PERFORM public.expect_denied('SELECT private.neroxa_billing_cron_tick_v1()');
+  receipt:=private.neroxa_billing_cron_batch_core_v1();
+  IF receipt->>'attempted' IS DISTINCT FROM '1' OR receipt->>'changed' IS DISTINCT FROM '1' OR receipt->>'blocked' IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'Cron batch mismatch'; END IF;
+  SELECT id INTO renewal FROM public.neroxa_billing_records WHERE subscription_id=sub AND due_date=due;
+  IF NOT EXISTS(SELECT 1 FROM public.neroxa_audit_logs WHERE resource_id=renewal AND action='RENEWAL_BILLING_CREATED' AND actor_id IS NULL AND details->>'source'='FINANCE_CRON') THEN RAISE EXCEPTION 'Cron audit identity mismatch'; END IF;
+  receipt:=private.neroxa_billing_cron_batch_core_v1();
+  IF receipt->>'attempted' IS DISTINCT FROM '0' THEN RAISE EXCEPTION 'Cron repeat scanned completed cycle'; END IF;
   receipt:=private.neroxa_master_finance_v1('process-renewal',jsonb_build_object('id',sub));
-  renewal:=(receipt->>'billing_id')::uuid;
-  IF receipt->>'changed' IS DISTINCT FROM 'true' OR NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=renewal AND amount=99 AND due_date=due AND status='OVERDUE' AND gateway_status IS NULL) OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='PAST_DUE') THEN RAISE EXCEPTION 'Renewal mismatch'; END IF;
+  IF receipt->>'changed' IS DISTINCT FROM 'false' OR receipt->>'billing_id' IS DISTINCT FROM renewal::text OR NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=renewal AND amount=99 AND due_date=due AND status='OVERDUE' AND gateway_status IS NULL) OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='PAST_DUE') THEN RAISE EXCEPTION 'Renewal mismatch'; END IF;
   again:=private.neroxa_master_finance_v1('process-renewal',jsonb_build_object('id',sub));
   IF again->>'changed' IS DISTINCT FROM 'false' OR again->>'billing_id' IS DISTINCT FROM renewal::text OR (SELECT count(*) FROM public.neroxa_billing_records WHERE subscription_id=sub)<>2 THEN RAISE EXCEPTION 'Renewal duplicate'; END IF;
   receipt:=private.neroxa_master_finance_v1('register-payment',jsonb_build_object('id',renewal,'method','PIX','reference','SYNTHETIC-RENEWAL'));
@@ -190,6 +196,7 @@ BEGIN
   UPDATE public.neroxa_plans SET price_monthly=99,billing_period='MONTHLY' WHERE id='00000000-0000-4000-8000-000000000004';
   UPDATE public.neroxa_platform_members SET role='ADMIN' WHERE user_id=auth.uid();
  END;
+ RAISE NOTICE 'CRON_SHARED_CORE=PASS; CRON_ACTOR_NULL=PASS; CRON_REPEAT_NOOP=PASS; CRON_UNADMITTED_DENIED=PASS';
  RAISE NOTICE 'RENEWAL_DUE=PASS; FROZEN_TERMS=PASS; DUPLICATE_BILLING=PASS; GATEWAY_DENIED=PASS; RENEWAL_PAYMENT=PASS';
  receipt:=private.neroxa_master_sales_v1('overview','{}');
  IF receipt::text LIKE '%public_signature_token%' OR receipt::text LIKE '%public_token%' OR receipt::text LIKE '%customer_signer_document%' THEN RAISE EXCEPTION 'Capability leaked'; END IF;

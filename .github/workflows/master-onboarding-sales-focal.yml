@@ -6,6 +6,7 @@ on:
       - "audits/runtime-integration/sources.ndjson"
       - "audits/runtime-integration/SHA256SUMS.txt"
       - "audits/runtime-integration/sql-focal/**"
+      - "audits/runtime-integration/cron-review/**"
       - ".github/workflows/master-onboarding-sales-focal.yml"
 permissions:
   contents: read
@@ -29,6 +30,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Test closed scheduled handler without credentials
+        run: node --test audits/runtime-integration/cron-review/handler.test.mjs
       - name: Run exact closed SQL delta on disposable PostgreSQL
         env:
           FIXTURE_CONTAINER: ${{ job.services.pg.id }}
