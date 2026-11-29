@@ -25,6 +25,7 @@ import { MasterShell } from "@/features/master/shell/MasterShell";
 import { INVOICE_STATUS_LABELS, type Invoice } from "@/features/master/finance/types";
 import {
   loadFinanceOverview,
+  canManuallyManageInvoice,
   registerBillingPayment,
   updateBillingStatus,
 } from "@/features/master/finance/services";
@@ -431,6 +432,7 @@ function InvoiceRow({
   onExternalIdChange: (value: string) => void;
   onRegisterPayment: () => void;
 }) {
+  const manualEligible = canManuallyManageInvoice(invoice);
   return (
     <div className={expanded ? "rounded-xl bg-muted/30" : ""}>
       <button
@@ -518,7 +520,7 @@ function InvoiceRow({
           </div>
           {canManage && (
             <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
-              {["PENDING", "OVERDUE"].includes(invoice.status) && !paymentOpen && (
+              {manualEligible && !paymentOpen && (
                 <Button
                   size="sm"
                   disabled={saving}
@@ -531,9 +533,14 @@ function InvoiceRow({
                   Registrar pagamento
                 </Button>
               )}
-              {["PENDING", "OVERDUE"].includes(invoice.status) && (
+              {manualEligible && (
                 <span className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
                   Baixa manual administrativa; gateway ainda não configurado.
+                </span>
+              )}
+              {!manualEligible && ["PENDING", "OVERDUE"].includes(invoice.status) && (
+                <span className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+                  Cobrança vinculada ao gateway ou sem assinatura. Baixa manual bloqueada.
                 </span>
               )}
               {invoice.status === "PAID" && (
@@ -541,7 +548,7 @@ function InvoiceRow({
                   Reembolso real depende de gateway. Esta ação fica bloqueada até integração.
                 </span>
               )}
-              {["PENDING", "OVERDUE"].includes(invoice.status) && (
+              {manualEligible && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -557,7 +564,7 @@ function InvoiceRow({
               )}
             </div>
           )}
-          {canManage && paymentOpen && ["PENDING", "OVERDUE"].includes(invoice.status) && (
+          {canManage && paymentOpen && manualEligible && (
             <div className="mt-3 rounded-xl border border-border bg-background p-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="text-xs font-medium">

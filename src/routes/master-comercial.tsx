@@ -14,7 +14,6 @@ import {
   X,
   RefreshCw,
   Send,
-  Pause,
   Play,
   TrendingUp,
   Plus,
@@ -776,7 +775,7 @@ function MasterCommercialPage() {
                       >
                         {CONTRACT_STATUS_LABELS[contract.status]}
                       </span>
-                      {contract.status === "DRAFT" && (
+                      {contract.status === "DRAFT" && contract.signature_status === "NOT_SENT" && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -787,7 +786,7 @@ function MasterCommercialPage() {
                           <Edit3 className="h-3.5 w-3.5" />
                         </Button>
                       )}
-                      {contract.status === "DRAFT" && (
+                      {contract.status === "DRAFT" && contract.signature_status === "SIGNED" && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -798,33 +797,10 @@ function MasterCommercialPage() {
                           <Play className="h-3.5 w-3.5" />
                         </Button>
                       )}
-                      {contract.status === "ACTIVE" && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Suspender"
-                          disabled={saving === contract.id}
-                          onClick={() => void handleContractStatus(contract.id, "SUSPENDED")}
-                        >
-                          <Pause className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
-                      {["DRAFT", "ACTIVE", "SUSPENDED"].includes(contract.status) && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={saving === contract.id}
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                "Encerrar este contrato? Essa ação altera o status para encerrado.",
-                              )
-                            )
-                              void handleContractStatus(contract.id, "TERMINATED");
-                          }}
-                        >
-                          Encerrar
-                        </Button>
+                      {["ACTIVE", "SUSPENDED"].includes(contract.status) && (
+                        <span className="text-xs text-muted-foreground">
+                          Suspensão e encerramento: ainda não admitidos.
+                        </span>
                       )}
                     </div>
                   </div>

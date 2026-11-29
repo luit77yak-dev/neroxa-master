@@ -142,3 +142,13 @@ export async function updateBillingStatus(id: string, status: "CANCELLED" | "REF
   await financeWrite("cancel-billing", { id });
   return true;
 }
+
+export function canManuallyManageInvoice(invoice: Invoice) {
+  return (
+    ["PENDING", "OVERDUE"].includes(invoice.status) &&
+    invoice.subscription_id !== null &&
+    invoice.gateway_provider === null &&
+    invoice.gateway_payment_id === null &&
+    invoice.gateway_event_id === null
+  );
+}
