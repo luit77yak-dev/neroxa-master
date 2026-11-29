@@ -586,7 +586,11 @@ function InvoiceRow({
                   disabled={saving || !paymentMethod.trim() || !externalId.trim()}
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (window.confirm("Confirma o recebimento real e a referência informada para esta cobrança?"))
+                    if (
+                      window.confirm(
+                        "Confirma o recebimento real e a referência informada para esta cobrança?",
+                      )
+                    )
                       onRegisterPayment();
                   }}
                 >
