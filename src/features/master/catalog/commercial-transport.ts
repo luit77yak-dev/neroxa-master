@@ -63,8 +63,14 @@ export async function commercialCatalogRequest(operation: Operation, input: Row)
     body: JSON.stringify(input),
     signal: AbortSignal.timeout(20000),
   });
-  if (!response.ok)
+  if (!response.ok) {
+    if (operation === "access") {
+      const code = response.headers.get("X-Neroxa-Diagnostic") ?? "";
+      const diagnostic = /^[A-Z][A-Z0-9_]{2,40}$/.test(code) ? ` / ${code}` : "";
+      throw new Error(`Acesso administrativo não confirmado (HTTP ${response.status}${diagnostic}).`);
+    }
     throw new Error("Operação comercial não confirmada. Atualize antes de repetir.");
+  }
   const result = record(await response.json());
   const empty: Result = {
     active: false,

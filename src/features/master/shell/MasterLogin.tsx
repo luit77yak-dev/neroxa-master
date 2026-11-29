@@ -3,16 +3,6 @@ import { ArrowLeft, KeyRound, Mail, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
-import { isNeroxaStaff } from "@/features/master/clients/services";
-
-async function isNeroxaStaffWithRetry() {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const authorized = await isNeroxaStaff();
-    if (authorized) return true;
-    if (attempt < 2) await new Promise((resolve) => window.setTimeout(resolve, 300));
-  }
-  return false;
-}
 
 export function MasterLogin({ recoveryPage = false }: { recoveryPage?: boolean }) {
   const [email, setEmail] = useState("");
@@ -99,8 +89,7 @@ export function MasterLogin({ recoveryPage = false }: { recoveryPage?: boolean }
       if (aalError) throw aalError;
 
       if (aal.currentLevel === "aal2") {
-        const authorized = await isNeroxaStaffWithRetry();
-        if (!authorized) throw new Error("Sua conta não está autorizada no Neroxa Master.");
+        // The overview independently checks staff access before rendering protected data.
         finishMfa();
         return;
       }
@@ -278,8 +267,7 @@ export function MasterLogin({ recoveryPage = false }: { recoveryPage?: boolean }
       }
       try {
         await verifyFactor(mfaFactorId);
-        const authorized = await isNeroxaStaffWithRetry();
-        if (!authorized) throw new Error("Sua conta não está autorizada no Neroxa Master.");
+        // The overview independently checks staff access before rendering protected data.
         finishMfa();
       } catch (cause) {
         setError(

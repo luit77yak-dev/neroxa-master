@@ -30,7 +30,7 @@ SURFACES = {
         "host": "master.neroxa.ia.br",
         "access_app_id": "3afe9992-8c38-43eb-a201-433176c35afb",
         "name": "neroxa-v1-commercial-master",
-        "old_version": "5384ff46-a32f-41b6-a173-4644bbebf7a7",
+        "old_version": "a58bfbb2-f3a3-40ee-9ba6-dd6960e04f39",
         "role": "neroxa_commercial_master_runtime",
         "audience": "19e507d2cba5f6a43ff1520bfa3eadf4e14c380a00693ae23b3d8cf180af7ce4",
         "hyperdrive": [{"binding": "MASTER_HYPERDRIVE", "id": "710504ff36534eeeb172f89ac6ecb8c5"}],
@@ -48,6 +48,10 @@ SURFACES = {
         ],
     },
 }
+
+
+# Master-only correction. Do not rebuild or mutate Food.
+SURFACES = {"master": SURFACES["master"]}
 
 
 def require(condition, message):
@@ -119,14 +123,18 @@ def preflight():
     existing = {x["id"] for x in scripts}
     require(all(s["name"] in existing for s in SURFACES.values()), "Expected existing Workers")
     domains = cf("/accounts/" + ACCOUNT + "/workers/domains")
-    require(int(time.time() * 1000) >= 1795958391867, "Prior fixed window not expired")
+    result = cf("/accounts/" + ACCOUNT + "/d1/database/" + D1 + "/query", {
+        "sql": "SELECT count(*) AS active FROM runtime_admissions WHERE version_id = ? AND revoked_at IS NULL AND json_extract(permit_json, '$.payload.deadline') > CAST((julianday('now')-2440587.5)*86400000 AS INTEGER)",
+        "params": [SURFACES["master"]["old_version"]],
+    })
+    require(result[0]["results"][0]["active"] == 0, "Current Master admission still active")
     for s in SURFACES.values():
         worker = "/accounts/" + ACCOUNT + "/workers/scripts/" + s["name"]
         sub = cf(worker + "/subdomain")
         require(sub.get("enabled") is False and sub.get("previews_enabled") is False, "Unexpected Worker exposure")
         require(cf(worker + "/deployments")["deployments"][0]["versions"] == [{"version_id": s["old_version"], "percentage": 100}], "Unexpected active version")
         versions = cf(worker + "/versions")["items"]
-        require(len(versions) == 1 and versions[0]["id"] == s["old_version"], "Unexpected uploaded version; inspect before retry")
+        require({v["id"] for v in versions} == {"5384ff46-a32f-41b6-a173-4644bbebf7a7", s["old_version"]}, "Unexpected uploaded version; inspect before retry")
         ds = [d for d in domains if d.get("hostname") == s["host"] or d.get("service") == s["name"]]
         require(len(ds) == 1 and ds[0].get("hostname") == s["host"] and ds[0].get("service") == s["name"] and ds[0].get("zone_id") == ZONE and ds[0].get("enabled") is True and ds[0].get("previews_enabled") is False, "Existing domain mismatch")
         require(cf(worker + "/secrets") == [], "Existing secret; do not rotate")
@@ -155,15 +163,23 @@ def preflight():
     return keys
 
 
+def preflight_after_upload(worker, s):
+    result = cf("/accounts/" + ACCOUNT + "/d1/database/" + D1 + "/query", {
+        "sql": "SELECT count(*) AS active FROM runtime_admissions WHERE version_id = ? AND revoked_at IS NULL AND json_extract(permit_json, '$.payload.deadline') > CAST((julianday('now')-2440587.5)*86400000 AS INTEGER)",
+        "params": [s["old_version"]],
+    })
+    require(result[0]["results"][0]["active"] == 0, "Master admission renewed during build; do not deploy")
+
+
 def main():
     if sys.argv[1:] == ["--preflight"]:
         preflight()
         print("READ_ONLY_PREFLIGHT=PASS", flush=True)
         return
-    require(len(sys.argv) == 5 and sys.argv[1] == "--renew-private", "Explicit renewable staging required")
+    require(len(sys.argv) == 4 and sys.argv[1] == "--master-auth-fix", "Explicit Master correction required")
     require(os.environ.get("GITHUB_ACTOR") == "dev-luizt5" and os.environ.get("GITHUB_TRIGGERING_ACTOR") == "dev-luizt5", "Reviewer actor required")
-    roots = dict(zip(("master", "food"), map(lambda p: Path(p).resolve(), sys.argv[2:4])))
-    tools = Path(sys.argv[4]).resolve()
+    roots = {"master": Path(sys.argv[2]).resolve()}
+    tools = Path(sys.argv[3]).resolve()
     require((tools / "node_modules/.bin/wrangler").is_file(), "Pinned Wrangler missing")
     require(os.environ.get("CLOUDFLARE_API_TOKEN"), "Missing scoped token")
     keys = preflight()
@@ -201,7 +217,7 @@ def main():
     uploaded = []
     for surface, target, s, artifact in prepared:
         worker = "/accounts/" + ACCOUNT + "/workers/scripts/" + s["name"]
-        message = "NEROXA renewable private closed " + artifact
+        message = "NEROXA master auth fix closed " + artifact
         args = [str(tools / "node_modules/.bin/wrangler"), "versions", "upload", "--config", str(target / "wrangler.json"), "--message", message]
         # The buyer API previously lacked its required quota HMAC secret.
         # Generate exactly once, inside the runner, never print or commit it.
@@ -227,6 +243,7 @@ def main():
     # new unsigned versions are deployed, preserving the existing custom domains.
     for surface, s, artifact, version in uploaded:
         worker = "/accounts/" + ACCOUNT + "/workers/scripts/" + s["name"]
+        preflight_after_upload(worker, s)
         require(cf(worker + "/deployments")["deployments"][0]["versions"] == [{"version_id": s["old_version"], "percentage": 100}], "Deployment changed concurrently")
         cf(worker + "/deployments", {"strategy": "percentage", "versions": [{"version_id": version, "percentage": 100}], "annotations": {"workers/message": "NEROXA renewable private closed " + artifact}})
         require(cf(worker + "/deployments")["deployments"][0]["versions"] == [{"version_id": version, "percentage": 100}], "Deployment verification failed")
@@ -238,7 +255,7 @@ def main():
         if surface == "food":
             require(any(x.get("name") == "COMMERCIAL_QUOTA_SECRET" and x.get("type") == "secret_text" for x in cf(worker + "/secrets")), "Missing Food quota secret")
         print("RENEWABLE_STAGE_RECEIPT=" + json.dumps({"surface": surface, "worker": s["name"], "host": s["host"], "artifactId": artifact, "version": version, "keyId": KEY_ID, "maximum_window_ms": 900000}, separators=(",", ":")), flush=True)
-    print("RENEWABLE_STAGE=PASS; DOMAINS=PRESERVED; SIGNED_PERMITS=NONE; COMMERCIAL_GO=NO_GO", flush=True)
+    print("MASTER_AUTH_FIX_STAGE=PASS; FOOD_UNCHANGED; DOMAINS=PRESERVED; SIGNED_PERMITS=NONE; COMMERCIAL_GO=NO_GO", flush=True)
 
 
 if __name__ == "__main__":
