@@ -5,6 +5,7 @@ import {
   createOrdersLiveReviewAdapter,
   reviewAccountMoneyApproval,
 } from "./orders-live-review.mjs";
+import { createOrdersLiveWebhookReview } from "./orders-live-webhook-review.mjs";
 
 const id = "ORD01KS5AJ6HTK2HRQ3XJ3C2JCKP9";
 const paymentId = "PAY01J67CQQH5904WDBVZEM4JMEP3";
@@ -244,4 +245,115 @@ test("account money settlement matches only the exact accredited payment", async
     assert.throws(() => reviewAccountMoneyApproval(proof, { ...row, ...patch }));
   }
   assert.throws(() => reviewAccountMoneyApproval({ ...proof, state: "REVERSAL_REVIEW" }, row));
+});
+
+function webhookReview(patch = {}, options = {}) {
+  const { adapter, calls } = fixture(patch);
+  const operations = [];
+  const audit = "00000000-0000-4000-8000-000000000003";
+  const handle = createOrdersLiveWebhookReview({
+    host: "example.invalid",
+    merchantId: intent.merchantId,
+    applicationId: intent.applicationId,
+    gateway: adapter,
+    authorize: async () => true,
+    transaction: async (operation, input, check, admission) => {
+      operations.push({ operation, input });
+      const receipt =
+        operation === "read"
+          ? intent
+          : operation === "reverse"
+            ? { id: intent.id, state: "REVIEW_REQUIRED", changed: true, audit_id: audit }
+            : {
+                id: intent.id,
+                billingId: intent.billingId,
+                mode: "PRODUCTION",
+                state: "CONFIRMED",
+                changed: true,
+                orderId: id,
+                paymentId,
+                audit_id: audit,
+              };
+      const result = { ...receipt, ...options.receiptPatch?.[operation] };
+      if (!check(result)) throw Error("invalid receipt");
+      await admission();
+      return result;
+    },
+    ...options.overrides,
+  });
+  return { handle, calls, operations };
+}
+
+function liveNotification(signature) {
+  return new Request(url, {
+    method: "POST",
+    headers: headers(undefined, signature),
+    body: '{"approved_at":"invented","amount":1}',
+  });
+}
+
+test("live webhook passes only authenticated accredited proof to observed confirmation", async () => {
+  const { handle, operations } = webhookReview();
+  // Only the reviewed path is accepted, not the adapter fixture's generic route.
+  const request = new Request(url.replace("/webhook?", "/orders/webhook?"), {
+    method: "POST",
+    headers: headers(),
+    body: '{"approved_at":"invented","amount":1}',
+  });
+  assert.equal((await handle(request)).status, 200);
+  assert.deepEqual(
+    operations.map((x) => x.operation),
+    ["read", "confirm-observed"],
+  );
+  assert.equal(operations[1].input.evidence, "ORDERS_PROCESSED_ACCREDITED");
+  assert.equal(operations[1].input.amount_cents, 9900);
+  assert.equal("approved_at" in operations[1].input, false);
+});
+
+test("live webhook rejects wrong path, admission, signature, state and receipt", async () => {
+  const notification = (signature) =>
+    new Request(url.replace("/webhook?", "/orders/webhook?"), {
+      method: "POST",
+      headers: headers(undefined, signature),
+    });
+  const wrongPath = webhookReview();
+  assert.equal((await wrongPath.handle(liveNotification())).status, 404);
+  const unadmitted = webhookReview({}, { overrides: { authorize: async () => false } });
+  assert.equal((await unadmitted.handle(notification())).status, 503);
+  assert.equal(unadmitted.calls.length, 0);
+  const invalid = webhookReview();
+  assert.equal((await invalid.handle(notification("a".repeat(64)))).status, 503);
+  assert.equal(invalid.operations.length, 0);
+  assert.equal(invalid.calls.length, 0);
+  const pending = webhookReview({ status: "processing" });
+  assert.equal((await pending.handle(notification())).status, 503);
+  assert.deepEqual(
+    pending.operations.map((x) => x.operation),
+    ["read"],
+  );
+  const badReceipt = webhookReview(
+    {},
+    { receiptPatch: { "confirm-observed": { paymentId: "bad" } } },
+  );
+  assert.equal((await badReceipt.handle(notification())).status, 503);
+  const badIdentity = webhookReview({}, { receiptPatch: { read: { merchantId: "999" } } });
+  assert.equal((await badIdentity.handle(notification())).status, 503);
+  assert.deepEqual(
+    badIdentity.operations.map((x) => x.operation),
+    ["read"],
+  );
+});
+
+test("live webhook routes verified reversal to hold, never to confirmation", async () => {
+  const { handle, operations } = webhookReview(refund(true));
+  const request = new Request(url.replace("/webhook?", "/orders/webhook?"), {
+    method: "POST",
+    headers: headers(),
+  });
+  assert.equal((await handle(request)).status, 200);
+  assert.deepEqual(
+    operations.map((x) => x.operation),
+    ["read", "reverse"],
+  );
+  assert.equal(operations[1].input.reason, "FULL_REFUND");
 });
