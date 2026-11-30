@@ -93,27 +93,7 @@ DECLARE u uuid:=auth.uid(); sess uuid; r public.neroxa_platform_role;
  c public.neroxa_contracts%ROWTYPE; t text; stamp timestamptz:=clock_timestamp(); audit uuid;
 BEGIN
  IF jsonb_typeof(p_input) IS DISTINCT FROM 'object' OR p_input-ARRAY['id']<>'{}'::jsonb OR jsonb_typeof(p_input->'id') IS DISTINCT FROM 'string' THEN RAISE EXCEPTION 'Invalid payment link input' USING ERRCODE='22023'; END IF;
- IF u IS NULL OR auth.jwt()->>'role' IS DISTINCT FROM 'authenticated' OR auth.jwt()->>'aal' IS DISTINCT FROM 'aal2' OR coalesce(auth.jwt()->>'session_id','') !~ '^[0-9a-fA-F-]{36}CREATE FUNCTION private.neroxa_orders_live_checkout_v1(p_operation text,p_input jsonb)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $service$
-BEGIN
- IF session_user::text IS DISTINCT FROM 'neroxa_commercial_orders_checkout' OR current_database()<>'postgres' OR NOT coalesce((SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()),false) THEN RAISE EXCEPTION 'Dedicated Orders checkout TLS identity required' USING ERRCODE='42501'; END IF;
- IF p_operation IN ('resolve','reserve','claim','attach') THEN RETURN private.neroxa_orders_checkout_capability_core_v1(p_operation,p_input); END IF;
- RAISE EXCEPTION 'Orders checkout operation denied' USING ERRCODE='42501';
-END
-$service$;
-REVOKE ALL ON FUNCTION private.neroxa_orders_live_checkout_v1(text,jsonb) FROM PUBLIC,anon,authenticated,service_role,neroxa_commercial_runtime,neroxa_commercial_admin_runtime,neroxa_commercial_master_runtime;
-COMMIT;
- OR coalesce(auth.jwt()->>'exp','') !~ '^[0-9]{1,12}CREATE FUNCTION private.neroxa_orders_live_checkout_v1(p_operation text,p_input jsonb)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $service$
-BEGIN
- IF session_user::text IS DISTINCT FROM 'neroxa_commercial_orders_checkout' OR current_database()<>'postgres' OR NOT coalesce((SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()),false) THEN RAISE EXCEPTION 'Dedicated Orders checkout TLS identity required' USING ERRCODE='42501'; END IF;
- IF p_operation IN ('resolve','reserve','claim','attach') THEN RETURN private.neroxa_orders_checkout_capability_core_v1(p_operation,p_input); END IF;
- RAISE EXCEPTION 'Orders checkout operation denied' USING ERRCODE='42501';
-END
-$service$;
-REVOKE ALL ON FUNCTION private.neroxa_orders_live_checkout_v1(text,jsonb) FROM PUBLIC,anon,authenticated,service_role,neroxa_commercial_runtime,neroxa_commercial_admin_runtime,neroxa_commercial_master_runtime;
-COMMIT;
- THEN RAISE EXCEPTION 'Session denied' USING ERRCODE='42501'; END IF;
+ IF u IS NULL OR auth.jwt()->>'role' IS DISTINCT FROM 'authenticated' OR auth.jwt()->>'aal' IS DISTINCT FROM 'aal2' OR coalesce(auth.jwt()->>'session_id','') !~ '^[0-9a-fA-F-]{36}$' OR coalesce(auth.jwt()->>'exp','') !~ '^[0-9]{1,12}$' THEN RAISE EXCEPTION 'Session denied' USING ERRCODE='42501'; END IF;
  sess:=(auth.jwt()->>'session_id')::uuid;
  IF (auth.jwt()->>'exp')::bigint<=extract(epoch from clock_timestamp()) OR NOT EXISTS(SELECT 1 FROM auth.sessions WHERE id=sess AND user_id=u) THEN RAISE EXCEPTION 'Session denied' USING ERRCODE='42501'; END IF;
  SELECT role INTO r FROM public.neroxa_platform_members WHERE user_id=u AND active;
@@ -138,17 +118,7 @@ CREATE FUNCTION private.neroxa_resolve_orders_payment_link_v1(p_token text,p_loc
 RETURNS uuid LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $resolver$
 DECLARE l private.neroxa_orders_payment_links_v1%ROWTYPE;
 BEGIN
- IF p_token IS NULL OR p_token !~ '^[a-f0-9]{64}CREATE FUNCTION private.neroxa_orders_live_checkout_v1(p_operation text,p_input jsonb)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $service$
-BEGIN
- IF session_user::text IS DISTINCT FROM 'neroxa_commercial_orders_checkout' OR current_database()<>'postgres' OR NOT coalesce((SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()),false) THEN RAISE EXCEPTION 'Dedicated Orders checkout TLS identity required' USING ERRCODE='42501'; END IF;
- IF p_operation IN ('resolve','reserve','claim','attach') THEN RETURN private.neroxa_orders_checkout_capability_core_v1(p_operation,p_input); END IF;
- RAISE EXCEPTION 'Orders checkout operation denied' USING ERRCODE='42501';
-END
-$service$;
-REVOKE ALL ON FUNCTION private.neroxa_orders_live_checkout_v1(text,jsonb) FROM PUBLIC,anon,authenticated,service_role,neroxa_commercial_runtime,neroxa_commercial_admin_runtime,neroxa_commercial_master_runtime;
-COMMIT;
- THEN RAISE EXCEPTION 'Payment link unavailable' USING ERRCODE='42501'; END IF;
+ IF p_token IS NULL OR p_token !~ '^[a-f0-9]{64}$' THEN RAISE EXCEPTION 'Payment link unavailable' USING ERRCODE='42501'; END IF;
  IF p_lock THEN
    SELECT * INTO l FROM private.neroxa_orders_payment_links_v1 WHERE token_hash=sha256(convert_to(p_token,'UTF8')) FOR SHARE;
  ELSE
