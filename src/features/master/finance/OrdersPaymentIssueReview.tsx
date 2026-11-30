@@ -2,7 +2,10 @@
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { NeroxaPlatformRole } from "@/features/master/clients/services";
-import { canIssueOrdersPaymentReview, issueOrdersPaymentReview } from "./orders-payment-issue-review";
+import {
+  canIssueOrdersPaymentReview,
+  issueOrdersPaymentReview,
+} from "./orders-payment-issue-review";
 import type { Invoice } from "./types";
 
 export function OrdersPaymentIssueReview({
