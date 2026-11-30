@@ -1,0 +1,62 @@
+// Closed transaction review. No usable bindings, credentials or deployed entrypoint.
+const role = "neroxa_commercial_orders_webhook";
+const operations = new Set(["read", "confirm-observed", "reverse"]);
+const project = "iefaoaqzltvpfabyeelj";
+
+export function createOrdersLiveTransactionReview({ binding, verifyBinding, connect }) {
+  return async function transaction(operation, input, check, admission) {
+    if (
+      !operations.has(operation) ||
+      !binding?.connectionString ||
+      typeof check !== "function" ||
+      typeof admission !== "function"
+    )
+      throw Error("ORDERS_TRANSACTION_DENIED");
+    await admission();
+    // A separately reviewed binding verifier must establish target and dedicated identity.
+    // A caller-supplied project label or a PostgreSQL database name alone is insufficient.
+    if ((await verifyBinding(binding, { project, role, cache: false })) !== true)
+      throw Error("ORDERS_BINDING_DENIED");
+    await admission();
+    let db;
+    let tx = false;
+    try {
+      db = await connect(binding);
+      await db.query("BEGIN", []);
+      tx = true;
+      await db.query("SET LOCAL statement_timeout = '5s'", []);
+      await db.query("SET LOCAL lock_timeout = '3s'", []);
+      const identities = (
+        await db.query(
+          "SELECT current_user AS actor,session_user AS session_actor,current_database() AS db,(SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()) AS ssl",
+          [],
+        )
+      ).rows;
+      if (
+        identities.length !== 1 ||
+        identities[0].actor !== role ||
+        identities[0].session_actor !== role ||
+        identities[0].db !== "postgres" ||
+        identities[0].ssl !== true
+      )
+        throw Error("ORDERS_DB_IDENTITY_DENIED");
+      await admission();
+      const rows = (
+        await db.query(
+          "SELECT private.neroxa_orders_live_webhook_v1($1::text,$2::jsonb) AS result",
+          [operation, JSON.stringify(input)],
+        )
+      ).rows;
+      if (rows.length !== 1 || !check(rows[0].result)) throw Error("ORDERS_RECEIPT_DENIED");
+      await admission();
+      await db.query("COMMIT", []);
+      tx = false;
+      return rows[0].result;
+    } finally {
+      if (db) {
+        if (tx) await db.query("ROLLBACK", []).catch(() => {});
+        await db.release().catch(() => {});
+      }
+    }
+  };
+}

@@ -64,4 +64,15 @@ BEGIN
 END
 $core$;
 REVOKE ALL ON FUNCTION private.neroxa_orders_reverse_core_v1(jsonb) FROM PUBLIC,anon,authenticated,service_role,neroxa_commercial_runtime,neroxa_commercial_admin_runtime,neroxa_commercial_master_runtime;
+-- Closed service boundary. Dedicated role must be separately reviewed and admitted.
+CREATE FUNCTION private.neroxa_orders_live_webhook_v1(p_operation text,p_input jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $service$
+BEGIN
+ IF session_user::text IS DISTINCT FROM 'neroxa_commercial_orders_webhook' OR current_database()<>'postgres' OR NOT coalesce((SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()),false) THEN RAISE EXCEPTION 'Dedicated Orders webhook TLS identity required' USING ERRCODE='42501'; END IF;
+ IF p_operation IN ('read','confirm-observed') THEN RETURN private.neroxa_orders_live_core_v1(p_operation,p_input); END IF;
+ IF p_operation='reverse' THEN RETURN private.neroxa_orders_reverse_core_v1(p_input); END IF;
+ RAISE EXCEPTION 'Orders webhook operation denied' USING ERRCODE='42501';
+END
+$service$;
+REVOKE ALL ON FUNCTION private.neroxa_orders_live_webhook_v1(text,jsonb) FROM PUBLIC,anon,authenticated,service_role,neroxa_commercial_runtime,neroxa_commercial_admin_runtime,neroxa_commercial_master_runtime;
 COMMIT;

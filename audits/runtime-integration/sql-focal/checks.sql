@@ -2,7 +2,7 @@
 DO $$
 DECLARE f text; role_name text;
 BEGIN
- FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_process_renewal_core_v1(uuid,uuid)','private.neroxa_billing_cron_batch_core_v1()','private.neroxa_billing_cron_tick_v1()','private.neroxa_gateway_core_v1(text,text,jsonb)','private.neroxa_gateway_service_v1(text,jsonb)','private.neroxa_advance_paid_period_v1(uuid,uuid)','private.neroxa_orders_reverse_core_v1(jsonb)','private.neroxa_orders_hold_guard_v1()','private.neroxa_orders_live_core_v1(text,jsonb)','private.neroxa_orders_test_core_v1(text,jsonb)','private.neroxa_orders_test_service_v1(text,jsonb)','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)','private.neroxa_master_operations_v1(text,jsonb)','private.neroxa_master_domains_v1(text,jsonb)']) LOOP
+ FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_process_renewal_core_v1(uuid,uuid)','private.neroxa_billing_cron_batch_core_v1()','private.neroxa_billing_cron_tick_v1()','private.neroxa_gateway_core_v1(text,text,jsonb)','private.neroxa_gateway_service_v1(text,jsonb)','private.neroxa_advance_paid_period_v1(uuid,uuid)','private.neroxa_orders_live_webhook_v1(text,jsonb)','private.neroxa_orders_reverse_core_v1(jsonb)','private.neroxa_orders_hold_guard_v1()','private.neroxa_orders_live_core_v1(text,jsonb)','private.neroxa_orders_test_core_v1(text,jsonb)','private.neroxa_orders_test_service_v1(text,jsonb)','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)','private.neroxa_master_operations_v1(text,jsonb)','private.neroxa_master_domains_v1(text,jsonb)']) LOOP
   FOR role_name IN SELECT unnest(ARRAY['anon','authenticated','service_role','neroxa_commercial_runtime','neroxa_commercial_admin_runtime','neroxa_commercial_master_runtime']) LOOP
    IF has_function_privilege(role_name,f,'EXECUTE') THEN RAISE EXCEPTION 'Unexpected grant % %',role_name,f; END IF;
   END LOOP;
@@ -124,6 +124,7 @@ BEGIN
    IF observed->>'state' IS DISTINCT FROM 'OBSERVED' OR observed->>'changed' IS DISTINCT FROM 'true' OR NOT EXISTS(SELECT 1 FROM private.neroxa_orders_test_intents_v1 WHERE id=intent AND observed_at IS NOT NULL) OR NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND status='PENDING' AND gateway_provider IS NULL) OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='TRIAL') THEN RAISE EXCEPTION 'Orders observation leaked or failed'; END IF;
    IF private.neroxa_orders_test_core_v1('observe',proof)->>'changed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'Orders replay changed state'; END IF;
  END;
+ PERFORM public.expect_denied('SELECT private.neroxa_orders_live_webhook_v1(''read'',''{}'')');
  -- Production-shaped Orders proof is synthetic and rolled back before manual finance.
  DECLARE live_intent uuid; live_proof jsonb; live_receipt jsonb; live_stamp text; live_order text:='ORD01KS5AJ6HTK2HRQ3XJ3C2JCKP9'; live_payment text:='PAY01J67CQQH5904WDBVZEM4JMEP3';
  BEGIN

@@ -43,20 +43,23 @@ export function createOrdersLiveWebhookReview({
         return reply(503);
       await admission();
       const proof = await gateway.observeOrder(request.url, request.headers, (id) =>
-        db("read", { id }, (r) =>
-          uuid.test(id) &&
-          r?.id === id &&
-          uuid.test(r.billingId ?? "") &&
-          r.mode === "PRODUCTION" &&
-          r.currency === "BRL" &&
-          r.merchantId === merchantId &&
-          r.applicationId === applicationId &&
-          Number.isSafeInteger(r.amountCents) &&
-          r.amountCents > 0 &&
-          r.amountCents <= 999999999999 &&
-          orderId.test(r.orderId ?? "") &&
-          ((r.state === "READY" && r.paymentId === null) ||
-            (r.state === "CONFIRMED" && paymentId.test(r.paymentId ?? ""))),
+        db(
+          "read",
+          { id },
+          (r) =>
+            uuid.test(id) &&
+            r?.id === id &&
+            uuid.test(r.billingId ?? "") &&
+            r.mode === "PRODUCTION" &&
+            r.currency === "BRL" &&
+            r.merchantId === merchantId &&
+            r.applicationId === applicationId &&
+            Number.isSafeInteger(r.amountCents) &&
+            r.amountCents > 0 &&
+            r.amountCents <= 999999999999 &&
+            orderId.test(r.orderId ?? "") &&
+            ((r.state === "READY" && r.paymentId === null) ||
+              (r.state === "CONFIRMED" && paymentId.test(r.paymentId ?? ""))),
         ),
       );
       // No financial effect or success acknowledgment for an unknown/unconfirmed state.
@@ -85,11 +88,14 @@ export function createOrdersLiveWebhookReview({
       if (proof.state === "REVERSAL_REVIEW") {
         if (!["FULL_REFUND", "PARTIAL_REFUND", "CHARGEBACK"].includes(proof.reason))
           return reply(503);
-        await db("reverse", { ...input, reason: proof.reason }, (r) =>
-          r?.id === proof.intentId &&
-          r.state === "REVIEW_REQUIRED" &&
-          typeof r.changed === "boolean" &&
-          uuid.test(r.audit_id ?? ""),
+        await db(
+          "reverse",
+          { ...input, reason: proof.reason },
+          (r) =>
+            r?.id === proof.intentId &&
+            r.state === "REVIEW_REQUIRED" &&
+            typeof r.changed === "boolean" &&
+            uuid.test(r.audit_id ?? ""),
         );
       } else {
         await db(

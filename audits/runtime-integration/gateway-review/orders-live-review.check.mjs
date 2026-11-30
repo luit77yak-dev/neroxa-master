@@ -6,6 +6,7 @@ import {
   reviewAccountMoneyApproval,
 } from "./orders-live-review.mjs";
 import { createOrdersLiveWebhookReview } from "./orders-live-webhook-review.mjs";
+import { createOrdersLiveTransactionReview } from "./orders-live-transaction-review.mjs";
 
 const id = "ORD01KS5AJ6HTK2HRQ3XJ3C2JCKP9";
 const paymentId = "PAY01J67CQQH5904WDBVZEM4JMEP3";
@@ -356,4 +357,102 @@ test("live webhook routes verified reversal to hold, never to confirmation", asy
     ["read", "reverse"],
   );
   assert.equal(operations[1].input.reason, "FULL_REFUND");
+});
+
+function transactionReview(overrides = {}) {
+  const calls = [];
+  const role = "neroxa_commercial_orders_webhook";
+  const binding = { connectionString: "synthetic-only" };
+  const transaction = createOrdersLiveTransactionReview({
+    binding,
+    verifyBinding: async (value, expected) => {
+      assert.equal(value, binding);
+      assert.equal(expected.role, role);
+      assert.equal(expected.cache, false);
+      calls.push("BINDING");
+      return true;
+    },
+    connect: async () => {
+      calls.push("CONNECT");
+      return {
+        async query(sql, args) {
+          if (sql.startsWith("SELECT current_user")) {
+            return {
+              rows: [
+                {
+                  actor: role,
+                  session_actor: role,
+                  db: "postgres",
+                  ssl: true,
+                  ...overrides.identity,
+                },
+              ],
+            };
+          }
+          if (sql.startsWith("SELECT private.")) {
+            assert.equal(
+              sql,
+              "SELECT private.neroxa_orders_live_webhook_v1($1::text,$2::jsonb) AS result",
+            );
+            calls.push(args[0]);
+            assert.deepEqual(JSON.parse(args[1]), { id: intent.id });
+            return { rows: [{ result: { id: intent.id } }] };
+          }
+          calls.push(sql);
+          return { rows: [] };
+        },
+        async release() {
+          calls.push("RELEASE");
+        },
+      };
+    },
+    ...overrides.config,
+  });
+  return { transaction, calls };
+}
+
+test("live transaction commits only a verified fixed service receipt", async () => {
+  const { transaction, calls } = transactionReview();
+  const receipt = await transaction(
+    "read",
+    { id: intent.id },
+    (r) => r.id === intent.id,
+    async () => {},
+  );
+  assert.equal(receipt.id, intent.id);
+  assert.deepEqual(calls.slice(-3), ["read", "COMMIT", "RELEASE"]);
+});
+
+test("live transaction denies other operations, target, TLS and receipt before commit", async () => {
+  const a = transactionReview();
+  const allowed = async () => {};
+  await assert.rejects(a.transaction("reserve", {}, () => true, allowed));
+  assert.deepEqual(a.calls, []);
+  const b = transactionReview({ config: { verifyBinding: async () => false } });
+  await assert.rejects(b.transaction("read", {}, () => true, allowed));
+  assert.deepEqual(b.calls, []);
+  const c = transactionReview({ identity: { ssl: false } });
+  await assert.rejects(c.transaction("read", {}, () => true, allowed));
+  assert.deepEqual(c.calls.slice(-2), ["ROLLBACK", "RELEASE"]);
+  assert.ok(!c.calls.includes("read"));
+  const d = transactionReview();
+  await assert.rejects(d.transaction("read", { id: intent.id }, () => false, allowed));
+  assert.deepEqual(d.calls.slice(-3), ["read", "ROLLBACK", "RELEASE"]);
+});
+
+test("live transaction rolls back when admission expires before commit", async () => {
+  const { transaction, calls } = transactionReview();
+  let count = 0;
+  await assert.rejects(
+    transaction(
+      "read",
+      { id: intent.id },
+      () => true,
+      async () => {
+        if (++count === 4) throw Error("revoked");
+      },
+    ),
+  );
+  assert.deepEqual(calls.slice(-3), ["read", "ROLLBACK", "RELEASE"]);
+  assert.ok(!calls.includes("COMMIT"));
 });
