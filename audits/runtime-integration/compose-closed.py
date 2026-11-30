@@ -48,6 +48,19 @@ if SURFACE == "master":
     subprocess.run(["node", "--test", str(test_file)], check=True, timeout=60)
     test_file.unlink()
     print("MASTER_DEDICATED_BINDING=PASS", flush=True)
+    # Apply only after archive verification. Keep the archived sources immutable.
+    finance_api = TARGET / "worker/master-finance-api.mjs"
+    finance_source = finance_api.read_text()
+    overlays = (
+        ("['cancel-billing',{id:uuid}]", "['cancel-billing',{id:uuid}],['issue-orders-payment-link',{id:uuid}]"),
+        ("return r.committed===true&&r.id===p.id", "if(op==='issue-orders-payment-link')return r.committed===true&&r.id===p.id&&uuid(r.audit_id)&&uuid(r.organization_id)&&uuid(r.subscription_id)&&typeof r.token==='string'&&/^[a-f0-9]{64}$/.test(r.token)&&typeof r.expires_at==='string'&&Number.isFinite(Date.parse(r.expires_at));return r.committed===true&&r.id===p.id"),
+    )
+    for before, after in overlays:
+        assert finance_source.count(before) == 1, "Finance overlay anchor mismatch"
+        finance_source = finance_source.replace(before, after)
+    finance_api.write_text(finance_source)
+    subprocess.run(["node", "--check", str(finance_api)], check=True, timeout=30)
+    print("MASTER_PAYMENT_ISSUE_OVERLAY=PASS_SYNTAX", flush=True)
 config = json.loads((TARGET / "worker/private-config.json").read_text())
 assert config["host"] == "unconfigured.invalid" and config["deadline"] == 0
 assert config["artifactId"] == "NOT_CONFIGURED" and config["role"] == "NOT_CONFIGURED"

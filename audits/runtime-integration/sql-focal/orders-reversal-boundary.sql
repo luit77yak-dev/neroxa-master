@@ -97,7 +97,7 @@ BEGIN
  sess:=(auth.jwt()->>'session_id')::uuid;
  IF (auth.jwt()->>'exp')::bigint<=extract(epoch from clock_timestamp()) OR NOT EXISTS(SELECT 1 FROM auth.sessions WHERE id=sess AND user_id=u) THEN RAISE EXCEPTION 'Session denied' USING ERRCODE='42501'; END IF;
  SELECT role INTO r FROM public.neroxa_platform_members WHERE user_id=u AND active;
- IF r IS NULL OR r NOT IN ('SUPER_ADMIN','ADMIN','FINANCE') THEN RAISE EXCEPTION 'Platform denied' USING ERRCODE='42501'; END IF;
+ IF r IS NULL OR r NOT IN ('SUPER_ADMIN','FINANCE') THEN RAISE EXCEPTION 'Platform denied' USING ERRCODE='42501'; END IF;
  SELECT * INTO b FROM public.neroxa_billing_records WHERE id=(p_input->>'id')::uuid;
  IF NOT FOUND OR b.status NOT IN ('PENDING','OVERDUE') OR b.amount<=0 OR b.gateway_payment_id IS NOT NULL OR (b.gateway_provider IS NOT NULL AND b.gateway_provider<>'MERCADO_PAGO') THEN RAISE EXCEPTION 'Billing unavailable' USING ERRCODE='42501'; END IF;
  SELECT * INTO s FROM public.neroxa_subscriptions WHERE id=b.subscription_id AND organization_id=b.organization_id AND status IN ('TRIAL','ACTIVE','PAST_DUE');
@@ -110,7 +110,7 @@ BEGIN
  ON CONFLICT(billing_id) DO UPDATE SET organization_id=excluded.organization_id,subscription_id=excluded.subscription_id,contract_id=excluded.contract_id,contract_version=excluded.contract_version,amount_cents=excluded.amount_cents,due_date=excluded.due_date,token_hash=excluded.token_hash,issued_at=excluded.issued_at,expires_at=excluded.expires_at;
  audit:=public.record_neroxa_audit('ORDERS_PAYMENT_LINK_ISSUED','BILLING_RECORD',b.id,b.organization_id,jsonb_build_object('expires_at',stamp+interval '1 day'));
  IF audit IS NULL THEN RAISE EXCEPTION 'Missing payment link audit'; END IF;
- RETURN jsonb_build_object('id',b.id,'token',t,'expires_at',stamp+interval '1 day','audit_id',audit);
+ RETURN jsonb_build_object('id',b.id,'organization_id',b.organization_id,'subscription_id',s.id,'committed',true,'token',t,'expires_at',stamp+interval '1 day','audit_id',audit);
 END
 $issuer$;
 REVOKE ALL ON FUNCTION private.neroxa_issue_orders_payment_link_v1(jsonb) FROM PUBLIC,anon,authenticated,service_role,neroxa_commercial_runtime,neroxa_commercial_admin_runtime,neroxa_commercial_master_runtime;

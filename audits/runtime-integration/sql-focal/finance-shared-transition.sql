@@ -43,8 +43,9 @@ BEGIN
  IF (auth.jwt()->>'exp')::bigint<=extract(epoch from clock_timestamp()) OR NOT EXISTS(SELECT 1 FROM auth.sessions WHERE id=v_session AND user_id=v_user) THEN RAISE EXCEPTION 'Session denied' USING ERRCODE='42501'; END IF;
  SELECT role INTO v_role FROM public.neroxa_platform_members WHERE user_id=v_user AND active;
  IF v_role IS NULL OR v_role NOT IN ('SUPER_ADMIN','ADMIN','FINANCE') THEN RAISE EXCEPTION 'Platform denied' USING ERRCODE='42501'; END IF;
- IF p_operation IN ('finance-overview','register-payment','cancel-billing','process-renewal') AND v_role NOT IN ('SUPER_ADMIN','FINANCE') THEN RAISE EXCEPTION 'Finance denied' USING ERRCODE='42501'; END IF;
+ IF p_operation IN ('finance-overview','register-payment','cancel-billing','process-renewal','issue-orders-payment-link') AND v_role NOT IN ('SUPER_ADMIN','FINANCE') THEN RAISE EXCEPTION 'Finance denied' USING ERRCODE='42501'; END IF;
  IF p_operation='activate-subscription' AND v_role NOT IN ('SUPER_ADMIN','ADMIN') THEN RAISE EXCEPTION 'Activation denied' USING ERRCODE='42501'; END IF;
+ IF p_operation='issue-orders-payment-link' THEN RETURN private.neroxa_issue_orders_payment_link_v1(p_input); END IF;
  v_keys:=CASE p_operation WHEN 'finance-overview' THEN ARRAY[]::text[] WHEN 'subscription-overview' THEN ARRAY[]::text[] WHEN 'activatable-contracts' THEN ARRAY[]::text[] WHEN 'activate-subscription' THEN ARRAY['id'] WHEN 'register-payment' THEN ARRAY['id','method','reference'] WHEN 'cancel-billing' THEN ARRAY['id'] WHEN 'subscription-status' THEN ARRAY['id','status'] WHEN 'process-renewal' THEN ARRAY['id'] ELSE NULL END;
  IF v_keys IS NULL OR p_input-v_keys<>'{}'::jsonb OR NOT p_input ?& v_keys OR EXISTS(SELECT 1 FROM jsonb_each(p_input) e WHERE jsonb_typeof(e.value) IS DISTINCT FROM 'string') THEN RAISE EXCEPTION 'Invalid fields' USING ERRCODE='22023'; END IF;
  IF p_operation='subscription-overview' THEN

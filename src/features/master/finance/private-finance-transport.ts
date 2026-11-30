@@ -7,7 +7,8 @@ type Write =
   | "register-payment"
   | "cancel-billing"
   | "subscription-status"
-  | "process-renewal";
+  | "process-renewal"
+  | "issue-orders-payment-link";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[a-f0-9]{12}$/i;
 const uuid = (x: unknown): x is string => typeof x === "string" && UUID.test(x);
 const row = (x: unknown): x is Row => x !== null && typeof x === "object" && !Array.isArray(x);
@@ -25,6 +26,7 @@ async function request(operation: Read | Write, input: Row) {
     credentials: "same-origin",
     redirect: "error",
     cache: "no-store",
+    referrerPolicy: "no-referrer",
     headers: {
       "Content-Type": "application/json",
       Authorization: "Bearer " + data.session.access_token,
@@ -72,4 +74,22 @@ export async function financeWrite(operation: Write, input: Row) {
       throw new Error("Renovação não confirmada.");
   }
   return { id: result.id, subscription_id: result.subscription_id };
+}
+
+export async function issueOrdersPaymentLink(id: string) {
+  if (!uuid(id)) throw new Error("Cobrança inválida.");
+  const result = await request("issue-orders-payment-link", { id });
+  if (
+    result.committed !== true ||
+    result.id !== id ||
+    !uuid(result.audit_id) ||
+    !uuid(result.organization_id) ||
+    !uuid(result.subscription_id) ||
+    typeof result.token !== "string" ||
+    !/^[a-f0-9]{64}$/.test(result.token) ||
+    typeof result.expires_at !== "string" ||
+    !(Date.parse(result.expires_at) > Date.now())
+  )
+    throw new Error("Emissão de pagamento não confirmada.");
+  return { token: result.token, expiresAt: result.expires_at };
 }

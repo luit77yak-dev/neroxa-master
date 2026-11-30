@@ -72,7 +72,10 @@ BEGIN
  -- Verify payment capability in a rollback-only scope.
  DECLARE link_receipt jsonb; link_token text; prior_token text; live_id uuid;
  BEGIN
-   link_receipt:=private.neroxa_issue_orders_payment_link_v1(jsonb_build_object('id',token));
+   PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(''issue-orders-payment-link'',%L::jsonb)',jsonb_build_object('id',token)));
+   UPDATE public.neroxa_platform_members SET role='FINANCE' WHERE user_id=auth.uid();
+   link_receipt:=private.neroxa_master_finance_v1('issue-orders-payment-link',jsonb_build_object('id',token));
+   IF link_receipt->>'committed' IS DISTINCT FROM 'true' OR link_receipt->>'id' IS DISTINCT FROM token::text OR link_receipt->>'organization_id' IS DISTINCT FROM org::text OR link_receipt->>'subscription_id' IS DISTINCT FROM sub::text OR NOT EXISTS(SELECT 1 FROM public.neroxa_audit_logs WHERE id=(link_receipt->>'audit_id')::uuid AND action='ORDERS_PAYMENT_LINK_ISSUED') THEN RAISE EXCEPTION 'Payment link receipt mismatch'; END IF;
    prior_token:=link_receipt->>'token';
    link_token:=private.neroxa_issue_orders_payment_link_v1(jsonb_build_object('id',token))->>'token';
    IF prior_token=link_token OR length(link_token)<>64 OR private.neroxa_resolve_orders_payment_link_v1(link_token,false) IS DISTINCT FROM token THEN RAISE EXCEPTION 'Payment capability mismatch'; END IF;
