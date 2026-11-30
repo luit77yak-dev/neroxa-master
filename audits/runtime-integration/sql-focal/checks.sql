@@ -146,6 +146,38 @@ BEGIN
    PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm'',%L::jsonb)',live_proof||'{"application_id":"999"}'));
    PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm'',%L::jsonb)',live_proof||'{"merchant_id":"999"}'));
    PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm'',%L::jsonb)',live_proof||'{"approved_at":"2000-01-01T00:00:00Z"}'));
+   -- Independent observed-only branch: no provider timestamp, no second period advancement.
+   DECLARE observed_proof jsonb; report_proof jsonb; observed_receipt jsonb; recorded timestamptz; period_end date;
+   BEGIN
+     observed_proof:=(live_proof-'approved_at')||'{"evidence":"ORDERS_PROCESSED_ACCREDITED"}';
+     report_proof:=live_proof||'{"evidence":"ACCOUNT_MONEY_SETTLEMENT_DATE"}';
+     PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''reconcile-approval'',%L::jsonb)',report_proof));
+     PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm-observed'',%L::jsonb)',observed_proof||'{"evidence":"UNVERIFIED"}'));
+     PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm-observed'',%L::jsonb)',observed_proof||'{"amount_cents":9800}'));
+     PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm-observed'',%L::jsonb)',observed_proof||jsonb_build_object('approved_at',live_stamp)));
+     observed_receipt:=private.neroxa_orders_live_core_v1('confirm-observed',observed_proof);
+     SELECT paid_at INTO recorded FROM public.neroxa_billing_records WHERE id=token;
+     SELECT current_period_end INTO period_end FROM public.neroxa_subscriptions WHERE id=sub;
+     IF observed_receipt->>'changed' IS DISTINCT FROM 'true' OR recorded IS NULL OR NOT EXISTS(SELECT 1 FROM private.neroxa_orders_live_intents_v1 WHERE id=live_intent AND approved_at IS NULL AND observed_at=recorded AND recorded_paid_at=recorded AND payment_id=live_payment) OR NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND status='PAID' AND gateway_status='APPROVED_RECONCILIATION_PENDING') OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='ACTIVE') THEN RAISE EXCEPTION 'Observed confirmation mismatch'; END IF;
+     IF private.neroxa_orders_live_core_v1('confirm-observed',observed_proof)->>'changed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'Observed replay mutated'; END IF;
+     BEGIN
+       PERFORM private.neroxa_orders_reverse_core_v1((observed_proof-'evidence')||'{"reason":"CHARGEBACK"}');
+       PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''reconcile-approval'',%L::jsonb)',report_proof));
+       PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm-observed'',%L::jsonb)',observed_proof));
+       RAISE EXCEPTION 'Observed reversal rollback' USING ERRCODE='P9998';
+     EXCEPTION WHEN SQLSTATE 'P9998' THEN NULL;
+     END;
+     PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''reconcile-approval'',%L::jsonb)',report_proof||'{"merchant_id":"999"}'));
+     observed_receipt:=private.neroxa_orders_live_core_v1('reconcile-approval',report_proof);
+     IF observed_receipt->>'changed' IS DISTINCT FROM 'true' OR NOT EXISTS(SELECT 1 FROM private.neroxa_orders_live_intents_v1 WHERE id=live_intent AND approved_at=live_stamp::timestamptz AND recorded_paid_at=recorded AND approval_audit_id IS NOT NULL) OR NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND paid_at=recorded AND gateway_status='APPROVED') OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND current_period_end=period_end AND status='ACTIVE') THEN RAISE EXCEPTION 'Reconciliation changed booking or period'; END IF;
+     IF private.neroxa_orders_live_core_v1('reconcile-approval',report_proof)->>'changed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'Approval reconciliation replay mutated'; END IF;
+     PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''reconcile-approval'',%L::jsonb)',report_proof||jsonb_build_object('approved_at',to_char((live_stamp::timestamptz+interval '1 second') AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))));
+     PERFORM private.neroxa_orders_reverse_core_v1((observed_proof-'evidence')||'{"reason":"FULL_REFUND"}');
+     IF NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND status='REFUNDED' AND paid_at=recorded) THEN RAISE EXCEPTION 'Reconciled reversal mismatch'; END IF;
+     RAISE NOTICE 'ORDERS_OPERATIONAL_CONFIRMATION=PASS; PROVIDER_TIMESTAMP_SEPARATE=PASS; RECONCILIATION_REPLAY=PASS; REVERSAL=PASS';
+     RAISE EXCEPTION 'Observed confirmation rollback' USING ERRCODE='P9997';
+   EXCEPTION WHEN SQLSTATE 'P9997' THEN NULL;
+   END;
    live_receipt:=private.neroxa_orders_live_core_v1('confirm',live_proof);
    IF live_receipt->>'changed' IS DISTINCT FROM 'true' OR live_receipt->>'state' IS DISTINCT FROM 'CONFIRMED' OR NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND status='PAID' AND gateway_payment_id=live_payment AND paid_at=live_stamp::timestamptz) OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='ACTIVE') OR NOT EXISTS(SELECT 1 FROM public.neroxa_audit_logs WHERE id=(live_receipt->>'audit_id')::uuid AND action='GATEWAY_PAYMENT_CONFIRMED') THEN RAISE EXCEPTION 'Orders atomic confirmation failed'; END IF;
    IF private.neroxa_orders_live_core_v1('confirm',live_proof)->>'changed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'Orders live replay changed state'; END IF;

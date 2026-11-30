@@ -473,7 +473,7 @@ function InvoiceRow({
             <Info label="Valor" value={money(invoice.total_amount)} />
             <Info label="Vencimento" value={date(invoice.due_date)} />
             <Info
-              label="Pagamento"
+              label="Data registrada do pagamento"
               value={invoice.paid_at ? date(invoice.paid_at) : "Ainda não pago"}
             />
             <Info label="Método" value={invoice.payment_method || "Não informado"} />
