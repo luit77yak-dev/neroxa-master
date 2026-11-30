@@ -45,8 +45,6 @@ export function createOrdersTestAdapter({
     typeof accessToken !== "string" ||
     !accessToken.startsWith("APP_USR-") ||
     !hex.test(credentialSha256 ?? "") ||
-    typeof webhookSecret !== "string" ||
-    webhookSecret.length < 32 ||
     typeof merchantId !== "string" ||
     !numeric.test(merchantId) ||
     typeof applicationId !== "string" ||
@@ -66,7 +64,7 @@ export function createOrdersTestAdapter({
     if (actual !== credentialSha256) deny();
     const response = await fetcher(identityApi, {
       method: "GET",
-      redirect: "error",
+      redirect: "manual",
       cache: "no-store",
       signal: AbortSignal.timeout(5000),
       headers: { Authorization: "Bearer " + accessToken, Accept: "application/json" },
@@ -92,7 +90,7 @@ export function createOrdersTestAdapter({
     await verifyTestAccount();
     const res = await fetcher(api + path, {
       method,
-      redirect: "error",
+      redirect: "manual",
       cache: "no-store",
       signal: AbortSignal.timeout(5000),
       headers: {
@@ -162,6 +160,7 @@ export function createOrdersTestAdapter({
   }
 
   async function verifyNotification(url, headers) {
+    if (typeof webhookSecret !== "string" || webhookSecret.length < 32) deny();
     const u = new URL(url);
     const ids = u.searchParams.getAll("data.id");
     const id = ids[0];

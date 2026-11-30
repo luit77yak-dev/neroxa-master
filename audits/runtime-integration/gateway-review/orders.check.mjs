@@ -156,3 +156,23 @@ test("APP_USR must be pinned to a verified Brazilian test seller before any Orde
     assert.deepEqual(urls, ["https://api.mercadolibre.com/users/me"]);
   }
 });
+
+test("redirects are never followed and checkout does not need the webhook secret", async () => {
+  const { adapter, calls } = fixture({}, { webhookSecret: undefined });
+  await adapter.createOrder(intent);
+  assert.ok(calls.every((x) => x.opts.redirect === "manual"));
+  await assert.rejects(adapter.observeOrder(url, headers(), async () => intent));
+  const seen = [];
+  const redirected = fixture(
+    {},
+    {
+      fetcher: async (url, opts) => {
+        seen.push(url);
+        assert.equal(opts.redirect, "manual");
+        return new Response(null, { status: 302, headers: { Location: "https://other.invalid" } });
+      },
+    },
+  );
+  await assert.rejects(redirected.adapter.createOrder(intent));
+  assert.deepEqual(seen, ["https://api.mercadolibre.com/users/me"]);
+});

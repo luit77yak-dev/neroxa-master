@@ -15,6 +15,7 @@ on:
           - buyer
           - admin-master
           - orders-sandbox
+          - orders-stage
           - master-auth-transport
 permissions:
   contents: read
@@ -435,3 +436,43 @@ jobs:
         if: always()
         run: |
           rm -rf "$RUNNER_TEMP/neroxa-stage-tools" "$GITHUB_WORKSPACE/master/.output"
+
+  orders-stage:
+    if: inputs.targets == 'orders-stage' && inputs.reviewed_pr == '101' && github.actor == 'dev-luizt5' && github.triggering_actor == 'dev-luizt5' && github.ref == 'refs/heads/integration/commercial-master-private-20261128'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Require independent review of exact head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/pulls/101" |
+            jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '.state == "open" and .base.ref == "main" and .head.ref == "integration/commercial-master-private-20261128" and .head.repo.full_name == $repo and .head.sha == $sha and .user.login == "luit77yak-dev"' >/dev/null
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/101/reviews" |
+            jq -e --arg sha "$GITHUB_SHA" 'flatten | map(select(.user.login == "dev-luizt5" and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))) | sort_by(.submitted_at) | last | .state == "APPROVED" and .commit_id == $sha' >/dev/null
+          echo INDEPENDENT_REVIEW=PASS
+      - name: Checkout reviewed code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Prepare pinned tooling without credentials
+        run: |
+          set -euo pipefail
+          node_bin=$(printf '%s\n' "$RUNNER_TOOL_CACHE"/node/22.*/x64/bin | sort -V | tail -1)
+          test -x "$node_bin/node"
+          export PATH="$node_bin:$PATH"
+          echo "$node_bin" >> "$GITHUB_PATH"
+          npm install --prefix "$RUNNER_TEMP/orders-stage-tools" --ignore-scripts --no-audit --no-fund --save-exact pg@8.16.3 wrangler@4.50.0
+          node --test audits/runtime-integration/gateway-review/orders.check.mjs audits/runtime-integration/gateway-review/orders-worker.check.mjs
+      - name: Stage exactly two Workers with no routes or permits
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.NEROXA_ORDERS_STAGE_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 audits/runtime-integration/gateway-review/orders-stage.py stage "$RUNNER_TEMP/orders-stage" "$RUNNER_TEMP/orders-stage-tools"
+      - name: Cleanup local build
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/orders-stage" "$RUNNER_TEMP/orders-stage-tools"
