@@ -1,0 +1,207 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash, createHmac } from "node:crypto";
+import { createOrdersLiveReviewAdapter } from "./orders-live-review.mjs";
+
+const id = "ORD01KS5AJ6HTK2HRQ3XJ3C2JCKP9";
+const paymentId = "PAY01J67CQQH5904WDBVZEM4JMEP3";
+const intent = {
+  id: "00000000-0000-4000-8000-000000000001",
+  billingId: "00000000-0000-4000-8000-000000000002",
+  mode: "PRODUCTION",
+  currency: "BRL",
+  amountCents: 9900,
+  orderId: id,
+  merchantId: "456",
+  applicationId: "789",
+  paymentId,
+  state: "CONFIRMED",
+};
+const token = "APP_USR-synthetic-only";
+const secret = "synthetic-webhook-secret-not-real-123";
+const now = () => 1780000000000;
+const order = {
+  id,
+  type: "online",
+  processing_mode: "manual",
+  capture_mode: "automatic_async",
+  country_code: "BRA",
+  currency: "BRL",
+  user_id: "456",
+  integration_data: { application_id: "789" },
+  external_reference: intent.id,
+  total_amount: "99.00",
+  total_paid_amount: "99.00",
+  status: "processed",
+  status_detail: "accredited",
+  last_updated_date: "2026-05-28T12:00:00Z",
+  transactions: {
+    payments: [
+      {
+        id: paymentId,
+        status: "processed",
+        status_detail: "accredited",
+        amount: "99.00",
+        paid_amount: "99.00",
+      },
+    ],
+  },
+};
+function fixture(patch = {}, overrides = {}) {
+  const calls = [];
+  const adapter = createOrdersLiveReviewAdapter({
+    accessToken: token,
+    credentialSha256: createHash("sha256").update(token).digest("hex"),
+    webhookSecret: secret,
+    merchantId: "456",
+    applicationId: "789",
+    now,
+    fetcher: async (url, opts) => {
+      calls.push({ url, opts });
+      if (url === "https://api.mercadolibre.com/users/me")
+        return Response.json({ id: 456, site_id: "MLB", tags: ["normal"] });
+      const created = {
+        ...order,
+        status: "created",
+        status_detail: undefined,
+        total_paid_amount: undefined,
+        transactions: undefined,
+        checkout_url: "https://www.mercadopago.com.br/checkout/v1/redirect?order_id=" + id,
+      };
+      return Response.json({ ...(opts.method === "POST" ? created : order), ...patch });
+    },
+    ...overrides,
+  });
+  return { adapter, calls };
+}
+const url = "https://example.invalid/webhook?data.id=" + id + "&type=order";
+function headers(ts = String(now()), signature) {
+  const hash = createHmac("sha256", secret)
+    .update("id:" + id.toLowerCase() + ";request-id:synthetic;ts:" + ts + ";")
+    .digest("hex");
+  return new Headers({
+    "x-request-id": "synthetic",
+    "x-signature": "ts=" + ts + ",v1=" + (signature ?? hash),
+  });
+}
+const load = async () => intent;
+test("commercial review checkout uses durable idempotency and exact amount", async () => {
+  const { adapter, calls } = fixture();
+  assert.equal((await adapter.createOrder(intent)).orderId, id);
+  assert.equal(calls[1].opts.headers["X-Idempotency-Key"], intent.id);
+  assert.equal(JSON.parse(calls[1].opts.body).total_amount, "99.00");
+  assert.ok(calls.every((x) => x.opts.redirect === "manual"));
+});
+test("sandbox identities and malformed credential pin are rejected", async () => {
+  assert.throws(() => fixture({}, { merchantId: "3889434290" }));
+  assert.throws(() => fixture({}, { applicationId: "768717810156371" }));
+  const pinned = fixture({}, { credentialSha256: "a".repeat(64) });
+  await assert.rejects(pinned.adapter.createOrder(intent));
+  assert.equal(pinned.calls.length, 0);
+  const account = fixture(
+    {},
+    {
+      fetcher: async () => Response.json({ id: 456, site_id: "MLB", tags: ["test_user"] }),
+    },
+  );
+  await assert.rejects(account.adapter.createOrder(intent));
+  await assert.rejects(fixture().adapter.createOrder({ ...intent, mode: "TEST" }));
+});
+test("signature and identity binding precede financial evidence", async () => {
+  const { adapter, calls } = fixture();
+  await assert.rejects(adapter.observeOrder(url, headers(undefined, "a".repeat(64)), load));
+  await assert.rejects(adapter.observeOrder(url, headers(String(now() - 301000)), load));
+  assert.equal(calls.length, 0);
+  for (const patch of [
+    { id: id.replace("ORD", "ORDTST") },
+    { user_id: "999" },
+    { integration_data: { application_id: "999" } },
+    { total_amount: "98.00" },
+    { capture_mode: "manual" },
+  ]) {
+    await assert.rejects(fixture(patch).adapter.observeOrder(url, headers(), load));
+  }
+  await assert.rejects(
+    adapter.observeOrder(url, headers(), async () => ({ ...intent, merchantId: "999" })),
+  );
+});
+test("accredited order cannot manufacture approval time", async () => {
+  const proof = await fixture().adapter.observeOrder(url, headers(), load);
+  assert.equal(proof.state, "ACCREDITED_TIMESTAMP_UNVERIFIED");
+  assert.equal(proof.paymentId, paymentId);
+  assert.equal("approved_at" in proof, false);
+  assert.equal("approvedAt" in proof, false);
+  for (const patch of [
+    { total_paid_amount: "98.00" },
+    { transactions: { ...order.transactions, chargebacks: [{}] } },
+    { transactions: { ...order.transactions, refunds: [{}] } },
+  ]) {
+    await assert.rejects(fixture(patch).adapter.observeOrder(url, headers(), load));
+  }
+  assert.deepEqual(
+    await fixture({ status: "processing" }).adapter.observeOrder(url, headers(), load),
+    { state: "NOT_CONFIRMED" },
+  );
+});
+function refund(full) {
+  return {
+    status: full ? "refunded" : "processed",
+    status_detail: full ? "refunded" : "partially_refunded",
+    transactions: {
+      payments: [
+        {
+          ...order.transactions.payments[0],
+          status: full ? "refunded" : "processed",
+          status_detail: full ? "refunded" : "partially_refunded",
+        },
+      ],
+      refunds: [
+        {
+          id: "REF01KRH48XPG7HJSJ565BDTVPH2F",
+          transaction_id: paymentId,
+          status: "processed",
+          amount: full ? "99.00" : "1.00",
+        },
+      ],
+    },
+  };
+}
+test("full and partial refund proof requires exact committed payment", async () => {
+  for (const full of [true, false]) {
+    const { adapter } = fixture(refund(full));
+    const proof = await adapter.observeOrder(url, headers(), load);
+    assert.equal(proof.state, "REVERSAL_REVIEW");
+    assert.equal(proof.reason, full ? "FULL_REFUND" : "PARTIAL_REFUND");
+    await assert.rejects(
+      adapter.observeOrder(url, headers(), async () => ({ ...intent, state: "READY" })),
+    );
+    await assert.rejects(
+      adapter.observeOrder(url, headers(), async () => ({ ...intent, paymentId: "other" })),
+    );
+  }
+});
+test("chargeback evidence is review only and cannot reactivate", async () => {
+  const patch = {
+    status: "charged_back",
+    status_detail: "in_process",
+    transactions: {
+      payments: [
+        {
+          ...order.transactions.payments[0],
+          status: "charged_back",
+          status_detail: "in_process",
+        },
+      ],
+      chargebacks: [
+        {
+          id: "CBK01J67CQQH5904WDBVZEM4JMEP3",
+          transaction_id: paymentId,
+          status: "in_process",
+        },
+      ],
+    },
+  };
+  const proof = await fixture(patch).adapter.observeOrder(url, headers(), load);
+  assert.equal(proof.reason, "CHARGEBACK");
+  assert.equal(proof.state, "REVERSAL_REVIEW");
+});
