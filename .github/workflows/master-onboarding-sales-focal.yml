@@ -63,3 +63,5 @@ jobs:
           [[ "$FIXTURE_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
           [[ "$(docker inspect -f '{{.Config.Image}}' "$FIXTURE_CONTAINER")" = postgres:17 ]]
           docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < audits/runtime-integration/sql-focal/orders-roles-review.sql
+      - name: Assemble pinned commercial Orders install candidate without executing it
+        run: python3 audits/runtime-integration/sql-focal/orders-install-candidate.py /tmp/neroxa-orders-install-review.sql
