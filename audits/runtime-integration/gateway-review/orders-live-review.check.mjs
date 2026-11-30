@@ -7,6 +7,7 @@ import {
 } from "./orders-live-review.mjs";
 import { createOrdersLiveWebhookReview } from "./orders-live-webhook-review.mjs";
 import { createOrdersLiveTransactionReview } from "./orders-live-transaction-review.mjs";
+import { createOrdersLiveCheckoutReview } from "./orders-live-checkout-review.mjs";
 
 const id = "ORD01KS5AJ6HTK2HRQ3XJ3C2JCKP9";
 const paymentId = "PAY01J67CQQH5904WDBVZEM4JMEP3";
@@ -455,4 +456,73 @@ test("live transaction rolls back when admission expires before commit", async (
   );
   assert.deepEqual(calls.slice(-3), ["read", "ROLLBACK", "RELEASE"]);
   assert.ok(!calls.includes("COMMIT"));
+});
+
+function checkoutReview(options = {}) {
+  const { adapter, calls } = fixture();
+  const operations = [];
+  let state = options.state ?? "RESERVED";
+  const checkout = createOrdersLiveCheckoutReview({
+    merchantId: intent.merchantId,
+    applicationId: intent.applicationId,
+    gateway: adapter,
+    authorize: async () => true,
+    authorizeInvoice: async () => intent.billingId,
+    transaction: async (operation, input, check, gate) => {
+      operations.push(operation);
+      if (operation === "reserve") assert.equal(input.billing_id, intent.billingId);
+      if (operation === "claim") {
+        assert.equal(state, "RESERVED");
+        state = "CREATING";
+      }
+      if (operation === "attach") {
+        assert.equal(state, "CREATING");
+        assert.equal(input.order_id, id);
+        if (options.failAttach) throw Error("ambiguous attach");
+        state = "READY";
+      }
+      const result = { ...intent, state, orderId: state === "READY" ? id : null };
+      if (!check(result)) throw Error("invalid receipt");
+      await gate();
+      return result;
+    },
+    ...options.overrides,
+  });
+  return { checkout, calls, operations };
+}
+
+test("live checkout creates one order after durable claim and returns only after attach", async () => {
+  const { checkout, calls, operations } = checkoutReview();
+  const receipt = await checkout();
+  assert.equal(new URL(receipt.checkoutUrl).searchParams.get("order_id"), id);
+  assert.deepEqual(operations, ["reserve", "claim", "attach"]);
+  assert.equal(calls.filter((x) => x.opts.method === "POST").length, 1);
+  // The fixture GET is an accredited order, so reopening it is denied, not recreated.
+  await assert.rejects(checkout());
+  assert.equal(calls.filter((x) => x.opts.method === "POST").length, 1);
+});
+
+test("live checkout never blindly retries a creating intent or failed attach", async () => {
+  const a = checkoutReview({ state: "CREATING" });
+  await assert.rejects(a.checkout());
+  assert.equal(a.calls.filter((x) => x.opts.method === "POST").length, 0);
+  const b = checkoutReview({ failAttach: true });
+  await assert.rejects(b.checkout());
+  await assert.rejects(b.checkout());
+  assert.equal(b.calls.filter((x) => x.opts.method === "POST").length, 1);
+});
+
+test("live checkout requires trusted invoice authorization before provider or DB", async () => {
+  const { checkout, calls, operations } = checkoutReview({
+    overrides: { authorizeInvoice: async () => null },
+  });
+  await assert.rejects(checkout());
+  assert.deepEqual(calls, []);
+  assert.deepEqual(operations, []);
+});
+
+test("checkout transaction surface cannot invoke webhook confirmation", async () => {
+  const { transaction, calls } = transactionReview({ config: { surface: "checkout" } });
+  await assert.rejects(transaction("confirm-observed", {}, () => true, async () => {}));
+  assert.deepEqual(calls, []);
 });

@@ -75,4 +75,14 @@ BEGIN
 END
 $service$;
 REVOKE ALL ON FUNCTION private.neroxa_orders_live_webhook_v1(text,jsonb) FROM PUBLIC,anon,authenticated,service_role,neroxa_commercial_runtime,neroxa_commercial_admin_runtime,neroxa_commercial_master_runtime;
+-- Checkout service is separate from the webhook and cannot confirm or reverse payment.
+CREATE FUNCTION private.neroxa_orders_live_checkout_v1(p_operation text,p_input jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $service$
+BEGIN
+ IF session_user::text IS DISTINCT FROM 'neroxa_commercial_orders_checkout' OR current_database()<>'postgres' OR NOT coalesce((SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid()),false) THEN RAISE EXCEPTION 'Dedicated Orders checkout TLS identity required' USING ERRCODE='42501'; END IF;
+ IF p_operation IN ('reserve','claim','attach') THEN RETURN private.neroxa_orders_live_core_v1(p_operation,p_input); END IF;
+ RAISE EXCEPTION 'Orders checkout operation denied' USING ERRCODE='42501';
+END
+$service$;
+REVOKE ALL ON FUNCTION private.neroxa_orders_live_checkout_v1(text,jsonb) FROM PUBLIC,anon,authenticated,service_role,neroxa_commercial_runtime,neroxa_commercial_admin_runtime,neroxa_commercial_master_runtime;
 COMMIT;
