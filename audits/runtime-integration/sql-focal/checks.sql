@@ -2,7 +2,7 @@
 DO $$
 DECLARE f text; role_name text;
 BEGIN
- FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_process_renewal_core_v1(uuid,uuid)','private.neroxa_billing_cron_batch_core_v1()','private.neroxa_billing_cron_tick_v1()','private.neroxa_gateway_core_v1(text,text,jsonb)','private.neroxa_gateway_service_v1(text,jsonb)','private.neroxa_advance_paid_period_v1(uuid,uuid)','private.neroxa_orders_live_checkout_v1(text,jsonb)','private.neroxa_orders_live_webhook_v1(text,jsonb)','private.neroxa_orders_reverse_core_v1(jsonb)','private.neroxa_orders_hold_guard_v1()','private.neroxa_orders_live_core_v1(text,jsonb)','private.neroxa_orders_test_core_v1(text,jsonb)','private.neroxa_orders_test_service_v1(text,jsonb)','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)','private.neroxa_master_operations_v1(text,jsonb)','private.neroxa_master_domains_v1(text,jsonb)']) LOOP
+ FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_process_renewal_core_v1(uuid,uuid)','private.neroxa_billing_cron_batch_core_v1()','private.neroxa_billing_cron_tick_v1()','private.neroxa_gateway_core_v1(text,text,jsonb)','private.neroxa_gateway_service_v1(text,jsonb)','private.neroxa_advance_paid_period_v1(uuid,uuid)','private.neroxa_issue_orders_payment_link_v1(jsonb)','private.neroxa_resolve_orders_payment_link_v1(text,boolean)','private.neroxa_orders_checkout_capability_core_v1(text,jsonb)','private.neroxa_orders_live_checkout_v1(text,jsonb)','private.neroxa_orders_live_webhook_v1(text,jsonb)','private.neroxa_orders_reverse_core_v1(jsonb)','private.neroxa_orders_hold_guard_v1()','private.neroxa_orders_live_core_v1(text,jsonb)','private.neroxa_orders_test_core_v1(text,jsonb)','private.neroxa_orders_test_service_v1(text,jsonb)','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)','private.neroxa_master_operations_v1(text,jsonb)','private.neroxa_master_domains_v1(text,jsonb)']) LOOP
   FOR role_name IN SELECT unnest(ARRAY['anon','authenticated','service_role','neroxa_commercial_runtime','neroxa_commercial_admin_runtime','neroxa_commercial_master_runtime']) LOOP
    IF has_function_privilege(role_name,f,'EXECUTE') THEN RAISE EXCEPTION 'Unexpected grant % %',role_name,f; END IF;
   END LOOP;
@@ -69,6 +69,27 @@ BEGIN
  PERFORM public.expect_denied(format('SELECT private.neroxa_master_onboarding_v1(%L,%L::jsonb)','prepare-implementation',jsonb_build_object('subscription_id',sub,'name','Synthetic Shop','slug','synthetic-shop')));
  -- Synthetic manual reconciliation through the new exact SQL, never a real payment.
  SELECT id INTO token FROM public.neroxa_billing_records WHERE subscription_id=sub;
+ -- Verify payment capability in a rollback-only scope.
+ DECLARE link_receipt jsonb; link_token text; prior_token text; live_id uuid;
+ BEGIN
+   link_receipt:=private.neroxa_issue_orders_payment_link_v1(jsonb_build_object('id',token));
+   prior_token:=link_receipt->>'token';
+   link_token:=private.neroxa_issue_orders_payment_link_v1(jsonb_build_object('id',token))->>'token';
+   IF prior_token=link_token OR length(link_token)<>64 OR private.neroxa_resolve_orders_payment_link_v1(link_token,false) IS DISTINCT FROM token THEN RAISE EXCEPTION 'Payment capability mismatch'; END IF;
+   PERFORM public.expect_denied(format('SELECT private.neroxa_resolve_orders_payment_link_v1(%L,false)',prior_token));
+   PERFORM public.expect_denied(format('SELECT private.neroxa_resolve_orders_payment_link_v1(%L,false)',cap));
+   PERFORM public.expect_denied(format('SELECT private.neroxa_orders_checkout_capability_core_v1(''reserve'',%L::jsonb)',jsonb_build_object('token',link_token,'billing_id',gen_random_uuid(),'merchant_id','456','application_id','789')));
+   link_receipt:=private.neroxa_orders_checkout_capability_core_v1('reserve',jsonb_build_object('token',link_token,'billing_id',token,'merchant_id','456','application_id','789'));
+   live_id:=(link_receipt->>'id')::uuid;
+   IF link_receipt->>'billingId' IS DISTINCT FROM token::text THEN RAISE EXCEPTION 'Payment capability reserve scope'; END IF;
+   PERFORM public.expect_denied(format('SELECT private.neroxa_orders_checkout_capability_core_v1(''claim'',%L::jsonb)',jsonb_build_object('token',link_token,'id',gen_random_uuid())));
+   PERFORM private.neroxa_orders_checkout_capability_core_v1('claim',jsonb_build_object('token',link_token,'id',live_id));
+   UPDATE private.neroxa_orders_payment_links_v1 SET issued_at=now()-interval '2 days',expires_at=now()-interval '1 day' WHERE billing_id=token;
+   PERFORM public.expect_denied(format('SELECT private.neroxa_orders_checkout_capability_core_v1(''attach'',%L::jsonb)',jsonb_build_object('token',link_token,'id',live_id,'order_id','ORD01KS5AJ6HTK2HRQ3XJ3C2JCKP9')));
+   RAISE NOTICE 'ORDERS_PAYMENT_CAPABILITY=PASS; ROTATION=PASS; SCOPE=PASS; EXPIRY=PASS';
+   RAISE EXCEPTION 'Capability scope rollback' USING ERRCODE='P9996';
+ EXCEPTION WHEN SQLSTATE 'P9996' THEN NULL;
+ END;
  -- TEST checkout proof is sandbox ledger only. Roll back the synthetic test scope.
  DECLARE intent uuid; proof jsonb; confirmation jsonb; reserved jsonb; stamp text;
  BEGIN

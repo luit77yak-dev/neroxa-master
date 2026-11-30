@@ -7,7 +7,7 @@ const surfaces = {
   },
   checkout: {
     role: "neroxa_commercial_orders_checkout",
-    operations: new Set(["reserve", "claim", "attach"]),
+    operations: new Set(["resolve", "reserve", "claim", "attach"]),
     statement: "SELECT private.neroxa_orders_live_checkout_v1($1::text,$2::jsonb) AS result",
   },
 };
@@ -18,12 +18,15 @@ export function createOrdersLiveTransactionReview({
   verifyBinding,
   connect,
   surface = "webhook",
+  paymentToken,
 }) {
   if (!Object.hasOwn(surfaces, surface)) throw Error("ORDERS_SURFACE_DENIED");
   const { role, operations, statement } = surfaces[surface];
   return async function transaction(operation, input, check, admission) {
     if (
       !operations.has(operation) ||
+      (surface === "checkout" &&
+        (typeof paymentToken !== "string" || !/^[a-f0-9]{64}$/.test(paymentToken))) ||
       !binding?.connectionString ||
       typeof check !== "function" ||
       typeof admission !== "function"
@@ -58,9 +61,8 @@ export function createOrdersLiveTransactionReview({
       )
         throw Error("ORDERS_DB_IDENTITY_DENIED");
       await admission();
-      const rows = (
-        await db.query(statement, [operation, JSON.stringify(input)])
-      ).rows;
+      const scoped = surface === "checkout" ? { ...input, token: paymentToken } : input;
+      const rows = (await db.query(statement, [operation, JSON.stringify(scoped)])).rows;
       if (rows.length !== 1 || !check(rows[0].result)) throw Error("ORDERS_RECEIPT_DENIED");
       await admission();
       await db.query("COMMIT", []);

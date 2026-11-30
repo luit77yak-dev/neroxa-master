@@ -523,6 +523,13 @@ test("live checkout requires trusted invoice authorization before provider or DB
 
 test("checkout transaction surface cannot invoke webhook confirmation", async () => {
   const { transaction, calls } = transactionReview({ config: { surface: "checkout" } });
-  await assert.rejects(transaction("confirm-observed", {}, () => true, async () => {}));
+  await assert.rejects(
+    transaction(
+      "confirm-observed",
+      {},
+      () => true,
+      async () => {},
+    ),
+  );
   assert.deepEqual(calls, []);
 });

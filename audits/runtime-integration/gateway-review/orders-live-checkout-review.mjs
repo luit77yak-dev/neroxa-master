@@ -56,8 +56,7 @@ export function createOrdersLiveCheckoutReview({
         ((r.state === "RESERVED" && r.orderId === null) ||
           (r.state === "READY" && orderId.test(r.orderId ?? ""))),
     );
-    const same = (r) =>
-      scope(r) && r.id === intent.id && r.amountCents === intent.amountCents;
+    const same = (r) => scope(r) && r.id === intent.id && r.amountCents === intent.amountCents;
     if (intent.state === "READY") {
       await gate();
       const order = await gateway.recoverOrder(intent, intent.orderId);
