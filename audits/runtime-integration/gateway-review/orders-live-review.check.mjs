@@ -8,6 +8,7 @@ import {
 import { createOrdersLiveWebhookReview } from "./orders-live-webhook-review.mjs";
 import { createOrdersLiveTransactionReview } from "./orders-live-transaction-review.mjs";
 import { createOrdersLiveCheckoutReview } from "./orders-live-checkout-review.mjs";
+import { createOrdersLiveHttpReview } from "./orders-live-http-review.mjs";
 
 const id = "ORD01KS5AJ6HTK2HRQ3XJ3C2JCKP9";
 const paymentId = "PAY01J67CQQH5904WDBVZEM4JMEP3";
@@ -531,5 +532,102 @@ test("checkout transaction surface cannot invoke webhook confirmation", async ()
       async () => {},
     ),
   );
+  assert.deepEqual(calls, []);
+});
+
+function httpReview(overrides = {}) {
+  const calls = [];
+  const role = "neroxa_commercial_orders_checkout";
+  const paymentToken = "b".repeat(64);
+  let state = "RESERVED";
+  let connections = 0;
+  const env = {
+    WORKER_VERSION: { id: intent.id },
+    ORDERS_CHECKOUT_HYPERDRIVE: { connectionString: "synthetic" },
+    ORDERS_LIVE_ACCESS_TOKEN: token,
+  };
+  const worker = createOrdersLiveHttpReview({
+    config: {
+      project: "iefaoaqzltvpfabyeelj",
+      mode: "PRODUCTION",
+      surface: "checkout",
+      host: "example.invalid",
+      artifactId: "a".repeat(64),
+      deadline: now() + 60000,
+      accessSubject: "synthetic",
+      merchantId: intent.merchantId,
+      applicationId: intent.applicationId,
+      credentialSha256: createHash("sha256").update(token).digest("hex"),
+    },
+    now,
+    authorizeVersion: async () => true,
+    verifyAccess: async () => ({ subject: "synthetic", expiresAtMs: now() + 60000 }),
+    verifyBinding: async () => true,
+    fetcher: async (url, opts) => {
+      calls.push(url === "https://api.mercadolibre.com/users/me" ? "IDENTITY" : opts.method);
+      if (url === "https://api.mercadolibre.com/users/me")
+        return Response.json({ id: 456, site_id: "MLB", tags: ["normal"] });
+      return Response.json({
+        ...order,
+        status: "created",
+        status_detail: undefined,
+        total_paid_amount: undefined,
+        transactions: undefined,
+        checkout_url: "https://www.mercadopago.com.br/checkout/v1/redirect?order_id=" + id,
+      });
+    },
+    connect: async () => {
+      assert.equal(++connections, 1);
+      return {
+        async query(sql, args) {
+          if (sql.startsWith("SELECT current_user"))
+            return { rows: [{ actor: role, session_actor: role, db: "postgres", ssl: true }] };
+          if (!sql.startsWith("SELECT private.")) return { rows: [] };
+          const [op, raw] = args;
+          const input = JSON.parse(raw);
+          assert.equal(input.token, paymentToken);
+          calls.push(op);
+          if (op === "resolve") return { rows: [{ result: { billingId: intent.billingId } }] };
+          if (op === "claim") state = "CREATING";
+          if (op === "attach") state = "READY";
+          return {
+            rows: [{ result: { ...intent, state, orderId: state === "READY" ? id : null } }],
+          };
+        },
+        async release() {
+          connections--;
+        },
+      };
+    },
+    ...overrides,
+  });
+  const request = (body = { token: paymentToken }, origin = "https://example.invalid") =>
+    new Request("https://example.invalid/orders/checkout", {
+      method: "POST",
+      headers: { "content-type": "application/json", origin },
+      body: JSON.stringify(body),
+    });
+  return { worker, request, env, calls };
+}
+
+test("closed HTTP composition resolves capability then claims and attaches once", async () => {
+  const { worker, request, env, calls } = httpReview();
+  const response = await worker.fetch(request(), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(new URL((await response.json()).checkoutUrl).searchParams.get("order_id"), id);
+  assert.equal(calls[0], "resolve");
+  assert.deepEqual(
+    calls.filter((x) => ["reserve", "claim", "POST", "attach"].includes(x)),
+    ["reserve", "claim", "POST", "attach"],
+  );
+});
+
+test("closed HTTP composition rejects foreign origin, extra fields and mixed binding", async () => {
+  const { worker, request, env, calls } = httpReview();
+  assert.equal((await worker.fetch(request({}, "https://foreign.invalid"), env)).status, 403);
+  assert.equal((await worker.fetch(request({ token: "b".repeat(64), amount: 1 }), env)).status, 503);
+  const mixed = { ...env, MASTER_HYPERDRIVE: {} };
+  assert.equal((await worker.fetch(request(), mixed)).status, 503);
   assert.deepEqual(calls, []);
 });

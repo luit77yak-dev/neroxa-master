@@ -31,7 +31,8 @@ export function createOrdersLiveCheckoutReview({
     }
     async function db(operation, input, check) {
       await gate();
-      const receipt = await transaction(operation, input, check, gate);
+      // SQL revalidates and locks the capability; do not open a nested resolve transaction.
+      const receipt = await transaction(operation, input, check, admission);
       if (!check(receipt)) throw Error("ORDERS_RECEIPT_DENIED");
       return receipt;
     }
