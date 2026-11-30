@@ -10,7 +10,7 @@ PINS = {
     "finance-shared-transition.sql": "658c76bf41ff8ab2e34051763593b9731ad5ba84",
     "orders-live-boundary.sql": "5b71d333e5d9a9ee15fe2c341b5a447491019d82",
     "orders-reversal-boundary.sql": "ae12fb720cd2a0d3ff679fc7bb61e276b9976600",
-    "orders-roles-review.sql": "3503df95bb0097d9819af6cc477bc46c4087c548",
+    "orders-roles-review.sql": "7613cc4401285e3ee753173af4947fde7dcd0e39",
 }
 ARCHIVE_PIN = "309b08010d0fb266ca5d8e18e5c50d6d28f8b08f60493203462fb8a5710545f6"
 
@@ -70,6 +70,7 @@ BEGIN
  THEN RAISE EXCEPTION 'Commercial baseline changed'; END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_proc WHERE oid=to_regprocedure('private.neroxa_master_finance_v1(text,jsonb)') AND proowner='postgres'::regrole AND prosecdef AND proacl::text='{postgres=X/postgres,neroxa_commercial_master_runtime=X/postgres}')
  THEN RAISE EXCEPTION 'Existing Master finance ACL changed'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE oid=10 AND rolname='supabase_admin' AND rolsuper) OR NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname=current_user AND NOT rolsuper AND rolcreaterole) THEN RAISE EXCEPTION 'Commercial role creator changed'; END IF;
  IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname IN ('neroxa_commercial_orders_checkout','neroxa_commercial_orders_webhook'))
  OR to_regprocedure('private.neroxa_process_renewal_core_v1(uuid,uuid)') IS NOT NULL
  OR to_regprocedure('private.neroxa_advance_paid_period_v1(uuid,uuid)') IS NOT NULL
