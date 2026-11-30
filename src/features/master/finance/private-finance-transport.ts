@@ -76,15 +76,19 @@ export async function financeWrite(operation: Write, input: Row) {
   return { id: result.id, subscription_id: result.subscription_id };
 }
 
-export async function issueOrdersPaymentLink(id: string) {
-  if (!uuid(id)) throw new Error("Cobrança inválida.");
+export async function issueOrdersPaymentLink(
+  id: string,
+  scope: { organizationId: string; subscriptionId: string },
+) {
+  if (!uuid(id) || !uuid(scope.organizationId) || !uuid(scope.subscriptionId))
+    throw new Error("Cobrança inválida.");
   const result = await request("issue-orders-payment-link", { id });
   if (
     result.committed !== true ||
     result.id !== id ||
     !uuid(result.audit_id) ||
-    !uuid(result.organization_id) ||
-    !uuid(result.subscription_id) ||
+    result.organization_id !== scope.organizationId ||
+    result.subscription_id !== scope.subscriptionId ||
     typeof result.token !== "string" ||
     !/^[a-f0-9]{64}$/.test(result.token) ||
     typeof result.expires_at !== "string" ||
