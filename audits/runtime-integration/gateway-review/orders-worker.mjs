@@ -230,11 +230,14 @@ export function createOrdersSandboxWorker({
               !/^ORDTST[0-9A-Z]{26}$/.test(c.recoveryOrderId ?? "")
             )
               return denied();
-            const intent = await dbCall("read", { id: c.recoveryIntentId }, (r) =>
-              isIntent(r, c.recoveryIntentId) &&
-              r.amountCents === 9900 &&
-              ((r.state === "CREATING" && r.orderId === null) ||
-                (r.state === "READY" && r.orderId === c.recoveryOrderId)),
+            const intent = await dbCall(
+              "read",
+              { id: c.recoveryIntentId },
+              (r) =>
+                isIntent(r, c.recoveryIntentId) &&
+                r.amountCents === 9900 &&
+                ((r.state === "CREATING" && r.orderId === null) ||
+                  (r.state === "READY" && r.orderId === c.recoveryOrderId)),
             );
             await admission();
             step("PROVIDER_RECOVER_GET");

@@ -187,7 +187,10 @@ test("recover actual sparse created order using GET only", async () => {
     checkout_url: "https://www.mercadopago.com.br/checkout/v1/redirect?order_id=" + id,
   });
   assert.equal((await adapter.recoverOrder(intent, id)).orderId, id);
-  assert.deepEqual(calls.map((x) => x.opts.method), ["GET", "GET"]);
+  assert.deepEqual(
+    calls.map((x) => x.opts.method),
+    ["GET", "GET"],
+  );
 });
 
 test("recovery rejects wrong identity, amount, paid or ambiguous order", async () => {

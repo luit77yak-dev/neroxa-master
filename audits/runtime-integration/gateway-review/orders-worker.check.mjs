@@ -33,7 +33,12 @@ const env = {
 function fixture(surface, overrides = {}) {
   const calls = [];
   const role = "neroxa_orders_test_" + surface;
-  let state = surface === "checkout" ? (overrides.config?.recoveryOrderId ? "CREATING" : "RESERVED") : "READY";
+  let state =
+    surface === "checkout"
+      ? overrides.config?.recoveryOrderId
+        ? "CREATING"
+        : "RESERVED"
+      : "READY";
   const worker = createOrdersSandboxWorker({
     config: { ...base, surface, role },
     now,
@@ -355,8 +360,8 @@ test("pinned recovery reads existing intent and GETs order without reserve, clai
   });
   assert.equal((await worker.fetch(checkoutRequest(), env)).status, 200);
   assert.deepEqual(methods, ["GET", "GET"]);
-  assert.deepEqual(calls.filter((x) => ["read", "attach", "reserve", "claim"].includes(x)), [
-    "read",
-    "attach",
-  ]);
+  assert.deepEqual(
+    calls.filter((x) => ["read", "attach", "reserve", "claim"].includes(x)),
+    ["read", "attach"],
+  );
 });
