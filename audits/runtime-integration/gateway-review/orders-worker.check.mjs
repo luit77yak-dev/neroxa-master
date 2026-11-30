@@ -242,3 +242,17 @@ test("unverified test identity cannot reserve or claim an invoice", async () => 
   assert.equal((await worker.fetch(checkoutRequest(), env)).status, 503);
   assert.deepEqual(calls, []);
 });
+
+test("diagnostics identify failed provider identity without leaking exception content", async () => {
+  const labels = [];
+  const { worker, calls } = fixture("checkout", {
+    diagnose: (label) => labels.push(label),
+    fetcher: async () => {
+      throw Error("synthetic-private-marker");
+    },
+  });
+  assert.equal((await worker.fetch(checkoutRequest(), env)).status, 503);
+  assert.equal(labels.at(-1), "ORDERS_DIAG_FAILED_PROVIDER_IDENTITY");
+  assert.ok(labels.every((label) => /^ORDERS_DIAG_[A-Z_]+$/.test(label)));
+  assert.deepEqual(calls, []);
+});

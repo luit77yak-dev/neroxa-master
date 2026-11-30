@@ -7,7 +7,7 @@ import config from "./orders-config.json";
 
 const verifyAccess = createAccessVerifier(config.access);
 const denied = () => new Response(null, { status: 503, headers: { "Cache-Control": "no-store" } });
-const pageScript = `document.querySelector("button").onclick=async()=>{const b=document.querySelector("button");b.disabled=true;try{const r=await fetch("/sandbox/checkout",{method:"POST",credentials:"same-origin"});if(!r.ok)throw Error();const j=await r.json();const u=new URL(j.checkoutUrl);if(j.mode!=="TEST"||u.origin!=="https://www.mercadopago.com.br"||u.pathname!=="/checkout/v1/redirect"||!/^ORDTST[0-9A-Z]{26}$/.test(u.searchParams.get("order_id")))throw Error();location.assign(u.href)}catch{document.querySelector("p").textContent="Pedido não confirmado. Não tente novamente antes de consultar o recibo."}};`;
+const pageScript = `document.querySelector("button").onclick=async()=>{const b=document.querySelector("button");b.disabled=true;document.querySelector("p").textContent="Criando pedido de teste. Aguarde até 45 segundos.";try{const r=await fetch("/sandbox/checkout",{method:"POST",credentials:"same-origin",redirect:"error",signal:AbortSignal.timeout(45000)});if(!r.ok)throw Error();const j=await r.json();const u=new URL(j.checkoutUrl);if(j.mode!=="TEST"||u.origin!=="https://www.mercadopago.com.br"||u.pathname!=="/checkout/v1/redirect"||!/^ORDTST[0-9A-Z]{26}$/.test(u.searchParams.get("order_id")))throw Error();location.assign(u.href)}catch{document.querySelector("p").textContent="Pedido não confirmado ou tempo limite atingido. Não tente novamente antes de consultar o recibo."}};`;
 
 async function connect(binding) {
   const client = new Client({
@@ -27,6 +27,7 @@ async function connect(binding) {
 
 export default {
   async fetch(request, env) {
+    let stage = "ENTRY";
     try {
       const u = new URL(request.url);
       const checkout = config.surface === "checkout";
@@ -36,11 +37,13 @@ export default {
         return new Response(null, { status: 404 });
       if (!landing && (request.method !== "POST" || u.pathname !== route))
         return new Response(null, { status: 404 });
+      stage = "ACCESS";
       if (checkout) {
         const actor = await verifyAccess(request.headers.get("Cf-Access-Jwt-Assertion"));
         if (actor?.subject !== config.accessSubject || !(actor.expiresAtMs > Date.now()))
           return denied();
       }
+      stage = "ADMISSION";
       const version = env?.WORKER_VERSION?.id;
       const readPermit = d1PermitReader(env.RUNTIME_ADMISSIONS);
       const raw = await readPermit(version);
@@ -73,14 +76,18 @@ export default {
           },
         );
       }
-      return createOrdersSandboxWorker({
+      stage = "ORCHESTRATION";
+      console.info("ORDERS_DIAG_ORCHESTRATION");
+      return await createOrdersSandboxWorker({
         config: { ...config, deadline },
         authorizeVersion: (value) => authorize(value),
         verifyAccess,
         fetcher: (url, options) => globalThis.fetch(url, options),
         connect,
+        diagnose: (label) => console.info(label),
       }).fetch(request, env);
     } catch {
+      console.info("ORDERS_DIAG_ENTRY_FAILED_" + stage);
       return denied();
     }
   },

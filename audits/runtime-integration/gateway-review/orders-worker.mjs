@@ -22,11 +22,18 @@ export function createOrdersSandboxWorker({
   connect,
   fetcher,
   now = Date.now,
+  diagnose = () => {},
 }) {
   const c = Object.freeze({ ...config });
   return {
     async fetch(request, env) {
+      let stage = "BOUNDARY";
+      const step = (label) => {
+        stage = label;
+        diagnose("ORDERS_DIAG_" + label);
+      };
       try {
+        step("BOUNDARY");
         const u = new URL(request.url);
         const checkout = c.surface === "checkout";
         const role = roles[c.surface];
@@ -75,7 +82,9 @@ export function createOrdersSandboxWorker({
           )
             throw Error("GATEWAY_ADMISSION_DENIED");
         };
+        step("ADMISSION");
         await admission();
+        step("ACCESS");
         if (checkout) {
           // The reviewed artifact pins one synthetic invoice and one Access subject.
           // No browser price, ID, merchant, environment or redirect parameter.
@@ -90,6 +99,7 @@ export function createOrdersSandboxWorker({
             return reply({}, 403);
         }
         // Orders notification URL is configured in the application panel, not in the POST.
+        step("CREDENTIAL_CONFIG");
         const gateway = createOrdersTestAdapter({
           accessToken: env.ORDERS_TEST_ACCESS_TOKEN,
           credentialSha256: c.credentialSha256,
@@ -102,15 +112,19 @@ export function createOrdersSandboxWorker({
 
         // One exact SQL call per short transaction. No network I/O while holding DB locks.
         async function dbCall(operation, input, check) {
+          step("DB_ADMISSION_" + operation.toUpperCase());
           await admission();
           let db;
           let tx = false;
           try {
+            step("DB_CONNECT_" + operation.toUpperCase());
             db = await connect(binding);
+            step("DB_TRANSACTION_" + operation.toUpperCase());
             await db.query("BEGIN", []);
             tx = true;
             await db.query("SET LOCAL statement_timeout = '5s'", []);
             await db.query("SET LOCAL lock_timeout = '3s'", []);
+            step("DB_IDENTITY_" + operation.toUpperCase());
             const identity = (
               await db.query(
                 "SELECT current_user AS actor,session_user AS session_actor,current_database() AS db,(SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()) AS ssl",
@@ -130,6 +144,7 @@ export function createOrdersSandboxWorker({
             ).rows;
             if (marker.length !== 1 || marker[0].target !== target)
               throw Error("ORDERS_TARGET_DENIED");
+            step("DB_SERVICE_" + operation.toUpperCase());
             const rows = (
               await db.query(
                 "SELECT private.neroxa_orders_test_service_v1($1::text,$2::jsonb) AS result",
@@ -138,6 +153,7 @@ export function createOrdersSandboxWorker({
             ).rows;
             const result = rows[0]?.result;
             if (rows.length !== 1 || !check(result)) throw Error("GATEWAY_RECEIPT_DENIED");
+            step("DB_COMMIT_" + operation.toUpperCase());
             await admission();
             await db.query("COMMIT", []);
             tx = false;
@@ -164,6 +180,7 @@ export function createOrdersSandboxWorker({
 
         if (checkout) {
           // Do not reserve/claim a sandbox intent for an unverified credential.
+          step("PROVIDER_IDENTITY");
           await gateway.verifyTestAccount();
           const intent = await dbCall(
             "reserve",
@@ -176,6 +193,7 @@ export function createOrdersSandboxWorker({
           if (claimed.amountCents !== intent.amountCents) return denied();
           await admission();
           // Exactly one POST after the durable claim. Ambiguous outcome is never retried.
+          step("PROVIDER_CREATE");
           const order = await gateway.createOrder(claimed);
           await dbCall(
             "attach",
@@ -185,10 +203,12 @@ export function createOrdersSandboxWorker({
               r.amountCents === intent.amountCents &&
               r.orderId === order.orderId,
           );
+          step("CHECKOUT_COMPLETE");
           return reply({ mode: "TEST", checkoutUrl: order.checkoutUrl });
         }
 
         // No request-body claims are consumed. Signature and provider GET are authoritative.
+        step("WEBHOOK_VERIFY_AND_READ");
         const proof = await gateway.observeOrder(request.url, request.headers, (id) =>
           dbCall("read", { id }, (r) => isIntent(r, id)),
         );
@@ -216,6 +236,7 @@ export function createOrdersSandboxWorker({
         );
         return reply({ accepted: true });
       } catch {
+        diagnose("ORDERS_DIAG_FAILED_" + stage);
         // Never expose tokens, customer data, payment references or raw provider/SQL errors.
         return denied();
       }

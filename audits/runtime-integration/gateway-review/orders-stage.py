@@ -22,8 +22,8 @@ APP = "31433a2b-6e48-4f54-b55e-9a20f0b807e7"
 AUDIENCE = "c2fd0d0b417ee9d94f243a97fb76c51afc98077f3b5c543fd68b154b0f7a354c"
 SUBJECT = "287ac347-0f8f-52dc-8538-08b826d3fbc9"
 HD = {"checkout": "f7281054ecd04324a51a788a12fcd01a", "webhook": "5689662ed5c14b9eb8f9f333a77b6686"}
-BASELINE = {"checkout": "a72fc9be-a87b-4a97-9925-4ee8ef06a659", "webhook": "04e25962-7d63-4da1-ab26-c0d3d34e5cd3"}
-EXPECTED_SECRET_NAMES = {"ORDERS_TEST_ACCESS_TOKEN"}
+BASELINE = {"checkout": "f48b6b90-1294-4d54-9891-6a02f4dae305", "webhook": "0e2d4065-887f-481f-b905-d588da890045"}
+EXPECTED_SECRET_NAMES = {"checkout": {"ORDERS_TEST_ACCESS_TOKEN"}, "webhook": {"ORDERS_TEST_ACCESS_TOKEN", "ORDERS_TEST_WEBHOOK_SECRET"}}
 TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "")
 
 
@@ -94,7 +94,7 @@ def preflight():
         require(closed.get("enabled") is False and closed.get("previews_enabled") is False, "SANDBOX_URL_NOT_CLOSED")
         versions = cf(script + "/deployments")["deployments"][0]["versions"]
         require(versions == [{"version_id": BASELINE[surface], "percentage": 100}], "BASELINE_CHANGED_INSPECT_NO_RETRY")
-        require({x["name"] for x in cf(script + "/secrets")} == EXPECTED_SECRET_NAMES, "SECRET_METADATA_CHANGED_INSPECT")
+        require({x["name"] for x in cf(script + "/secrets")} == EXPECTED_SECRET_NAMES[surface], "SECRET_METADATA_CHANGED_INSPECT")
     require(not any(x.get("service") in {name(s) for s in HD} for x in cf("/workers/domains")), "SANDBOX_CUSTOM_DOMAIN_PRESENT")
     require(cf("/workers/subdomain")["subdomain"] == "luit77yak", "SUBDOMAIN_MISMATCH")
     app = cf("/access/apps/" + APP)
@@ -155,7 +155,7 @@ def prepare(out, tools, keys):
             "hyperdrive": [{"binding": "ORDERS_TEST_HYPERDRIVE", "id": hd}],
             "d1_databases": [{"binding": "RUNTIME_ADMISSIONS", "database_name": "neroxa-v1-commercial-runtime-admissions", "database_id": D1}],
             "version_metadata": {"binding": "WORKER_VERSION"},
-            "observability": {"enabled": False},
+            "observability": {"enabled": True, "head_sampling_rate": 1, "logs": {"enabled": True, "invocation_logs": False}},
         }
         h = hashlib.sha256(canonical({"runtime": cfg, "wrangler": wrangler}))
         for file in sorted(root.glob("*.mjs")):
@@ -198,7 +198,7 @@ def main():
         script = "/workers/scripts/" + name(surface)
         closed = cf(script + "/subdomain")
         require(closed.get("enabled") is False and closed.get("previews_enabled") is False, "PUBLIC_URL_NOT_CLOSED")
-        require({x["name"] for x in cf(script + "/secrets")} == EXPECTED_SECRET_NAMES, "SECRET_METADATA_CHANGED_INSPECT")
+        require({x["name"] for x in cf(script + "/secrets")} == EXPECTED_SECRET_NAMES[surface], "SECRET_METADATA_CHANGED_INSPECT")
         versions = cf(script + "/deployments")["deployments"][0]["versions"]
         require(len(versions) == 1 and versions[0]["percentage"] == 100 and versions[0]["version_id"] != BASELINE[surface], "VERSION_UNEXPECTED")
         print(json.dumps({"surface": surface, "host": host(surface), "artifactId": artifact, "closedVersion": versions[0]["version_id"]}), flush=True)
