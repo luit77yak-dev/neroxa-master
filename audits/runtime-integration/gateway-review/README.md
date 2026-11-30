@@ -58,3 +58,9 @@ Added the closed Orders-specific TEST ledger and orchestration. Order and paymen
 ## Isolated target binding
 
 The admission project remains the authority namespace; the Orders DB target is independently pinned to the sandbox and synthetic billing UUID. Before calling the service, the Worker must read the exact identity marker from the database, using the dedicated role over TLS. The marker is installed exclusively in the synthetic sandbox and grants no table access. The two Hyperdrives use separate service users and the same CA in verify-full mode, caching off, origin limit 5. Live Hyperdrive runtime testing is still required.
+
+## Remote Hyperdrive receipt and credential guard
+
+The reviewed commit 509c635437af3ae2253a5c0009076de7ac5c632e passed both sandbox Hyperdrives through a closed, expiring scheduled Worker on 2026-11-29 (GitHub Actions run 46318771414, job 141521750173). The receipt confirms TLS, target marker, separate identities, service-only ACL and read-only transactions. Cron and Worker were removed. No payment or business mutation occurred. Do not rerun this infrastructure gate for an adapter-only change.
+
+The Orders adapter now accepts the documented APP_USR format only with an exact credential SHA-256 pin and a successful authenticated GET to the fixed Mercado Libre users/me endpoint: exact reviewed seller ID, site MLB and test_user tag. The checkout verifies this before reserving any sandbox intent; the webhook verifies the notification signature before any provider request. Application binding, order ID prefix, exact amount, sandbox target and version admission remain mandatory. The user reported a successful test-seller identity read; the full application ID and replacement of the previously exposed test credential still require confirmation before real sandbox execution. No real token, active entry configuration or admission is included.

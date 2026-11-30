@@ -17,7 +17,7 @@ const base = {
   billingId,
   merchantId: "456",
   applicationId: "789",
-  credentialSha256: createHash("sha256").update("TEST-synthetic").digest("hex"),
+  credentialSha256: createHash("sha256").update("APP_USR-synthetic").digest("hex"),
   host,
   artifactId: "a".repeat(64),
   deadline: now() + 60000,
@@ -26,7 +26,7 @@ const base = {
 const env = {
   WORKER_VERSION: { id: "00000000-0000-4000-8000-000000000003" },
   ORDERS_TEST_HYPERDRIVE: { connectionString: "synthetic" },
-  ORDERS_TEST_ACCESS_TOKEN: "TEST-synthetic",
+  ORDERS_TEST_ACCESS_TOKEN: "APP_USR-synthetic",
   ORDERS_TEST_WEBHOOK_SECRET: secret,
 };
 
@@ -40,6 +40,10 @@ function fixture(surface, overrides = {}) {
     authorizeVersion: async () => true,
     verifyAccess: async () => ({ subject: base.accessSubject, expiresAtMs: now() + 30000 }),
     fetcher: async (url, opts) => {
+      if (url === "https://api.mercadolibre.com/users/me") {
+        calls.push("IDENTITY");
+        return Response.json({ id: 456, site_id: "MLB", tags: ["test_user"] });
+      }
       calls.push(opts.method);
       const order = {
         id: orderId,
@@ -176,8 +180,8 @@ test("checkout durably claims before provider POST and attaches before returning
   assert.equal(result.status, 200);
   assert.equal((await result.json()).mode, "TEST");
   assert.deepEqual(
-    calls.filter((x) => ["reserve", "claim", "POST", "attach"].includes(x)),
-    ["reserve", "claim", "POST", "attach"],
+    calls.filter((x) => ["IDENTITY", "reserve", "claim", "POST", "attach"].includes(x)),
+    ["IDENTITY", "reserve", "claim", "POST", "attach"],
   );
   assert.equal((await worker.fetch(checkoutRequest(), env)).status, 503);
   assert.equal(calls.filter((x) => x === "POST").length, 1);
@@ -229,4 +233,12 @@ test("revocation before commit rolls back without provider POST", async () => {
   assert.equal((await worker.fetch(checkoutRequest(), env)).status, 503);
   assert.ok(calls.includes("ROLLBACK"));
   assert.ok(!calls.includes("POST"));
+});
+
+test("unverified test identity cannot reserve or claim an invoice", async () => {
+  const { worker, calls } = fixture("checkout", {
+    fetcher: async () => Response.json({ id: 456, site_id: "MLB", tags: [] }),
+  });
+  assert.equal((await worker.fetch(checkoutRequest(), env)).status, 503);
+  assert.deepEqual(calls, []);
 });

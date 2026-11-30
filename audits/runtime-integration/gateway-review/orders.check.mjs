@@ -12,7 +12,7 @@ const intent = {
   mode: "TEST",
   orderId: id,
 };
-const token = "TEST-synthetic";
+const token = "APP_USR-synthetic";
 const secret = "synthetic-webhook-secret-not-real-123";
 const now = () => 1780000000000;
 const order = {
@@ -54,6 +54,8 @@ function fixture(patch = {}, overrides = {}) {
     now,
     fetcher: async (url, opts) => {
       calls.push({ url, opts });
+      if (url === "https://api.mercadolibre.com/users/me")
+        return Response.json({ id: 456, site_id: "MLB", tags: ["test_user"] });
       const created = {
         ...order,
         status: "created",
@@ -80,9 +82,10 @@ function headers(ts = String(now()), signature) {
 test("Orders POST uses frozen amount and persistent idempotency key", async () => {
   const { adapter, calls } = fixture();
   assert.equal((await adapter.createOrder(intent)).orderId, id);
-  assert.equal(calls[0].url, "https://api.mercadopago.com/v1/orders");
-  assert.equal(calls[0].opts.headers["X-Idempotency-Key"], intent.id);
-  const body = JSON.parse(calls[0].opts.body);
+  assert.equal(calls[0].url, "https://api.mercadolibre.com/users/me");
+  assert.equal(calls[1].url, "https://api.mercadopago.com/v1/orders");
+  assert.equal(calls[1].opts.headers["X-Idempotency-Key"], intent.id);
+  const body = JSON.parse(calls[1].opts.body);
   assert.equal(body.total_amount, "99.00");
   assert.equal(body.processing_mode, "manual");
 });
@@ -112,7 +115,8 @@ test("only a bound test order with exact paid amount is observed", async () => {
   const result = await adapter.observeOrder(url, headers(), async () => intent);
   assert.equal(result.state, "OBSERVED_TEST_ORDER");
   assert.equal(result.amountCents, 9900);
-  assert.equal(calls[0].url, "https://api.mercadopago.com/v1/orders/" + id);
+  assert.equal(calls[0].url, "https://api.mercadolibre.com/users/me");
+  assert.equal(calls[1].url, "https://api.mercadopago.com/v1/orders/" + id);
   for (const patch of [
     { total_paid_amount: "98.00" },
     { currency: "USD" },
@@ -129,4 +133,26 @@ test("pending order is not a payment confirmation", async () => {
   assert.deepEqual(await adapter.observeOrder(url, headers(), async () => intent), {
     state: "NOT_CONFIRMED",
   });
+});
+
+test("APP_USR must be pinned to a verified Brazilian test seller before any Orders call", async () => {
+  for (const account of [
+    { id: 456, site_id: "MLB", tags: [] },
+    { id: 999, site_id: "MLB", tags: ["test_user"] },
+    { id: 456, site_id: "MLA", tags: ["test_user"] },
+    { id: 456, site_id: "MLB", tags: "test_user" },
+  ]) {
+    const urls = [];
+    const { adapter } = fixture(
+      {},
+      {
+        fetcher: async (url) => {
+          urls.push(url);
+          return Response.json(account);
+        },
+      },
+    );
+    await assert.rejects(adapter.createOrder(intent));
+    assert.deepEqual(urls, ["https://api.mercadolibre.com/users/me"]);
+  }
 });

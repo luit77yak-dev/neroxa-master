@@ -163,6 +163,8 @@ export function createOrdersSandboxWorker({
           (!state || r.state === state);
 
         if (checkout) {
+          // Do not reserve/claim a sandbox intent for an unverified credential.
+          await gateway.verifyTestAccount();
           const intent = await dbCall(
             "reserve",
             { billing_id: c.billingId, merchant_id: c.merchantId, application_id: c.applicationId },

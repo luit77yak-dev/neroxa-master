@@ -1,5 +1,6 @@
 // Closed Checkout Pro Orders protocol. No live token or financial write.
 const api = "https://api.mercadopago.com";
+const identityApi = "https://api.mercadolibre.com/users/me";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[a-f0-9]{12}$/i;
 const testOrder = /^ORDTST[0-9A-Z]{26}$/;
 const pay = /^PAY[0-9A-Z]{26}$/;
@@ -39,10 +40,10 @@ export function createOrdersTestAdapter({
   fetcher,
   now = Date.now,
 }) {
-  // APP_USR remains blocked until independent verification resolves conflicting API documentation.
+  // APP_USR is also used by automatically generated test sellers. Prefix alone proves nothing.
   if (
     typeof accessToken !== "string" ||
-    !accessToken.startsWith("TEST-") ||
+    !accessToken.startsWith("APP_USR-") ||
     !hex.test(credentialSha256 ?? "") ||
     typeof webhookSecret !== "string" ||
     webhookSecret.length < 32 ||
@@ -54,12 +55,41 @@ export function createOrdersTestAdapter({
   )
     deny();
 
-  async function request(path, method, body, key) {
+  // The adapter is created per Worker request. Cache only this request's verified identity,
+  // never an account-wide or persistent approval. Fail closed on an ambiguous response.
+  let identityCheck;
+  async function checkIdentity() {
     const digest = await crypto.subtle.digest("SHA-256", enc.encode(accessToken));
     const actual = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join(
       "",
     );
     if (actual !== credentialSha256) deny();
+    const response = await fetcher(identityApi, {
+      method: "GET",
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
+      headers: { Authorization: "Bearer " + accessToken, Accept: "application/json" },
+    });
+    if (!response.ok) deny();
+    const account = await response.json();
+    if (
+      String(account?.id) !== merchantId ||
+      account.site_id !== "MLB" ||
+      !Array.isArray(account.tags) ||
+      !account.tags.includes("test_user")
+    )
+      deny();
+    return true;
+  }
+
+  function verifyTestAccount() {
+    identityCheck ??= checkIdentity();
+    return identityCheck;
+  }
+
+  async function request(path, method, body, key) {
+    await verifyTestAccount();
     const res = await fetcher(api + path, {
       method,
       redirect: "error",
@@ -201,5 +231,5 @@ export function createOrdersTestAdapter({
     };
   }
 
-  return { createOrder, observeOrder };
+  return { createOrder, observeOrder, verifyTestAccount };
 }
