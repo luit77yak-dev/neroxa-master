@@ -143,7 +143,7 @@ def prepare(out, tools, keys):
             "compatibility_date": "2025-10-01", "compatibility_flags": ["nodejs_compat"],
             "workers_dev": False, "preview_urls": False, "routes": [], "triggers": {"crons": []},
             "hyperdrive": [{"binding": "ORDERS_TEST_HYPERDRIVE", "id": hd}],
-            "d1_databases": [{"binding": "RUNTIME_ADMISSIONS", "database_name": "neroxa-runtime-admissions", "database_id": D1}],
+            "d1_databases": [{"binding": "RUNTIME_ADMISSIONS", "database_name": "neroxa-v1-commercial-runtime-admissions", "database_id": D1}],
             "version_metadata": {"binding": "WORKER_VERSION"},
             "observability": {"enabled": False},
         }

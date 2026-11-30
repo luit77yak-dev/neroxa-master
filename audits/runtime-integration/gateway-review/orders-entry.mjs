@@ -32,7 +32,8 @@ export default {
       const checkout = config.surface === "checkout";
       const route = checkout ? "/sandbox/checkout" : "/sandbox/webhook";
       const landing = checkout && request.method === "GET" && u.pathname === "/" && !u.search;
-      if (u.protocol !== "https:" || u.host !== config.host) return new Response(null, { status: 404 });
+      if (u.protocol !== "https:" || u.host !== config.host)
+        return new Response(null, { status: 404 });
       if (!landing && (request.method !== "POST" || u.pathname !== route))
         return new Response(null, { status: 404 });
       if (checkout) {
