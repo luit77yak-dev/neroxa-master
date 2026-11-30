@@ -60,6 +60,7 @@ BEGIN
    IF NOT isfinite(v_approved) OR v_approved<v_i.created_at-interval '5 minutes' OR v_approved>clock_timestamp()+interval '5 minutes' THEN RAISE EXCEPTION 'Provider approval timestamp mismatch' USING ERRCODE='22023'; END IF;
    v_order:=p_input->>'order_id'; v_payment:=p_input->>'payment_id';
    IF v_order IS DISTINCT FROM v_i.order_id OR v_order !~ '^ORD[0-9A-Z]{26}$' OR v_payment !~ '^PAY[0-9A-Z]{26}$' OR p_input->>'merchant_id' IS DISTINCT FROM v_i.merchant_id OR p_input->>'application_id' IS DISTINCT FROM v_i.application_id OR p_input->>'amount_cents' !~ '^[1-9][0-9]{0,11}$' OR (p_input->>'amount_cents')::bigint IS DISTINCT FROM v_i.amount_cents THEN RAISE EXCEPTION 'Orders proof mismatch' USING ERRCODE='22023'; END IF;
+   IF EXISTS(SELECT 1 FROM private.neroxa_orders_finance_holds_v1 WHERE intent_id=v_i.id) THEN RAISE EXCEPTION 'Orders financial review required' USING ERRCODE='22023'; END IF;
    IF v_i.state='CONFIRMED' THEN
      IF v_i.payment_id IS DISTINCT FROM v_payment OR v_i.approved_at IS DISTINCT FROM v_approved THEN RAISE EXCEPTION 'Conflicting confirmation' USING ERRCODE='22023'; END IF;
      RETURN jsonb_build_object('id',v_i.id,'billingId',v_bill,'mode','PRODUCTION','state','CONFIRMED','changed',false,'orderId',v_i.order_id,'paymentId',v_i.payment_id,'audit_id',v_i.audit_id);
@@ -96,12 +97,7 @@ BEGIN
    PERFORM pg_advisory_xact_lock(hashtextextended('NEROXA_MP_PAYMENT:'||v_payment,0));
    IF EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE gateway_provider='MERCADO_PAGO' AND gateway_payment_id=v_payment) THEN RAISE EXCEPTION 'Payment already allocated' USING ERRCODE='22023'; END IF;
    UPDATE public.neroxa_billing_records SET status='PAID',paid_at=v_approved,payment_method='MERCADO_PAGO',gateway_payment_id=v_payment,gateway_status='APPROVED' WHERE id=v_bill;
-   IF v_s.status='TRIAL' THEN
-     UPDATE public.neroxa_subscriptions SET status='ACTIVE' WHERE id=v_sub;
-   ELSE
-     v_next:=CASE WHEN v_c.billing_period='YEARLY' THEN (v_s.current_period_end+interval '1 year')::date ELSE (v_s.current_period_end+interval '1 month')::date END;
-     UPDATE public.neroxa_subscriptions SET status=CASE WHEN v_next<=v_today THEN 'PAST_DUE'::public.neroxa_subscription_status ELSE 'ACTIVE'::public.neroxa_subscription_status END,current_period_start=v_s.current_period_end,current_period_end=v_next WHERE id=v_sub;
-   END IF;
+   PERFORM private.neroxa_advance_paid_period_v1(v_sub,v_bill);
    INSERT INTO public.neroxa_audit_logs(actor_id,organization_id,action,resource_type,resource_id,details)
      VALUES(NULL,v_s.organization_id,'GATEWAY_PAYMENT_CONFIRMED','BILLING_RECORD',v_bill,jsonb_build_object('source','ORDERS_SERVICE','intent_id',v_i.id,'status','PAID')) RETURNING id INTO v_audit;
    IF v_audit IS NULL THEN RAISE EXCEPTION 'Missing payment audit'; END IF;

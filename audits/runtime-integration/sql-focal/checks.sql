@@ -2,7 +2,7 @@
 DO $$
 DECLARE f text; role_name text;
 BEGIN
- FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_process_renewal_core_v1(uuid,uuid)','private.neroxa_billing_cron_batch_core_v1()','private.neroxa_billing_cron_tick_v1()','private.neroxa_gateway_core_v1(text,text,jsonb)','private.neroxa_gateway_service_v1(text,jsonb)','private.neroxa_orders_live_core_v1(text,jsonb)','private.neroxa_orders_test_core_v1(text,jsonb)','private.neroxa_orders_test_service_v1(text,jsonb)','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)','private.neroxa_master_operations_v1(text,jsonb)','private.neroxa_master_domains_v1(text,jsonb)']) LOOP
+ FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_process_renewal_core_v1(uuid,uuid)','private.neroxa_billing_cron_batch_core_v1()','private.neroxa_billing_cron_tick_v1()','private.neroxa_gateway_core_v1(text,text,jsonb)','private.neroxa_gateway_service_v1(text,jsonb)','private.neroxa_advance_paid_period_v1(uuid,uuid)','private.neroxa_orders_reverse_core_v1(jsonb)','private.neroxa_orders_hold_guard_v1()','private.neroxa_orders_live_core_v1(text,jsonb)','private.neroxa_orders_test_core_v1(text,jsonb)','private.neroxa_orders_test_service_v1(text,jsonb)','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)','private.neroxa_master_operations_v1(text,jsonb)','private.neroxa_master_domains_v1(text,jsonb)']) LOOP
   FOR role_name IN SELECT unnest(ARRAY['anon','authenticated','service_role','neroxa_commercial_runtime','neroxa_commercial_admin_runtime','neroxa_commercial_master_runtime']) LOOP
    IF has_function_privilege(role_name,f,'EXECUTE') THEN RAISE EXCEPTION 'Unexpected grant % %',role_name,f; END IF;
   END LOOP;
@@ -148,6 +148,23 @@ BEGIN
    IF live_receipt->>'changed' IS DISTINCT FROM 'true' OR live_receipt->>'state' IS DISTINCT FROM 'CONFIRMED' OR NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND status='PAID' AND gateway_payment_id=live_payment AND paid_at=live_stamp::timestamptz) OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='ACTIVE') OR NOT EXISTS(SELECT 1 FROM public.neroxa_audit_logs WHERE id=(live_receipt->>'audit_id')::uuid AND action='GATEWAY_PAYMENT_CONFIRMED') THEN RAISE EXCEPTION 'Orders atomic confirmation failed'; END IF;
    IF private.neroxa_orders_live_core_v1('confirm',live_proof)->>'changed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'Orders live replay changed state'; END IF;
    PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm'',%L::jsonb)',live_proof||'{"payment_id":"PAY01J67CQQH5904WDBVZEM4JMEP4"}'));
+   DECLARE reversal_proof jsonb; reversal_receipt jsonb; why text;
+   BEGIN
+     reversal_proof:=(live_proof-'approved_at');
+     FOREACH why IN ARRAY ARRAY['FULL_REFUND','PARTIAL_REFUND','CHARGEBACK'] LOOP
+       BEGIN
+         PERFORM public.expect_denied(format('SELECT private.neroxa_orders_reverse_core_v1(%L::jsonb)',reversal_proof||jsonb_build_object('reason',why,'application_id','999')));
+         reversal_receipt:=private.neroxa_orders_reverse_core_v1(reversal_proof||jsonb_build_object('reason',why));
+         IF reversal_receipt->>'changed' IS DISTINCT FROM 'true' OR NOT EXISTS(SELECT 1 FROM private.neroxa_orders_finance_holds_v1 WHERE intent_id=live_intent AND reason=why) OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='PAUSED') OR NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND paid_at=live_stamp::timestamptz AND status::text=CASE WHEN why='FULL_REFUND' THEN 'REFUNDED' ELSE 'PAID' END) THEN RAISE EXCEPTION 'Reversal hold mismatch'; END IF;
+         IF private.neroxa_orders_reverse_core_v1(reversal_proof||jsonb_build_object('reason',why))->>'changed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'Reversal replay mutated'; END IF;
+         PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm'',%L::jsonb)',live_proof));
+         PERFORM public.expect_denied(format('UPDATE public.neroxa_subscriptions SET status=''ACTIVE'' WHERE id=%L',sub));
+         RAISE EXCEPTION 'Reversal scope rollback' USING ERRCODE='P9998';
+       EXCEPTION WHEN SQLSTATE 'P9998' THEN NULL;
+       END;
+     END LOOP;
+   END;
+   RAISE NOTICE 'ORDERS_REVERSAL_HOLD=PASS; REFUND=PASS; PARTIAL=PASS; CHARGEBACK=PASS; REPLAY_DENIED=PASS; NO_AUTO_REACTIVATION=PASS';
    RAISE EXCEPTION 'Synthetic scope rollback' USING ERRCODE='P9999';
  EXCEPTION WHEN SQLSTATE 'P9999' THEN NULL;
  END;
