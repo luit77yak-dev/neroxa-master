@@ -626,7 +626,10 @@ test("closed HTTP composition resolves capability then claims and attaches once"
 test("closed HTTP composition rejects foreign origin, extra fields and mixed binding", async () => {
   const { worker, request, env, calls } = httpReview();
   assert.equal((await worker.fetch(request({}, "https://foreign.invalid"), env)).status, 403);
-  assert.equal((await worker.fetch(request({ token: "b".repeat(64), amount: 1 }), env)).status, 503);
+  assert.equal(
+    (await worker.fetch(request({ token: "b".repeat(64), amount: 1 }), env)).status,
+    503,
+  );
   const mixed = { ...env, MASTER_HYPERDRIVE: {} };
   assert.equal((await worker.fetch(request(), mixed)).status, 503);
   assert.deepEqual(calls, []);

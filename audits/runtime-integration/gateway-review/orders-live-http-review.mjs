@@ -151,8 +151,7 @@ export function createOrdersLiveHttpReview({
           authorize,
           transaction,
         };
-        if (!checkout)
-          return createOrdersLiveWebhookReview({ ...shared, host: c.host })(request);
+        if (!checkout) return createOrdersLiveWebhookReview({ ...shared, host: c.host })(request);
         const authorizeInvoice = async () => {
           const receipt = await transaction(
             "resolve",
