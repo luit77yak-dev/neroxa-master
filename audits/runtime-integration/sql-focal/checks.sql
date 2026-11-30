@@ -137,6 +137,8 @@ BEGIN
    PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''claim'',%L::jsonb)',jsonb_build_object('id',live_intent)));
    PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''attach'',%L::jsonb)',jsonb_build_object('id',live_intent,'order_id',replace(live_order,'ORD','ORDTST'))));
    PERFORM private.neroxa_orders_live_core_v1('attach',jsonb_build_object('id',live_intent,'order_id',live_order));
+   live_receipt:=private.neroxa_orders_live_core_v1('read',jsonb_build_object('id',live_intent));
+   IF live_receipt->>'state' IS DISTINCT FROM 'READY' OR live_receipt->>'orderId' IS DISTINCT FROM live_order OR NOT (live_receipt ? 'paymentId') OR live_receipt->'paymentId' IS DISTINCT FROM 'null'::jsonb THEN RAISE EXCEPTION 'Orders read exposed an unconfirmed payment'; END IF;
    live_stamp:=to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
    live_proof:=jsonb_build_object('id',live_intent,'order_id',live_order,'payment_id',live_payment,'merchant_id','456','application_id','789','amount_cents',9900,'approved_at',live_stamp);
    PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm'',%L::jsonb)',live_proof-'approved_at'));
@@ -147,6 +149,8 @@ BEGIN
    live_receipt:=private.neroxa_orders_live_core_v1('confirm',live_proof);
    IF live_receipt->>'changed' IS DISTINCT FROM 'true' OR live_receipt->>'state' IS DISTINCT FROM 'CONFIRMED' OR NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND status='PAID' AND gateway_payment_id=live_payment AND paid_at=live_stamp::timestamptz) OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='ACTIVE') OR NOT EXISTS(SELECT 1 FROM public.neroxa_audit_logs WHERE id=(live_receipt->>'audit_id')::uuid AND action='GATEWAY_PAYMENT_CONFIRMED') THEN RAISE EXCEPTION 'Orders atomic confirmation failed'; END IF;
    IF private.neroxa_orders_live_core_v1('confirm',live_proof)->>'changed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'Orders live replay changed state'; END IF;
+   live_receipt:=private.neroxa_orders_live_core_v1('read',jsonb_build_object('id',live_intent));
+   IF live_receipt->>'state' IS DISTINCT FROM 'CONFIRMED' OR live_receipt->>'orderId' IS DISTINCT FROM live_order OR live_receipt->>'paymentId' IS DISTINCT FROM live_payment THEN RAISE EXCEPTION 'Orders confirmed payment readback failed'; END IF;
    PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm'',%L::jsonb)',live_proof||'{"payment_id":"PAY01J67CQQH5904WDBVZEM4JMEP4"}'));
    DECLARE reversal_proof jsonb; reversal_receipt jsonb; why text;
    BEGIN

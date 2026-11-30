@@ -104,6 +104,9 @@ BEGIN
    UPDATE private.neroxa_orders_live_intents_v1 SET state='CONFIRMED',payment_id=v_payment,approved_at=v_approved,observed_at=clock_timestamp(),audit_id=v_audit WHERE id=v_i.id RETURNING * INTO v_i;
    RETURN jsonb_build_object('id',v_i.id,'billingId',v_bill,'mode','PRODUCTION','state','CONFIRMED','changed',true,'orderId',v_i.order_id,'paymentId',v_i.payment_id,'audit_id',v_audit);
  END IF;
+ IF p_operation='read' THEN
+   RETURN jsonb_build_object('id',v_i.id,'billingId',v_bill,'amountCents',v_i.amount_cents,'currency','BRL','mode','PRODUCTION','state',v_i.state,'orderId',v_i.order_id,'merchantId',v_i.merchant_id,'applicationId',v_i.application_id,'paymentId',v_i.payment_id);
+ END IF;
  RETURN jsonb_build_object('id',v_i.id,'billingId',v_bill,'amountCents',v_i.amount_cents,'currency','BRL','mode','PRODUCTION','state',v_i.state,'orderId',v_i.order_id,'merchantId',v_i.merchant_id,'applicationId',v_i.application_id);
 END
 $core$;
