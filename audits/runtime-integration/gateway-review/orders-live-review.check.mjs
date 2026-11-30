@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
-import { createOrdersLiveReviewAdapter } from "./orders-live-review.mjs";
+import { createOrdersLiveReviewAdapter, reviewAccountMoneyApproval } from "./orders-live-review.mjs";
 
 const id = "ORD01KS5AJ6HTK2HRQ3XJ3C2JCKP9";
 const paymentId = "PAY01J67CQQH5904WDBVZEM4JMEP3";
@@ -204,4 +204,41 @@ test("chargeback evidence is review only and cannot reactivate", async () => {
   const proof = await fixture(patch).adapter.observeOrder(url, headers(), load);
   assert.equal(proof.reason, "CHARGEBACK");
   assert.equal(proof.state, "REVERSAL_REVIEW");
+});
+
+test("account money settlement matches only the exact accredited payment", async () => {
+  const proof = await fixture().adapter.observeOrder(url, headers(), load);
+  const row = {
+    TRANSACTION_TYPE: "SETTLEMENT",
+    SOURCE_ID: paymentId,
+    ORDER_MP: id,
+    EXTERNAL_REFERENCE: intent.id,
+    USER_ID: "456",
+    APPLICATION_ID: "789",
+    TRANSACTION_CURRENCY: "BRL",
+    TRANSACTION_AMOUNT: "99.00",
+    SETTLEMENT_DATE: "2026-05-28T09:00:00-0300",
+  };
+  const evidence = reviewAccountMoneyApproval(proof, row);
+  assert.equal(evidence.state, "REPORT_APPROVAL_MATCH_REVIEW");
+  assert.equal(evidence.approvedAt, "2026-05-28T12:00:00.000Z");
+  assert.equal(evidence.approvalSource, "ACCOUNT_MONEY_SETTLEMENT_DATE");
+  assert.equal(evidence.paymentId, paymentId);
+  for (const patch of [
+    { TRANSACTION_TYPE: "CHARGEBACK" },
+    { SOURCE_ID: "12345" },
+    { ORDER_MP: "another" },
+    { EXTERNAL_REFERENCE: "another" },
+    { USER_ID: "999" },
+    { APPLICATION_ID: "999" },
+    { TRANSACTION_CURRENCY: "USD" },
+    { TRANSACTION_AMOUNT: "98.00" },
+    { SETTLEMENT_DATE: undefined },
+    { SETTLEMENT_DATE: "2026-02-30T09:00:00Z" },
+    { SETTLEMENT_DATE: "2026-05-28T24:00:00Z" },
+    { SETTLEMENT_DATE: "2026-05-28T09:00:00" },
+  ]) {
+    assert.throws(() => reviewAccountMoneyApproval(proof, { ...row, ...patch }));
+  }
+  assert.throws(() => reviewAccountMoneyApproval({ ...proof, state: "REVERSAL_REVIEW" }, row));
 });

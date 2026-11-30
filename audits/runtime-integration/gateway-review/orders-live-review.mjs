@@ -31,6 +31,57 @@ function intentCheck(x) {
     deny();
 }
 
+// REVIEW ONLY: compare one normalized provider report row to a freshly verified Orders proof.
+// The caller must independently authenticate the report source; a matching row is not authorization.
+export function reviewAccountMoneyApproval(proof, row) {
+  intentCheck({
+    id: proof?.intentId,
+    billingId: proof?.billingId,
+    mode: "PRODUCTION",
+    currency: "BRL",
+    amountCents: proof?.amountCents,
+  });
+  if (
+    proof.state !== "ACCREDITED_TIMESTAMP_UNVERIFIED" ||
+    !liveOrder.test(proof.orderId ?? "") ||
+    !pay.test(proof.paymentId ?? "") ||
+    !numeric.test(proof.merchantId ?? "") ||
+    !numeric.test(proof.applicationId ?? "") ||
+    row?.TRANSACTION_TYPE !== "SETTLEMENT" ||
+    row.SOURCE_ID !== proof.paymentId ||
+    row.ORDER_MP !== proof.orderId ||
+    row.EXTERNAL_REFERENCE !== proof.intentId ||
+    row.USER_ID !== proof.merchantId ||
+    row.APPLICATION_ID !== proof.applicationId ||
+    row.TRANSACTION_CURRENCY !== "BRL" ||
+    amount(row.TRANSACTION_AMOUNT) !== proof.amountCents
+  )
+    deny();
+
+  const stamp = row.SETTLEMENT_DATE;
+  if (
+    typeof stamp !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:?\d{2})$/.test(stamp)
+  )
+    deny();
+  const day = stamp.slice(0, 10);
+  const calendar = new Date(day + "T00:00:00Z");
+  const parsed = new Date(stamp.replace(/([+-]\d{2})(\d{2})$/, "$1:$2"));
+  if (
+    !Number.isFinite(calendar.getTime()) ||
+    calendar.toISOString().slice(0, 10) !== day ||
+    !Number.isFinite(parsed.getTime()) ||
+    Number(stamp.slice(11, 13)) > 23
+  )
+    deny();
+  return {
+    ...proof,
+    state: "REPORT_APPROVAL_MATCH_REVIEW",
+    approvedAt: parsed.toISOString(),
+    approvalSource: "ACCOUNT_MONEY_SETTLEMENT_DATE",
+  };
+}
+
 export function createOrdersLiveReviewAdapter({
   accessToken,
   credentialSha256,
