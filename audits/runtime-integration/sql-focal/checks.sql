@@ -2,7 +2,7 @@
 DO $$
 DECLARE f text; role_name text;
 BEGIN
- FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_process_renewal_core_v1(uuid,uuid)','private.neroxa_billing_cron_batch_core_v1()','private.neroxa_billing_cron_tick_v1()','private.neroxa_gateway_core_v1(text,text,jsonb)','private.neroxa_gateway_service_v1(text,jsonb)','private.neroxa_orders_test_core_v1(text,jsonb)','private.neroxa_orders_test_service_v1(text,jsonb)','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)','private.neroxa_master_operations_v1(text,jsonb)','private.neroxa_master_domains_v1(text,jsonb)']) LOOP
+ FOR f IN SELECT unnest(ARRAY['private.neroxa_master_onboarding_v1(text,jsonb)','private.neroxa_master_sales_v1(text,jsonb)','private.neroxa_master_finance_v1(text,jsonb)','private.neroxa_process_renewal_core_v1(uuid,uuid)','private.neroxa_billing_cron_batch_core_v1()','private.neroxa_billing_cron_tick_v1()','private.neroxa_gateway_core_v1(text,text,jsonb)','private.neroxa_gateway_service_v1(text,jsonb)','private.neroxa_orders_live_core_v1(text,jsonb)','private.neroxa_orders_test_core_v1(text,jsonb)','private.neroxa_orders_test_service_v1(text,jsonb)','private.neroxa_issue_customer_link_v1(text,jsonb)','private.neroxa_customer_link_v1(text,jsonb)','private.neroxa_master_operations_v1(text,jsonb)','private.neroxa_master_domains_v1(text,jsonb)']) LOOP
   FOR role_name IN SELECT unnest(ARRAY['anon','authenticated','service_role','neroxa_commercial_runtime','neroxa_commercial_admin_runtime','neroxa_commercial_master_runtime']) LOOP
    IF has_function_privilege(role_name,f,'EXECUTE') THEN RAISE EXCEPTION 'Unexpected grant % %',role_name,f; END IF;
   END LOOP;
@@ -124,6 +124,35 @@ BEGIN
    IF observed->>'state' IS DISTINCT FROM 'OBSERVED' OR observed->>'changed' IS DISTINCT FROM 'true' OR NOT EXISTS(SELECT 1 FROM private.neroxa_orders_test_intents_v1 WHERE id=intent AND observed_at IS NOT NULL) OR NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND status='PENDING' AND gateway_provider IS NULL) OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='TRIAL') THEN RAISE EXCEPTION 'Orders observation leaked or failed'; END IF;
    IF private.neroxa_orders_test_core_v1('observe',proof)->>'changed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'Orders replay changed state'; END IF;
  END;
+ -- Production-shaped Orders proof is synthetic and rolled back before manual finance.
+ DECLARE live_intent uuid; live_proof jsonb; live_receipt jsonb; live_stamp text; live_order text:='ORD01KS5AJ6HTK2HRQ3XJ3C2JCKP9'; live_payment text:='PAY01J67CQQH5904WDBVZEM4JMEP3';
+ BEGIN
+   live_receipt:=private.neroxa_orders_live_core_v1('reserve',jsonb_build_object('billing_id',token,'merchant_id','456','application_id','789'));
+   live_intent:=(live_receipt->>'id')::uuid;
+   IF live_receipt->>'mode' IS DISTINCT FROM 'PRODUCTION' OR live_receipt->>'amountCents' IS DISTINCT FROM '9900' THEN RAISE EXCEPTION 'Live-shaped reserve mismatch'; END IF;
+   UPDATE public.neroxa_platform_members SET role='FINANCE' WHERE user_id=auth.uid();
+   PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(''register-payment'',%L::jsonb)',jsonb_build_object('id',token,'method','PIX','reference','DENIED')));
+   PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(''cancel-billing'',%L::jsonb)',jsonb_build_object('id',token)));
+   PERFORM private.neroxa_orders_live_core_v1('claim',jsonb_build_object('id',live_intent));
+   PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''claim'',%L::jsonb)',jsonb_build_object('id',live_intent)));
+   PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''attach'',%L::jsonb)',jsonb_build_object('id',live_intent,'order_id',replace(live_order,'ORD','ORDTST'))));
+   PERFORM private.neroxa_orders_live_core_v1('attach',jsonb_build_object('id',live_intent,'order_id',live_order));
+   live_stamp:=to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
+   live_proof:=jsonb_build_object('id',live_intent,'order_id',live_order,'payment_id',live_payment,'merchant_id','456','application_id','789','amount_cents',9900,'approved_at',live_stamp);
+   PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm'',%L::jsonb)',live_proof-'approved_at'));
+   PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm'',%L::jsonb)',live_proof||'{"amount_cents":9800}'));
+   PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm'',%L::jsonb)',live_proof||'{"application_id":"999"}'));
+   PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm'',%L::jsonb)',live_proof||'{"merchant_id":"999"}'));
+   PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm'',%L::jsonb)',live_proof||'{"approved_at":"2000-01-01T00:00:00Z"}'));
+   live_receipt:=private.neroxa_orders_live_core_v1('confirm',live_proof);
+   IF live_receipt->>'changed' IS DISTINCT FROM 'true' OR live_receipt->>'state' IS DISTINCT FROM 'CONFIRMED' OR NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND status='PAID' AND gateway_payment_id=live_payment AND paid_at=live_stamp::timestamptz) OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='ACTIVE') OR NOT EXISTS(SELECT 1 FROM public.neroxa_audit_logs WHERE id=(live_receipt->>'audit_id')::uuid AND action='GATEWAY_PAYMENT_CONFIRMED') THEN RAISE EXCEPTION 'Orders atomic confirmation failed'; END IF;
+   IF private.neroxa_orders_live_core_v1('confirm',live_proof)->>'changed' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'Orders live replay changed state'; END IF;
+   PERFORM public.expect_denied(format('SELECT private.neroxa_orders_live_core_v1(''confirm'',%L::jsonb)',live_proof||'{"payment_id":"PAY01J67CQQH5904WDBVZEM4JMEP4"}'));
+   RAISE EXCEPTION 'Synthetic scope rollback' USING ERRCODE='P9999';
+ EXCEPTION WHEN SQLSTATE 'P9999' THEN NULL;
+ END;
+ IF NOT EXISTS(SELECT 1 FROM public.neroxa_billing_records WHERE id=token AND status='PENDING' AND gateway_provider IS NULL) OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE id=sub AND status='TRIAL') OR EXISTS(SELECT 1 FROM private.neroxa_orders_live_intents_v1 WHERE billing_id=token) THEN RAISE EXCEPTION 'Orders synthetic rollback failed'; END IF;
+ RAISE NOTICE 'ORDERS_LIVE_SYNTHETIC_ATOMIC=PASS; TEST_ID_DENIED=PASS; MANUAL_CONFLICT_DENIED=PASS; EXACT_PROOF=PASS; REPLAY_NOOP=PASS; ROLLBACK=PASS';
  RAISE NOTICE 'ORDERS_LEDGER=PASS; TEST_ONLY=PASS; CLAIM_ONCE=PASS; REPLAY_NOOP=PASS; FINANCE_UNCHANGED=PASS';
  RAISE NOTICE 'GATEWAY_RESERVATION=PASS; CLAIM_ONCE=PASS; SANDBOX_NO_FINANCE_WRITE=PASS; GATEWAY_REPLAY=PASS; SYNTHETIC_ATOMIC_PAYMENT=PASS';
  PERFORM public.expect_denied(format('SELECT private.neroxa_master_finance_v1(%L,%L::jsonb)','register-payment',jsonb_build_object('id',token,'method','PIX','reference','SYNTHETIC')));
