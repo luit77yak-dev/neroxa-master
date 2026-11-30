@@ -1,4 +1,4 @@
-"""Stage exactly two new, closed sandbox Workers. No provider secret, permit or public URL."""
+"""Replace only the two pinned closed Orders sandbox versions. No new secret, permit or public URL."""
 import base64
 import hashlib
 import json
@@ -22,6 +22,8 @@ APP = "31433a2b-6e48-4f54-b55e-9a20f0b807e7"
 AUDIENCE = "c2fd0d0b417ee9d94f243a97fb76c51afc98077f3b5c543fd68b154b0f7a354c"
 SUBJECT = "287ac347-0f8f-52dc-8538-08b826d3fbc9"
 HD = {"checkout": "f7281054ecd04324a51a788a12fcd01a", "webhook": "5689662ed5c14b9eb8f9f333a77b6686"}
+BASELINE = {"checkout": "a72fc9be-a87b-4a97-9925-4ee8ef06a659", "webhook": "04e25962-7d63-4da1-ab26-c0d3d34e5cd3"}
+EXPECTED_SECRET_NAMES = {"ORDERS_TEST_ACCESS_TOKEN"}
 TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "")
 
 
@@ -85,7 +87,15 @@ def preflight():
     require(TOKEN, "TOKEN_MISSING")
     require(os.environ.get("GITHUB_ACTOR") == "dev-luizt5" and os.environ.get("GITHUB_TRIGGERING_ACTOR") == "dev-luizt5", "REVIEWER_REQUIRED")
     scripts = cf("/workers/scripts")
-    require(not any(x["id"] in {name(s) for s in HD} for x in scripts), "EXISTING_WORKER_INSPECT_NO_RETRY")
+    require({x["id"] for x in scripts if x["id"] in {name(s) for s in HD}} == {name(s) for s in HD}, "EXACT_SANDBOX_WORKERS_REQUIRED")
+    for surface in HD:
+        script = "/workers/scripts/" + name(surface)
+        closed = cf(script + "/subdomain")
+        require(closed.get("enabled") is False and closed.get("previews_enabled") is False, "SANDBOX_URL_NOT_CLOSED")
+        versions = cf(script + "/deployments")["deployments"][0]["versions"]
+        require(versions == [{"version_id": BASELINE[surface], "percentage": 100}], "BASELINE_CHANGED_INSPECT_NO_RETRY")
+        require({x["name"] for x in cf(script + "/secrets")} == EXPECTED_SECRET_NAMES, "SECRET_METADATA_CHANGED_INSPECT")
+    require(not any(x.get("service") in {name(s) for s in HD} for x in cf("/workers/domains")), "SANDBOX_CUSTOM_DOMAIN_PRESENT")
     require(cf("/workers/subdomain")["subdomain"] == "luit77yak", "SUBDOMAIN_MISMATCH")
     app = cf("/access/apps/" + APP)
     require(app["domain"] == host("checkout") and app["aud"] == AUDIENCE and app["type"] == "self_hosted" and app["session_duration"] == "15m" and app["http_only_cookie_attribute"] is True and app["same_site_cookie_attribute"] == "lax", "ACCESS_APP_MISMATCH")
@@ -132,8 +142,8 @@ def prepare(out, tools, keys):
             "host": host(surface),
             "billingId": "4bc7c033-9d09-4627-aff7-f7feed2dcc61",
             "merchantId": "3889434290",
-            "applicationId": "3706809251080376",
-            "credentialSha256": "0f1f95f6a2d83e366ab18918f20b5f266dafd4dc644dc56d11fe701676e084f6",
+            "applicationId": "441409778419861",
+            "credentialSha256": "f4497df17aa13c313c6f31a9adc037021fdcf2cbf7ee4d8c6d8c5d6c21d3682b",
             "accessSubject": SUBJECT if surface == "checkout" else "",
             "access": {"issuer": ISSUER, "audience": AUDIENCE, "keys": keys if surface == "checkout" else []},
             "admission": {"publicKey": KEY, "keyId": KEY_ID},
@@ -181,18 +191,18 @@ def main():
     for surface, root, artifact in plans:
         command(root, tools, ["--dry-run", "--outdir", "dry-run"])
         print(surface.upper() + "_BUNDLE_DRY_RUN=PASS", flush=True)
-    # Recheck absence of both exact names before the first cloud write.
+    # Recheck both exact closed baselines before replacing either version.
     preflight()
     for surface, root, artifact in plans:
         command(root, tools, [], credential=True)
         script = "/workers/scripts/" + name(surface)
         closed = cf(script + "/subdomain")
         require(closed.get("enabled") is False and closed.get("previews_enabled") is False, "PUBLIC_URL_NOT_CLOSED")
-        require(cf(script + "/secrets") == [], "UNEXPECTED_SECRETS")
+        require({x["name"] for x in cf(script + "/secrets")} == EXPECTED_SECRET_NAMES, "SECRET_METADATA_CHANGED_INSPECT")
         versions = cf(script + "/deployments")["deployments"][0]["versions"]
-        require(len(versions) == 1 and versions[0]["percentage"] == 100, "VERSION_UNEXPECTED")
+        require(len(versions) == 1 and versions[0]["percentage"] == 100 and versions[0]["version_id"] != BASELINE[surface], "VERSION_UNEXPECTED")
         print(json.dumps({"surface": surface, "host": host(surface), "artifactId": artifact, "closedVersion": versions[0]["version_id"]}), flush=True)
-    print("ORDERS_CLOSED_STAGE=PASS; SECRETS=NONE; PERMITS=NONE; PUBLIC_ROUTES=NONE; PAYMENT=NO", flush=True)
+    print("ORDERS_CLOSED_RESTAGE=PASS; SECRET_VALUES_NOT_VERIFIED; PERMITS_CREATED=NO; PUBLIC_ROUTES=NONE; PAYMENT=NO", flush=True)
 
 
 if __name__ == "__main__":
