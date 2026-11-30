@@ -256,3 +256,68 @@ test("diagnostics identify failed provider identity without leaking exception co
   assert.ok(labels.every((label) => /^ORDERS_DIAG_[A-Z_]+$/.test(label)));
   assert.deepEqual(calls, []);
 });
+
+test("accepts actual empty byte stream with pinned origin and authorized subject", async () => {
+  const { worker, calls } = fixture("checkout");
+  const request = new Request("https://" + host + "/sandbox/checkout", {
+    method: "POST",
+    headers: { Origin: "https://" + host, "Content-Length": "0" },
+    body: "",
+  });
+  assert.notEqual(request.body, null);
+  assert.equal((await worker.fetch(request, env)).status, 200);
+  assert.equal(calls.filter((x) => x === "POST").length, 1);
+});
+
+test("rejects missing, null and foreign origins before provider or DB access", async () => {
+  for (const origin of [undefined, "null", "https://foreign.invalid"]) {
+    const labels = [];
+    const { worker, calls } = fixture("checkout", { diagnose: (label) => labels.push(label) });
+    const request = new Request("https://" + host + "/sandbox/checkout", {
+      method: "POST",
+      headers: origin === undefined ? {} : { Origin: origin },
+    });
+    assert.equal((await worker.fetch(request, env)).status, 400);
+    assert.equal(labels.at(-1), "ORDERS_DIAG_REJECT_ORIGIN");
+    assert.deepEqual(calls, []);
+  }
+});
+
+test("rejects nonempty body even when Content-Length claims zero", async () => {
+  const labels = [];
+  const { worker, calls } = fixture("checkout", { diagnose: (label) => labels.push(label) });
+  const request = new Request("https://" + host + "/sandbox/checkout", {
+    method: "POST",
+    headers: { Origin: "https://" + host, "Content-Length": "0" },
+    body: "x",
+  });
+  assert.equal((await worker.fetch(request, env)).status, 400);
+  assert.equal(labels.at(-1), "ORDERS_DIAG_REJECT_BODY");
+  assert.deepEqual(calls, []);
+});
+
+test("rejects checkout query parameters with distinct diagnostic", async () => {
+  const labels = [];
+  const { worker, calls } = fixture("checkout", { diagnose: (label) => labels.push(label) });
+  const request = new Request("https://" + host + "/sandbox/checkout?amount=1", {
+    method: "POST",
+    headers: { Origin: "https://" + host },
+  });
+  assert.equal((await worker.fetch(request, env)).status, 400);
+  assert.equal(labels.at(-1), "ORDERS_DIAG_REJECT_QUERY");
+  assert.deepEqual(calls, []);
+});
+
+test("rejects stalled body without indefinite read or provider access", async () => {
+  const labels = [];
+  const { worker, calls } = fixture("checkout", { diagnose: (label) => labels.push(label) });
+  const request = new Request("https://" + host + "/sandbox/checkout", {
+    method: "POST",
+    headers: { Origin: "https://" + host },
+    body: new ReadableStream({ pull() {} }),
+    duplex: "half",
+  });
+  assert.equal((await worker.fetch(request, env)).status, 400);
+  assert.equal(labels.at(-1), "ORDERS_DIAG_REJECT_BODY");
+  assert.deepEqual(calls, []);
+});

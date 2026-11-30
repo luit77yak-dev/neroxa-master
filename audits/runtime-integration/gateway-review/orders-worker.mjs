@@ -15,6 +15,32 @@ const reply = (value, status = 200) =>
   Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 const denied = () => reply({ error: "Operação de teste não confirmada." }, 503);
 
+// An HTTP POST may expose a zero-byte stream instead of a null body.
+// Never accept user input or buffer an unbounded body. Fail closed on a stalled stream.
+async function emptyCheckoutBody(request) {
+  const length = request.headers.get("Content-Length");
+  if (length !== null && length !== "0") return false;
+  if (request.body === null) return true;
+  if (request.bodyUsed || request.body.locked) return false;
+  const reader = request.body.getReader();
+  let timer;
+  try {
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(null), 2000);
+    });
+    for (let i = 0; i < 16; i++) {
+      const chunk = await Promise.race([reader.read(), timeout]);
+      if (!chunk) return false;
+      if (chunk.done) return true;
+      if (!(chunk.value instanceof Uint8Array) || chunk.value.byteLength !== 0) return false;
+    }
+    return false;
+  } finally {
+    clearTimeout(timer);
+    void reader.cancel().catch(() => {});
+  }
+}
+
 export function createOrdersSandboxWorker({
   config,
   authorizeVersion,
@@ -88,15 +114,29 @@ export function createOrdersSandboxWorker({
         if (checkout) {
           // The reviewed artifact pins one synthetic invoice and one Access subject.
           // No browser price, ID, merchant, environment or redirect parameter.
-          if (u.search || request.body || request.headers.get("Origin") !== u.origin)
+          if (u.search) {
+            step("REJECT_QUERY");
             return reply({}, 400);
+          }
+          if (request.headers.get("Origin") !== u.origin) {
+            step("REJECT_ORIGIN");
+            return reply({}, 400);
+          }
+          step("ACCESS_SUBJECT");
           const actor = await verifyAccess(request.headers.get("Cf-Access-Jwt-Assertion"));
           if (
             !c.accessSubject ||
             actor?.subject !== c.accessSubject ||
             !(actor.expiresAtMs > now())
-          )
+          ) {
+            step("REJECT_ACCESS_SUBJECT");
             return reply({}, 403);
+          }
+          step("CHECKOUT_EMPTY_BODY");
+          if (!(await emptyCheckoutBody(request))) {
+            step("REJECT_BODY");
+            return reply({}, 400);
+          }
         }
         // Orders notification URL is configured in the application panel, not in the POST.
         step("CREDENTIAL_CONFIG");

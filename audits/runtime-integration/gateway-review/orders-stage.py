@@ -22,7 +22,7 @@ APP = "31433a2b-6e48-4f54-b55e-9a20f0b807e7"
 AUDIENCE = "c2fd0d0b417ee9d94f243a97fb76c51afc98077f3b5c543fd68b154b0f7a354c"
 SUBJECT = "287ac347-0f8f-52dc-8538-08b826d3fbc9"
 HD = {"checkout": "f7281054ecd04324a51a788a12fcd01a", "webhook": "5689662ed5c14b9eb8f9f333a77b6686"}
-BASELINE = {"checkout": "f48b6b90-1294-4d54-9891-6a02f4dae305", "webhook": "0e2d4065-887f-481f-b905-d588da890045"}
+BASELINE = {"checkout": "0bea6814-982b-49cc-b6c3-0c3c26f1dc1c", "webhook": "e6e26042-ddf1-400d-a450-c9d9e12b445b"}
 EXPECTED_SECRET_NAMES = {"checkout": {"ORDERS_TEST_ACCESS_TOKEN"}, "webhook": {"ORDERS_TEST_ACCESS_TOKEN", "ORDERS_TEST_WEBHOOK_SECRET"}}
 TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "")
 
