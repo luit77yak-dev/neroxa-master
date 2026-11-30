@@ -139,10 +139,17 @@ export function createOrdersTestAdapter({
       intent.id,
     );
     scope(order, intent);
+    return unpaidCheckout(order);
+  }
+
+  function unpaidCheckout(order) {
+    // Actual created Orders omit status_detail, total_paid_amount and transactions.
+    // Missing payment evidence is never treated as a paid order.
     if (
       order.status !== "created" ||
-      order.status_detail !== "created" ||
-      amount(order.total_paid_amount) !== 0
+      (order.status_detail !== undefined && order.status_detail !== "created") ||
+      (order.total_paid_amount !== undefined && amount(order.total_paid_amount) !== 0) ||
+      order.transactions !== undefined
     )
       deny();
     const u = new URL(order.checkout_url);
@@ -157,6 +164,15 @@ export function createOrdersTestAdapter({
     )
       deny();
     return { orderId: order.id, checkoutUrl: u.href };
+  }
+
+  async function recoverOrder(intent, id) {
+    intentCheck(intent);
+    if (!testOrder.test(id ?? "")) deny();
+    const order = await request("/v1/orders/" + id, "GET");
+    scope(order, intent);
+    if (order.id !== id || order.capture_mode !== "automatic_async") deny();
+    return unpaidCheckout(order);
   }
 
   async function verifyNotification(url, headers) {
@@ -230,5 +246,5 @@ export function createOrdersTestAdapter({
     };
   }
 
-  return { createOrder, observeOrder, verifyTestAccount };
+  return { createOrder, recoverOrder, observeOrder, verifyTestAccount };
 }

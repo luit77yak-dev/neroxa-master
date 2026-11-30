@@ -176,3 +176,40 @@ test("redirects are never followed and checkout does not need the webhook secret
   await assert.rejects(redirected.adapter.createOrder(intent));
   assert.deepEqual(seen, ["https://api.mercadolibre.com/users/me"]);
 });
+
+test("recover actual sparse created order using GET only", async () => {
+  const { adapter, calls } = fixture({
+    status: "created",
+    status_detail: undefined,
+    total_paid_amount: undefined,
+    transactions: undefined,
+    capture_mode: "automatic_async",
+    checkout_url: "https://www.mercadopago.com.br/checkout/v1/redirect?order_id=" + id,
+  });
+  assert.equal((await adapter.recoverOrder(intent, id)).orderId, id);
+  assert.deepEqual(calls.map((x) => x.opts.method), ["GET", "GET"]);
+});
+
+test("recovery rejects wrong identity, amount, paid or ambiguous order", async () => {
+  const created = {
+    status: "created",
+    status_detail: undefined,
+    total_paid_amount: undefined,
+    transactions: undefined,
+    capture_mode: "automatic_async",
+    checkout_url: "https://www.mercadopago.com.br/checkout/v1/redirect?order_id=" + id,
+  };
+  for (const patch of [
+    { integration_data: { application_id: "999" } },
+    { external_reference: "00000000-0000-4000-8000-000000000003" },
+    { total_amount: "98.00" },
+    { total_paid_amount: "99.00" },
+    { transactions: paid.transactions },
+    { status: "processed" },
+    { checkout_url: "https://other.invalid/" },
+  ]) {
+    const { adapter, calls } = fixture({ ...created, ...patch });
+    await assert.rejects(adapter.recoverOrder(intent, id));
+    assert.ok(calls.every((x) => x.opts.method === "GET"));
+  }
+});

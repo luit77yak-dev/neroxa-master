@@ -222,6 +222,34 @@ export function createOrdersSandboxWorker({
           // Do not reserve/claim a sandbox intent for an unverified credential.
           step("PROVIDER_IDENTITY");
           await gateway.verifyTestAccount();
+          if (c.recoveryIntentId || c.recoveryOrderId) {
+            // Recovery artifact pins the existing intent and provider order. No reserve,
+            // claim, new POST, alternate idempotency key or fallback to creation.
+            if (
+              !uuid.test(c.recoveryIntentId ?? "") ||
+              !/^ORDTST[0-9A-Z]{26}$/.test(c.recoveryOrderId ?? "")
+            )
+              return denied();
+            const intent = await dbCall("read", { id: c.recoveryIntentId }, (r) =>
+              isIntent(r, c.recoveryIntentId) &&
+              r.amountCents === 9900 &&
+              ((r.state === "CREATING" && r.orderId === null) ||
+                (r.state === "READY" && r.orderId === c.recoveryOrderId)),
+            );
+            await admission();
+            step("PROVIDER_RECOVER_GET");
+            const order = await gateway.recoverOrder(intent, c.recoveryOrderId);
+            await dbCall(
+              "attach",
+              { id: intent.id, order_id: order.orderId },
+              (r) =>
+                isIntent(r, intent.id, "READY") &&
+                r.amountCents === intent.amountCents &&
+                r.orderId === c.recoveryOrderId,
+            );
+            step("CHECKOUT_RECOVERED");
+            return reply({ mode: "TEST", checkoutUrl: order.checkoutUrl });
+          }
           const intent = await dbCall(
             "reserve",
             { billing_id: c.billingId, merchant_id: c.merchantId, application_id: c.applicationId },

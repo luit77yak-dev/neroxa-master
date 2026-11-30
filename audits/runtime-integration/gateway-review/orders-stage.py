@@ -22,7 +22,7 @@ APP = "31433a2b-6e48-4f54-b55e-9a20f0b807e7"
 AUDIENCE = "c2fd0d0b417ee9d94f243a97fb76c51afc98077f3b5c543fd68b154b0f7a354c"
 SUBJECT = "287ac347-0f8f-52dc-8538-08b826d3fbc9"
 HD = {"checkout": "f7281054ecd04324a51a788a12fcd01a", "webhook": "5689662ed5c14b9eb8f9f333a77b6686"}
-BASELINE = {"checkout": "0bea6814-982b-49cc-b6c3-0c3c26f1dc1c", "webhook": "e6e26042-ddf1-400d-a450-c9d9e12b445b"}
+BASELINE = {"checkout": "03a249b2-cc5b-4ce5-82a7-747b5b1c3cea", "webhook": "ef73b1d3-964d-495a-b691-c398b9f72b86"}
 EXPECTED_SECRET_NAMES = {"checkout": {"ORDERS_TEST_ACCESS_TOKEN"}, "webhook": {"ORDERS_TEST_ACCESS_TOKEN", "ORDERS_TEST_WEBHOOK_SECRET"}}
 TOKEN = os.environ.get("CLOUDFLARE_API_TOKEN", "")
 
@@ -142,7 +142,10 @@ def prepare(out, tools, keys):
             "host": host(surface),
             "billingId": "4bc7c033-9d09-4627-aff7-f7feed2dcc61",
             "merchantId": "3889434290",
-            "applicationId": "441409778419861",
+            "applicationId": "768717810156371",
+            "parentApplicationId": "441409778419861",
+            "recoveryIntentId": "9346fc3f-64a8-4e6f-bc17-59f311699b10",
+            "recoveryOrderId": "ORDTST01M8PMGRPVWB7PJ1M3MMCDXSXF",
             "credentialSha256": "f4497df17aa13c313c6f31a9adc037021fdcf2cbf7ee4d8c6d8c5d6c21d3682b",
             "accessSubject": SUBJECT if surface == "checkout" else "",
             "access": {"issuer": ISSUER, "audience": AUDIENCE, "keys": keys if surface == "checkout" else []},

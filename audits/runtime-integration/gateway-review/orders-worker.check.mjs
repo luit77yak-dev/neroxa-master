@@ -33,7 +33,7 @@ const env = {
 function fixture(surface, overrides = {}) {
   const calls = [];
   const role = "neroxa_orders_test_" + surface;
-  let state = surface === "checkout" ? "RESERVED" : "READY";
+  let state = surface === "checkout" ? (overrides.config?.recoveryOrderId ? "CREATING" : "RESERVED") : "READY";
   const worker = createOrdersSandboxWorker({
     config: { ...base, surface, role },
     now,
@@ -320,4 +320,43 @@ test("rejects stalled body without indefinite read or provider access", async ()
   assert.equal((await worker.fetch(request, env)).status, 400);
   assert.equal(labels.at(-1), "ORDERS_DIAG_REJECT_BODY");
   assert.deepEqual(calls, []);
+});
+
+test("pinned recovery reads existing intent and GETs order without reserve, claim or POST", async () => {
+  const methods = [];
+  const { worker, calls } = fixture("checkout", {
+    config: {
+      ...base,
+      surface: "checkout",
+      role: "neroxa_orders_test_checkout",
+      recoveryIntentId: intentId,
+      recoveryOrderId: orderId,
+    },
+    fetcher: async (url, opts) => {
+      methods.push(opts.method);
+      if (url === "https://api.mercadolibre.com/users/me")
+        return Response.json({ id: 456, site_id: "MLB", tags: ["test_user"] });
+      assert.equal(url, "https://api.mercadopago.com/v1/orders/" + orderId);
+      return Response.json({
+        id: orderId,
+        type: "online",
+        processing_mode: "manual",
+        capture_mode: "automatic_async",
+        country_code: "BRA",
+        currency: "BRL",
+        user_id: "456",
+        integration_data: { application_id: "789" },
+        external_reference: intentId,
+        total_amount: "99.00",
+        status: "created",
+        checkout_url: "https://www.mercadopago.com.br/checkout/v1/redirect?order_id=" + orderId,
+      });
+    },
+  });
+  assert.equal((await worker.fetch(checkoutRequest(), env)).status, 200);
+  assert.deepEqual(methods, ["GET", "GET"]);
+  assert.deepEqual(calls.filter((x) => ["read", "attach", "reserve", "claim"].includes(x)), [
+    "read",
+    "attach",
+  ]);
 });
