@@ -151,6 +151,12 @@ with tempfile.TemporaryDirectory(prefix="neroxa-build-tools-") as tmp:
         for p in sorted(bundle):
             print("BUNDLE_SHA256=" + hashlib.sha256(p.read_bytes()).hexdigest()
                   + " " + p.relative_to(output).as_posix(), flush=True)
+        if SURFACE == "master":
+            subprocess.run(
+                ["python3", str(AUDIT / "gateway-review/orders-compose-closed.py"),
+                 str(TARGET / "worker"), str(tools)],
+                check=True, env=env, timeout=180,
+            )
     finally:
         (TARGET / "node_modules").unlink(missing_ok=True)
 print("SURFACE=" + SURFACE, flush=True)

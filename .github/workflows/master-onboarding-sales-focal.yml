@@ -55,3 +55,11 @@ jobs:
         env:
           FIXTURE_CONTAINER: ${{ job.services.pg.id }}
         run: python3 audits/runtime-integration/sql-focal/orders-concurrency.py
+      - name: Verify dedicated Orders identities remain closed
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.pg.id }}
+        run: |
+          set -euo pipefail
+          [[ "$FIXTURE_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$(docker inspect -f '{{.Config.Image}}' "$FIXTURE_CONTAINER")" = postgres:17 ]]
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < audits/runtime-integration/sql-focal/orders-roles-review.sql
