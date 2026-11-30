@@ -1,6 +1,7 @@
 # Commercial Orders protocol — CLOSED
 
 Reviewed sources (2026-11-30):
+
 - https://www.mercadopago.com.br/developers/pt/reference/online-payments/checkout-pro/get-order/get
 - https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-orders/payment-management/status/order-status?scope=prod
 - https://www.mercadopago.com.br/developers/pt/docs/checkout-api-orders/payment-management/status/transaction-status
