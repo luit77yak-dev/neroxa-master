@@ -30,7 +30,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: "22"
+          node-version: "24"
       - name: Verify original package and install pinned direct dependencies
         shell: bash
         run: |
@@ -43,8 +43,40 @@ jobs:
           unzip -q "$archive" -d "$dir"
           cd "$dir"
           sha256sum -c SHA256SUMS.txt
-          npm install --no-audit --no-fund
-          node -e 'const a=require("node:assert/strict");a.equal(require("pg/package.json").version,"8.16.3");a.equal(require("wrangler/package.json").version,"4.50.0");console.log("PINNED_VERSIONS=PASS")'
+          # Verify the original archive before applying only the reviewed transport delta.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("package.json")
+          package=json.loads(p.read_text())
+          assert package["devDependencies"]["wrangler"] == "4.50.0"
+          assert package["dependencies"]["pg"] == "8.16.3"
+          package["devDependencies"]["wrangler"]="4.169.1"
+          p.write_text(json.dumps(package,indent=2)+"\n")
+          p=Path("wrangler.jsonc")
+          config=json.loads(p.read_text())
+          expected={
+              "CHECKOUT_HYPERDRIVE":"b904abbbf202419c936160f0050c076e",
+              "WEBHOOK_HYPERDRIVE":"3e30ce5b98ab4ade85edd955aed9de9e",
+          }
+          assert config["account_id"]=="8c26d033e8893cf22a84d11c629d9b42"
+          assert config["workers_dev"] is False and config["preview_urls"] is False
+          assert {x["binding"]:x["id"] for x in config["hyperdrive"]}==expected
+          assert len(config["hyperdrive"])==2
+          assert all(set(x)=={"binding","id"} for x in config["hyperdrive"])
+          for binding in config["hyperdrive"]:
+              binding["remote"]=True
+          assert not any(k in config for k in ("route","routes","triggers","env"))
+          p.write_text(json.dumps(config,indent=2)+"\n")
+          # Offline preflight has no remote bindings, no secrets and no account.
+          local={k:v for k,v in config.items() if k not in ("hyperdrive","account_id")}
+          Path("local-preflight.jsonc").write_text(json.dumps(local,indent=2)+"\n")
+          print("REMOTE_BINDING_CONFIG=PASS")
+          PY
+          # Confirm every original file except the two intentional transport edits.
+          grep -vE '  (package\.json|wrangler\.jsonc)$' SHA256SUMS.txt | sha256sum -c -
+          npm install --no-audit --no-fund --engine-strict
+          node -e 'const a=require("node:assert/strict"),f=require("node:fs");a.equal(JSON.parse(f.readFileSync("node_modules/pg/package.json")).version,"8.16.3");a.equal(JSON.parse(f.readFileSync("node_modules/wrangler/package.json")).version,"4.169.1");console.log("PINNED_VERSIONS=PASS")'
           ./node_modules/.bin/wrangler --version
           echo PACKAGE_INTEGRITY=PASS
       - name: Confirm runner readiness without Cloudflare credentials
@@ -53,6 +85,52 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/orders-commercial-probe"
           node --input-type=module -e 'import {createProbe} from "./probe.mjs"; const r=await createProbe(()=>{throw Error("unexpected connection")})(new Request("http://127.0.0.1:8787/"),{}); if(r.status!==404||(await r.json()).status!=="CLOSED")process.exit(1); console.log("CLOSED_READINESS_CONTRACT=PASS")'
+          unset CLOUDFLARE_API_TOKEN CLOUDFLARE_API_KEY CLOUDFLARE_EMAIL
+          export WRANGLER_SEND_METRICS=false
+          export CI=true
+          export XDG_CONFIG_HOME="$PWD/offline-config"
+          export XDG_CACHE_HOME="$PWD/offline-cache"
+          test ! -e .dev.vars
+          pid=""
+          cleanup_local() {
+            rc=$?
+            trap - EXIT INT TERM
+            set +e
+            if [[ -n "$pid" ]]; then
+              kill -TERM -- "-$pid" 2>/dev/null
+              sleep 1
+              kill -KILL -- "-$pid" 2>/dev/null
+              wait "$pid" 2>/dev/null
+            fi
+            rm -f offline.log offline-response.json
+            rm -rf offline-config offline-cache .wrangler .cloudflare
+            exit "$rc"
+          }
+          trap cleanup_local EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          setsid ./node_modules/.bin/wrangler dev --config local-preflight.jsonc --ip 127.0.0.1 --port 8787 >offline.log 2>&1 </dev/null &
+          pid=$!
+          ready=0
+          end_at=$((SECONDS + 50))
+          while (( SECONDS < end_at )); do
+            kill -0 "$pid" 2>/dev/null || break
+            status="$(curl -sS --noproxy '*' --max-time 3 -o offline-response.json -w '%{http_code}' http://127.0.0.1:8787/ 2>/dev/null || true)"
+            if [[ "$status" == "404" ]] && python3 -c 'import json; assert json.load(open("offline-response.json"))=={"status":"CLOSED"}' 2>/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != "1" ]]; then
+            echo LOCAL_RUNTIME=HOLD
+            exit 1
+          fi
+          status="$(curl -sS --noproxy '*' --max-time 5 -X POST -o offline-response.json -w '%{http_code}' http://127.0.0.1:8787/probe)"
+          test "$status" = 403
+          python3 -c 'import json; assert json.load(open("offline-response.json"))=={"status":"CLOSED"}'
+          echo LOCAL_RUNTIME=PASS
+          echo UNAUTHORIZED_POST_DENIED=PASS
           echo 'REMOTE_PROBE_PREFLIGHT=PASS; CHECKOUT=NOT_RUN; WEBHOOK=NOT_RUN'
   remote-probe:
     if: >-
@@ -77,7 +155,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          node-version: "22"
+          node-version: "24"
       - name: Verify original package and install pinned direct dependencies
         shell: bash
         run: |
@@ -90,8 +168,40 @@ jobs:
           unzip -q "$archive" -d "$dir"
           cd "$dir"
           sha256sum -c SHA256SUMS.txt
-          npm install --no-audit --no-fund
-          node -e 'const a=require("node:assert/strict");a.equal(require("pg/package.json").version,"8.16.3");a.equal(require("wrangler/package.json").version,"4.50.0");console.log("PINNED_VERSIONS=PASS")'
+          # Verify the original archive before applying only the reviewed transport delta.
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("package.json")
+          package=json.loads(p.read_text())
+          assert package["devDependencies"]["wrangler"] == "4.50.0"
+          assert package["dependencies"]["pg"] == "8.16.3"
+          package["devDependencies"]["wrangler"]="4.169.1"
+          p.write_text(json.dumps(package,indent=2)+"\n")
+          p=Path("wrangler.jsonc")
+          config=json.loads(p.read_text())
+          expected={
+              "CHECKOUT_HYPERDRIVE":"b904abbbf202419c936160f0050c076e",
+              "WEBHOOK_HYPERDRIVE":"3e30ce5b98ab4ade85edd955aed9de9e",
+          }
+          assert config["account_id"]=="8c26d033e8893cf22a84d11c629d9b42"
+          assert config["workers_dev"] is False and config["preview_urls"] is False
+          assert {x["binding"]:x["id"] for x in config["hyperdrive"]}==expected
+          assert len(config["hyperdrive"])==2
+          assert all(set(x)=={"binding","id"} for x in config["hyperdrive"])
+          for binding in config["hyperdrive"]:
+              binding["remote"]=True
+          assert not any(k in config for k in ("route","routes","triggers","env"))
+          p.write_text(json.dumps(config,indent=2)+"\n")
+          # Offline preflight has no remote bindings, no secrets and no account.
+          local={k:v for k,v in config.items() if k not in ("hyperdrive","account_id")}
+          Path("local-preflight.jsonc").write_text(json.dumps(local,indent=2)+"\n")
+          print("REMOTE_BINDING_CONFIG=PASS")
+          PY
+          # Confirm every original file except the two intentional transport edits.
+          grep -vE '  (package\.json|wrangler\.jsonc)$' SHA256SUMS.txt | sha256sum -c -
+          npm install --no-audit --no-fund --engine-strict
+          node -e 'const a=require("node:assert/strict"),f=require("node:fs");a.equal(JSON.parse(f.readFileSync("node_modules/pg/package.json")).version,"8.16.3");a.equal(JSON.parse(f.readFileSync("node_modules/wrangler/package.json")).version,"4.169.1");console.log("PINNED_VERSIONS=PASS")'
           ./node_modules/.bin/wrangler --version
           echo PACKAGE_INTEGRITY=PASS
       - name: Run one private remote probe and clean up
@@ -121,7 +231,7 @@ jobs:
               wait "$pid" 2>/dev/null
             fi
             rm -f .dev.vars preview.log readiness.json
-            rm -rf .wrangler private-config private-cache
+            rm -rf .wrangler .cloudflare private-config private-cache
             unset CLOUDFLARE_API_TOKEN CLOUDFLARE_API_KEY CLOUDFLARE_EMAIL
             if [[ -e .dev.vars || -e preview.log ]] || { [[ -n "$pid" ]] && kill -0 -- "-$pid" 2>/dev/null; }; then
               echo LOCAL_CLEANUP=HOLD
@@ -144,7 +254,12 @@ jobs:
           export XDG_CONFIG_HOME="$PWD/private-config"
           export XDG_CACHE_HOME="$PWD/private-cache"
           python3 prepare.py
-          setsid ./node_modules/.bin/wrangler dev --remote --ip 127.0.0.1 --port 8787 >preview.log 2>&1 </dev/null &
+          echo "TRANSPORT=LOCAL_RUNTIME_REMOTE_HYPERDRIVE"
+          for k in CHECKOUT_HYPERDRIVE WEBHOOK_HYPERDRIVE; do
+            v="CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_$k"
+            if [[ -v "$v" ]]; then echo LOCAL_CONNECTION_OVERRIDE=HOLD; exit 1; fi
+          done
+          setsid ./node_modules/.bin/wrangler dev --config wrangler.jsonc --ip 127.0.0.1 --port 8787 >preview.log 2>&1 </dev/null &
           pid=$!
           ready=0
           stop_reason=DEADLINE
