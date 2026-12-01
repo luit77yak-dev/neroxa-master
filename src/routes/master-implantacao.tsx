@@ -152,7 +152,15 @@ function MasterImplantacao() {
     setWorking(job.id);
     setError(null);
     try {
-      await updateProvisioningJob({ id: job.id, status: "COMPLETED" });
+      const reference = window.prompt(
+        "Confirme somente após verificar a implantação real. Informe a referência da evidência:",
+      );
+      if (!reference?.trim()) return;
+      await updateProvisioningJob({
+        id: job.id,
+        status: "COMPLETED",
+        verificationReference: reference.trim(),
+      });
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível concluir o job.");

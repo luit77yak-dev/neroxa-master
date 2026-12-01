@@ -126,11 +126,19 @@ function MasterSupportPage() {
       setMessages([]);
       return;
     }
+    let current = true;
+    setMessages([]);
     void listSupportMessages(selectedId)
-      .then(setMessages)
-      .catch((c) =>
-        setError(c instanceof Error ? c.message : "Não foi possível carregar as mensagens."),
-      );
+      .then((rows) => {
+        if (current) setMessages(rows);
+      })
+      .catch((c) => {
+        if (current)
+          setError(c instanceof Error ? c.message : "Não foi possível carregar as mensagens.");
+      });
+    return () => {
+      current = false;
+    };
   }, [selectedId]);
 
   async function mutate(action: () => Promise<void>) {
@@ -201,7 +209,7 @@ function MasterSupportPage() {
                 variant="outline"
                 className="w-full sm:w-auto min-h-10"
                 onClick={() => void load()}
-                disabled={loading}
+                disabled={loading || saving}
               >
                 <RefreshCw className="mr-2 h-4 w-4 shrink-0" />
                 Atualizar
@@ -254,7 +262,13 @@ function MasterSupportPage() {
                 {visible.map((ticket) => (
                   <button
                     key={ticket.id}
-                    onClick={() => setSelectedId(ticket.id)}
+                    disabled={saving}
+                    onClick={() => {
+                      setMessages([]);
+                      setReply("");
+                      setInternal(false);
+                      setSelectedId(ticket.id);
+                    }}
                     className={`w-full p-4 text-left hover:bg-muted/50 ${selectedId === ticket.id ? "bg-muted/50" : ""}`}
                   >
                     <div className="flex items-start justify-between gap-2">

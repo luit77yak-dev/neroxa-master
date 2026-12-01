@@ -1,0 +1,88 @@
+name: Orders commercial closed targets (dry run only)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  closed-targets:
+    if: github.event.pull_request.number == 101
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+      - name: Test private checkout page and existing protocol (synthetic only)
+        run: node --test audits/runtime-integration/gateway-review/orders-live-review.check.mjs
+      - name: Verify archived sources and compose exact closed target bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export WRANGLER_SEND_METRICS=false
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          export TARGET_TMP="$tmp"
+          python3 - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          root=Path("audits/runtime-integration")
+          target=Path(os.environ["TARGET_TMP"])/"archive"
+          target.mkdir()
+          manifest={}
+          for line in (root/"SHA256SUMS.txt").read_text().splitlines():
+              digest,name=line.split("  ",1)
+              assert re.fullmatch(r"[a-f0-9]{64}",digest)
+              assert re.fullmatch(r"(admin|worker|review-only)/[a-z0-9.-]+",name)
+              assert name not in manifest
+              manifest[name]=digest
+          seen=set()
+          for line in (root/"sources.ndjson").read_text().splitlines():
+              record=json.loads(line)
+              name=record["path"]
+              data=record["content"].encode()
+              assert name in manifest and name not in seen
+              assert hashlib.sha256(data).hexdigest()==manifest[name]==record["sha256"]
+              seen.add(name)
+              if name in ("worker/access.mjs","worker/version-admission.mjs"):
+                  (target/Path(name).name).write_bytes(data)
+          assert seen==set(manifest) and len(seen)==25
+          assert len(list(target.iterdir()))==2
+          print("ARCHIVED_SOURCES=PASS_25_OF_25")
+          PY
+          env -i PATH="$PATH" HOME="$HOME" CI=true WRANGLER_SEND_METRICS=false npm install --prefix "$tmp" --no-audit --no-fund --ignore-scripts --save-exact pg@8.16.3 wrangler@4.169.1
+          env -i PATH="$PATH" HOME="$HOME" CI=true WRANGLER_SEND_METRICS=false python3 audits/runtime-integration/gateway-review/orders-compose-closed.py "$tmp/archive" "$tmp" --commercial-targets
+          env -i PATH="$PATH" HOME="$HOME" CI=true WRANGLER_SEND_METRICS=false python3 audits/runtime-integration/gateway-review/orders-compose-closed.py "$tmp/archive" "$tmp" --private-candidate
+          export PRIVATE_PACKAGE="$RUNNER_TEMP/orders-private-staging"
+          mkdir -m 700 "$PRIVATE_PACKAGE"
+          python3 - <<'PY'
+          import hashlib, os, shutil
+          from pathlib import Path
+          tmp=Path(os.environ["TARGET_TMP"])
+          output=Path(os.environ["PRIVATE_PACKAGE"])
+          expected={"checkout":"23cdea14b315b33736ec4b61026cc16583ce2b0cad01e30087d2fcead08e37a9","webhook":"6e10e3984a2e070ddef48548f6b85ce75a1bf6cf6d966a90a9605999dd8bed5d"}
+          for surface,sha in expected.items():
+              files=[p for p in (tmp/("orders-"+surface+"-private-candidate")/"dry-run").rglob("*") if p.is_file() and p.suffix in (".js",".mjs")]
+              assert len(files)==1 and hashlib.sha256(files[0].read_bytes()).hexdigest()==sha, surface.upper()+"_APPROVED_HASH_MISMATCH"
+              shutil.copyfile(files[0],output/(surface+".mjs"))
+          shutil.copyfile("audits/runtime-integration/gateway-review/orders-private-upload.py",output/"orders-private-upload.py")
+          print("PRIVATE_PACKAGE_EXACT_APPROVED_BUNDLES=PASS")
+          print("UPLOAD_SCRIPT_SHA256="+hashlib.sha256((output/"orders-private-upload.py").read_bytes()).hexdigest())
+          PY
+          python3 "$PRIVATE_PACKAGE/orders-private-upload.py" --check
+      - name: Store reviewed no-credential staging package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: NEROXA-ORDERS-PRIVATE-STAGING
+          path: ${{ runner.temp }}/orders-private-staging/
+          if-no-files-found: error
+          retention-days: 3

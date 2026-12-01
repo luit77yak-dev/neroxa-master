@@ -1,153 +1,203 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { rpc } = vi.hoisted(() => ({
+const { rpc, getSession } = vi.hoisted(() => ({
   rpc: vi.fn(),
+  getSession: vi.fn(),
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({
-  supabase: { rpc },
+  supabase: { rpc, auth: { getSession } },
 }));
 
 import { prepareImplementationFromSubscription } from "./services";
 
 describe("prepareImplementationFromSubscription", () => {
+  const subscriptionId = "12345678-1234-4234-8234-123456789001";
+  const instanceId = "12345678-1234-4234-8234-123456789002";
+  const organizationId = "12345678-1234-4234-8234-123456789003";
+  const auditId = "12345678-1234-4234-8234-123456789004";
+  const input = { subscriptionId, name: "  Minha Loja  ", slug: " Minha-Loja " };
+  const fetchMock = vi.fn();
+
+  function receipt(overrides: Record<string, unknown> = {}) {
+    return Response.json({
+      id: instanceId,
+      organization_id: organizationId,
+      subscription_id: subscriptionId,
+      audit_id: auditId,
+      committed: true,
+      ...overrides,
+    });
+  }
+
   beforeEach(() => {
     vi.clearAllMocks();
+    getSession.mockResolvedValue({ data: { session: { access_token: "synthetic" } }, error: null });
+    vi.stubGlobal("window", { location: { protocol: "https:" } });
+    vi.stubGlobal("fetch", fetchMock);
   });
 
-  it("normalizes the implementation name and slug before calling the RPC", async () => {
-    rpc.mockResolvedValue({ data: "instance-123", error: null });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
-    await expect(
-      prepareImplementationFromSubscription({
-        subscriptionId: "subscription-123",
-        name: "  Minha Loja  ",
-        slug: " Minha-Loja ",
-      }),
-    ).resolves.toBe("instance-123");
-
-    expect(rpc).toHaveBeenCalledWith("prepare_neroxa_implementation_from_subscription", {
-      p_subscription_id: "subscription-123",
-      p_name: "Minha Loja",
-      p_slug: "minha-loja",
+  it("normalizes the name and slug and sends a fixed authenticated private request", async () => {
+    fetchMock.mockResolvedValueOnce(receipt());
+    await expect(prepareImplementationFromSubscription(input)).resolves.toBe(instanceId);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/commercial/master/onboarding/prepare-implementation");
+    expect(options.method).toBe("POST");
+    expect(options.credentials).toBe("same-origin");
+    expect(options.redirect).toBe("error");
+    expect(options.headers.Authorization).toBe("Bearer synthetic");
+    expect(options.headers["X-Neroxa-Request-Nonce"]).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.parse(options.body)).toEqual({
+      subscription_id: subscriptionId,
+      name: "Minha Loja",
+      slug: "minha-loja",
     });
+    expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("propagates RPC errors", async () => {
-    rpc.mockResolvedValue({
-      data: null,
-      error: { message: "A implantação existente está arquivada e não pode ser reutilizada" },
-    });
-
-    await expect(
-      prepareImplementationFromSubscription({
-        subscriptionId: "subscription-123",
-        name: "Minha Loja",
-        slug: "minha-loja",
-      }),
-    ).rejects.toThrow("A implantação existente está arquivada e não pode ser reutilizada");
+  it("rejects failed operations without retry or RPC fallback", async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    await expect(prepareImplementationFromSubscription(input)).rejects.toThrow(
+      "Operação não confirmada",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("returns the instance id generated or reused by the RPC", async () => {
-    rpc.mockResolvedValue({ data: "instance-456", error: null });
+  it("rejects a receipt for another subscription", async () => {
+    fetchMock.mockResolvedValueOnce(receipt({ subscription_id: instanceId }));
+    await expect(prepareImplementationFromSubscription(input)).rejects.toThrow("Escopo inválido");
+  });
 
-    await expect(
-      prepareImplementationFromSubscription({
-        subscriptionId: "subscription-123",
-        name: "Minha Loja",
-        slug: "minha-loja",
-      }),
-    ).resolves.toBe("instance-456");
+  it("rejects a receipt without a committed audit", async () => {
+    fetchMock.mockResolvedValueOnce(receipt({ audit_id: null, committed: false }));
+    await expect(prepareImplementationFromSubscription(input)).rejects.toThrow(
+      "Mutação não confirmada",
+    );
+  });
+
+  it("does not send a request without a session", async () => {
+    getSession.mockResolvedValueOnce({ data: { session: null }, error: null });
+    await expect(prepareImplementationFromSubscription(input)).rejects.toThrow(
+      "Sessão administrativa necessária",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects insecure origins before contacting the server", async () => {
+    vi.stubGlobal("window", { location: { protocol: "http:" } });
+    await expect(prepareImplementationFromSubscription(input)).rejects.toThrow(
+      "Origem privada necessária",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
-describe("updateImplementationInstanceStatus", () => {
+describe("private implementation operations", () => {
+  const instanceId = "12345678-1234-4234-8234-123456789002";
+  const organizationId = "12345678-1234-4234-8234-123456789003";
+  const auditId = "12345678-1234-4234-8234-123456789004";
+  const jobId = "12345678-1234-4234-8234-123456789005";
+  const retryId = "12345678-1234-4234-8234-123456789006";
+  const fetchMock = vi.fn();
+  const job = {
+    id: jobId,
+    organization_id: organizationId,
+    system_instance_id: instanceId,
+    action: "PROVISION_INSTANCE",
+    status: "FAILED" as const,
+    payload: { instance_id: instanceId },
+    error_message: "timeout",
+    started_at: null,
+    completed_at: null,
+    created_at: "2026-10-07T00:00:00Z",
+  };
+
+  function receipt(id: string, overrides: Record<string, unknown> = {}) {
+    return Response.json({
+      id,
+      organization_id: organizationId,
+      audit_id: auditId,
+      committed: true,
+      ...overrides,
+    });
+  }
+
+  function expectRequest(operation: string, body: Record<string, unknown>) {
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/commercial/master/operations/" + operation);
+    expect(options.method).toBe("POST");
+    expect(options.credentials).toBe("same-origin");
+    expect(options.redirect).toBe("error");
+    expect(options.cache).toBe("no-store");
+    expect(options.headers.Authorization).toBe("Bearer synthetic");
+    expect(options.headers["X-Neroxa-Request-Nonce"]).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.parse(options.body)).toEqual(body);
+    expect(rpc).not.toHaveBeenCalled();
+  }
+
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    getSession.mockResolvedValue({ data: { session: { access_token: "synthetic" } }, error: null });
+    vi.stubGlobal("window", { location: { protocol: "https:" } });
+    vi.stubGlobal("fetch", fetchMock);
   });
 
-  it("calls the controlled instance status transition RPC", async () => {
-    rpc.mockResolvedValue({ data: "SUSPENDED", error: null });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
+  it("calls the fixed private instance transition and validates its receipt", async () => {
+    const { updateImplementationInstanceStatus } = await import("./services");
+    fetchMock.mockResolvedValueOnce(receipt(instanceId));
     await expect(
-      (await import("./services")).updateImplementationInstanceStatus({
-        id: "instance-123",
-        status: "SUSPENDED",
-      }),
+      updateImplementationInstanceStatus({ id: instanceId, status: "SUSPENDED" }),
     ).resolves.toBeUndefined();
-
-    expect(rpc).toHaveBeenCalledWith("transition_neroxa_instance_status", {
-      p_instance_id: "instance-123",
-      p_status: "SUSPENDED",
-    });
+    expectRequest("instance-status", { id: instanceId, status: "SUSPENDED" });
   });
 
-  it("propagates instance status transition errors", async () => {
-    rpc.mockResolvedValue({
-      data: null,
-      error: { message: "Uma instância arquivada não pode ter o status alterado" },
-    });
-
+  it("rejects denied instance transitions without retries or RPC fallback", async () => {
+    const { updateImplementationInstanceStatus } = await import("./services");
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 422 }));
     await expect(
-      (await import("./services")).updateImplementationInstanceStatus({
-        id: "instance-123",
-        status: "ACTIVE",
-      }),
-    ).rejects.toThrow("Uma instância arquivada não pode ter o status alterado");
-  });
-});
-
-describe("retryProvisioningJob", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+      updateImplementationInstanceStatus({ id: instanceId, status: "ACTIVE" }),
+    ).rejects.toThrow("Operação não confirmada");
+    expectRequest("instance-status", { id: instanceId, status: "ACTIVE" });
   });
 
-  it("uses the controlled retry RPC", async () => {
-    rpc.mockResolvedValue({ data: "job-456", error: null });
-
+  it("uses the fixed private retry operation and returns the confirmed related job", async () => {
     const { retryProvisioningJob } = await import("./services");
-
-    await expect(
-      retryProvisioningJob({
-        id: "job-123",
-        organization_id: "org-123",
-        system_instance_id: "instance-123",
-        action: "PROVISION_INSTANCE",
-        status: "FAILED",
-        payload: { instance_id: "instance-123" },
-        error_message: "timeout",
-        started_at: null,
-        completed_at: null,
-        created_at: "2026-10-07T00:00:00Z",
-      }),
-    ).resolves.toBe("job-456");
-
-    expect(rpc).toHaveBeenCalledWith("retry_neroxa_provisioning_job", {
-      p_job_id: "job-123",
-    });
+    fetchMock.mockResolvedValueOnce(receipt(jobId, { related_id: retryId }));
+    await expect(retryProvisioningJob(job)).resolves.toBe(retryId);
+    expectRequest("retry-job", { id: jobId });
   });
 
-  it("propagates retry RPC errors", async () => {
-    rpc.mockResolvedValue({
-      data: null,
-      error: { message: "Somente jobs falhos ou cancelados podem ser tentados novamente" },
-    });
-
+  it("rejects a denied retry without repeating it or falling back to RPC", async () => {
     const { retryProvisioningJob } = await import("./services");
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 422 }));
+    await expect(retryProvisioningJob(job)).rejects.toThrow("Operação não confirmada");
+    expectRequest("retry-job", { id: jobId });
+  });
 
+  it("rejects an instance transition receipt for a different instance", async () => {
+    const { updateImplementationInstanceStatus } = await import("./services");
+    fetchMock.mockResolvedValueOnce(receipt(jobId));
     await expect(
-      retryProvisioningJob({
-        id: "job-123",
-        organization_id: "org-123",
-        system_instance_id: "instance-123",
-        action: "PROVISION_INSTANCE",
-        status: "FAILED",
-        payload: {},
-        error_message: "erro",
-        started_at: null,
-        completed_at: null,
-        created_at: "2026-10-07T00:00:00Z",
-      }),
-    ).rejects.toThrow("Somente jobs falhos ou cancelados podem ser tentados novamente");
+      updateImplementationInstanceStatus({ id: instanceId, status: "SUSPENDED" }),
+    ).rejects.toThrow("Mutação não confirmada");
+    expectRequest("instance-status", { id: instanceId, status: "SUSPENDED" });
+  });
+
+  it("rejects a retry without a committed audit", async () => {
+    const { retryProvisioningJob } = await import("./services");
+    fetchMock.mockResolvedValueOnce(receipt(jobId, { audit_id: null, related_id: retryId }));
+    await expect(retryProvisioningJob(job)).rejects.toThrow("Mutação não confirmada");
+    expectRequest("retry-job", { id: jobId });
   });
 });

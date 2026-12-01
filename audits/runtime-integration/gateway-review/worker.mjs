@@ -1,0 +1,213 @@
+// Closed, test-only orchestration. Never import a live payment adapter.
+import { createTestGateway } from "./mercado-pago.mjs";
+
+const project = "iefaoaqzltvpfabyeelj";
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[a-f0-9]{12}$/i;
+const hex = /^[a-f0-9]{64}$/;
+const roles = {
+  checkout: "neroxa_mp_test_checkout",
+  webhook: "neroxa_mp_test_webhook",
+};
+const reply = (value, status = 200) =>
+  Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
+const denied = () => reply({ error: "Operação de teste não confirmada." }, 503);
+
+export function createSandboxWorker({
+  config,
+  authorizeVersion,
+  verifyAccess,
+  connect,
+  fetcher,
+  now = Date.now,
+}) {
+  const c = Object.freeze({ ...config });
+  return {
+    async fetch(request, env) {
+      try {
+        const u = new URL(request.url);
+        const checkout = c.surface === "checkout";
+        const role = roles[c.surface];
+        const version = env?.WORKER_VERSION?.id;
+        const route = checkout ? "/sandbox/checkout" : "/sandbox/webhook";
+        if (u.pathname !== route || request.method !== "POST") return reply({}, 404);
+        const live = () =>
+          c.project === project &&
+          c.mode === "TEST" &&
+          !!role &&
+          c.role === role &&
+          u.protocol === "https:" &&
+          u.host === c.host &&
+          /^[a-z0-9.-]+$/.test(c.host ?? "") &&
+          uuid.test(c.billingId ?? "") &&
+          /^[1-9][0-9]{0,17}$/.test(c.collectorId ?? "") &&
+          hex.test(c.artifactId ?? "") &&
+          uuid.test(version ?? "") &&
+          env.WORKER_VERSION.id === version &&
+          Number.isSafeInteger(c.deadline) &&
+          c.deadline > now() &&
+          c.deadline - now() <= 900000;
+        const binding = env?.MP_TEST_HYPERDRIVE;
+        if (
+          !live() ||
+          !binding?.connectionString ||
+          env.MASTER_HYPERDRIVE ||
+          env.BILLING_HYPERDRIVE ||
+          env.ADMIN_HYPERDRIVE ||
+          env.COMMERCIAL_HYPERDRIVE
+        )
+          return denied();
+        const admission = async () => {
+          if (
+            !live() ||
+            (await authorizeVersion(
+              { project, artifactId: c.artifactId, version, host: c.host, deadline: c.deadline },
+              env,
+            )) !== true ||
+            !live()
+          )
+            throw Error("GATEWAY_ADMISSION_DENIED");
+        };
+        await admission();
+        if (checkout) {
+          // The reviewed artifact pins one synthetic invoice and one Access subject.
+          // No browser price, ID, merchant, environment or redirect parameter.
+          if (u.search || request.body || request.headers.get("Origin") !== u.origin)
+            return reply({}, 400);
+          const actor = await verifyAccess(request.headers.get("Cf-Access-Jwt-Assertion"));
+          if (
+            !c.accessSubject ||
+            actor?.subject !== c.accessSubject ||
+            !(actor.expiresAtMs > now())
+          )
+            return reply({}, 403);
+        }
+        const notification = new URL(c.notificationUrl);
+        if (
+          notification.protocol !== "https:" ||
+          notification.pathname !== "/sandbox/webhook" ||
+          notification.search ||
+          notification.hash ||
+          notification.username ||
+          notification.password ||
+          notification.port ||
+          (!checkout && notification.origin !== u.origin)
+        )
+          return denied();
+        const gateway = createTestGateway({
+          accessToken: env.MP_TEST_ACCESS_TOKEN,
+          webhookSecret: env.MP_TEST_WEBHOOK_SECRET,
+          collectorId: c.collectorId,
+          notificationUrl: notification.href,
+          fetcher,
+          now,
+        });
+
+        // One exact SQL call per short transaction. No network I/O while holding DB locks.
+        async function dbCall(operation, input, check) {
+          await admission();
+          let db;
+          let tx = false;
+          try {
+            db = await connect(binding);
+            await db.query("BEGIN", []);
+            tx = true;
+            await db.query("SET LOCAL statement_timeout = '5s'", []);
+            await db.query("SET LOCAL lock_timeout = '3s'", []);
+            const identity = (
+              await db.query(
+                "SELECT current_user AS actor,session_user AS session_actor,current_database() AS db,(SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()) AS ssl",
+                [],
+              )
+            ).rows;
+            if (
+              identity.length !== 1 ||
+              identity[0].actor !== role ||
+              identity[0].session_actor !== role ||
+              identity[0].db !== "postgres" ||
+              identity[0].ssl !== true
+            )
+              throw Error("GATEWAY_DB_DENIED");
+            const rows = (
+              await db.query(
+                "SELECT private.neroxa_gateway_service_v1($1::text,$2::jsonb) AS result",
+                [operation, JSON.stringify(input)],
+              )
+            ).rows;
+            const result = rows[0]?.result;
+            if (rows.length !== 1 || !check(result)) throw Error("GATEWAY_RECEIPT_DENIED");
+            await admission();
+            await db.query("COMMIT", []);
+            tx = false;
+            return result;
+          } finally {
+            if (db) {
+              if (tx) await db.query("ROLLBACK", []).catch(() => {});
+              await db.release().catch(() => {});
+            }
+          }
+        }
+        const isIntent = (r, id, state) =>
+          uuid.test(r?.id ?? "") &&
+          (!id || r.id === id) &&
+          r.billingId === c.billingId &&
+          r.mode === "TEST" &&
+          r.currency === "BRL" &&
+          Number.isSafeInteger(r.amountCents) &&
+          r.amountCents > 0 &&
+          r.amountCents <= 999999999999 &&
+          (!state || r.state === state);
+
+        if (checkout) {
+          const intent = await dbCall(
+            "reserve",
+            { billing_id: c.billingId, collector_id: c.collectorId },
+            (r) => isIntent(r, null, "RESERVED"),
+          );
+          const claimed = await dbCall("claim", { id: intent.id }, (r) =>
+            isIntent(r, intent.id, "CREATING"),
+          );
+          if (claimed.amountCents !== intent.amountCents) return denied();
+          await admission();
+          // Exactly one POST after the durable claim. Ambiguous outcome is never retried.
+          const preference = await gateway.createPreference(claimed);
+          await dbCall(
+            "attach",
+            { id: intent.id, preference_id: preference.preferenceId },
+            (r) => isIntent(r, intent.id, "READY") && r.amountCents === intent.amountCents,
+          );
+          return reply({ mode: "TEST", checkoutUrl: preference.checkoutUrl });
+        }
+
+        // No request-body claims are consumed. Signature and provider GET are authoritative.
+        const proof = await gateway.readVerifiedPayment(request.url, request.headers, (id) =>
+          dbCall("read", { id }, (r) => isIntent(r, id)),
+        );
+        if (proof.state === "NOT_APPROVED") return reply({ accepted: true });
+        if (proof.state !== "VERIFIED_TEST_PAYMENT" || proof.billingId !== c.billingId)
+          return denied();
+        await dbCall(
+          "confirm",
+          {
+            id: proof.intentId,
+            payment_id: proof.paymentId,
+            collector_id: c.collectorId,
+            amount_cents: proof.amountCents,
+            currency: proof.currency,
+            approved_at: proof.approvedAt,
+          },
+          (r) =>
+            r?.id === proof.intentId &&
+            r.billing_id === c.billingId &&
+            r.mode === "TEST" &&
+            r.state === "CONFIRMED" &&
+            typeof r.changed === "boolean" &&
+            r.audit_id === null,
+        );
+        return reply({ accepted: true });
+      } catch {
+        // Never expose tokens, customer data, payment references or raw provider/SQL errors.
+        return denied();
+      }
+    },
+  };
+}

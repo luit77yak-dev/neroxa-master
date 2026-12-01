@@ -1,5 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
-import { recordNeroxaAudit } from "@/features/master/clients/services";
+import { operationsRequest } from "@/features/master/operations/transport";
 
 export type SupportTicketStatus = "OPEN" | "IN_PROGRESS" | "WAITING_CLIENT" | "RESOLVED" | "CLOSED";
 export type SupportTicketPriority = "LOW" | "NORMAL" | "HIGH" | "URGENT";
@@ -31,29 +30,13 @@ export type SupportMessage = {
   created_at: string;
 };
 
-export async function getCurrentUserId() {
-  const { data, error } = await supabase.auth.getUser();
-  if (error) throw new Error(error.message);
-  return data.user?.id ?? null;
-}
-
 export async function listSupportTickets(): Promise<SupportTicket[]> {
-  const { data, error } = await supabase
-    .from("neroxa_support_tickets" as never)
-    .select("*, organization:neroxa_organizations(id, trade_name, legal_name)")
-    .order("updated_at", { ascending: false });
-  if (error) throw new Error(error.message);
-  return (data ?? []) as unknown as SupportTicket[];
+  return (await operationsRequest("list-support-tickets")).items as SupportTicket[];
 }
 
 export async function listSupportMessages(ticketId: string): Promise<SupportMessage[]> {
-  const { data, error } = await supabase
-    .from("neroxa_support_messages" as never)
-    .select("*")
-    .eq("ticket_id", ticketId)
-    .order("created_at", { ascending: true });
-  if (error) throw new Error(error.message);
-  return (data ?? []) as unknown as SupportMessage[];
+  return (await operationsRequest("list-support-messages", { id: ticketId }))
+    .items as SupportMessage[];
 }
 
 export async function createSupportTicket(input: {
@@ -63,70 +46,28 @@ export async function createSupportTicket(input: {
   category: string;
   priority: SupportTicketPriority;
 }) {
-  const userId = await getCurrentUserId();
-  if (!userId) throw new Error("Sessão expirada.");
-  const { data, error } = await supabase
-    .from("neroxa_support_tickets" as never)
-    .insert({
-      organization_id: input.organizationId,
-      subject: input.subject.trim(),
-      description: input.description.trim(),
-      category: input.category.trim() || "GENERAL",
-      priority: input.priority,
-      created_by_user_id: userId,
-    } as never)
-    .select("id")
-    .single();
-  if (error) throw new Error(error.message);
-  const id = (data as { id: string }).id;
-  await recordNeroxaAudit({
-    action: "SUPPORT_TICKET_CREATED",
-    resourceType: "SUPPORT_TICKET",
-    resourceId: id,
-    organizationId: input.organizationId,
-    details: { priority: input.priority, category: input.category },
+  const result = await operationsRequest("support-create", {
+    organization_id: input.organizationId,
+    subject: input.subject.trim(),
+    description: input.description.trim(),
+    category: input.category.trim() || "GENERAL",
+    priority: input.priority,
   });
-  return id;
+  return result.id as string;
 }
 
 export async function updateSupportTicket(input: {
   id: string;
   status?: SupportTicketStatus;
   priority?: SupportTicketPriority;
-  assigneeUserId?: string | null;
 }) {
-  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
-  if (input.status) {
-    patch.status = input.status;
-    if (input.status === "RESOLVED") patch.resolved_at = new Date().toISOString();
-    if (input.status === "CLOSED") patch.closed_at = new Date().toISOString();
-    if (
-      input.status === "OPEN" ||
-      input.status === "IN_PROGRESS" ||
-      input.status === "WAITING_CLIENT"
-    ) {
-      patch.resolved_at = null;
-      patch.closed_at = null;
-    }
+  if (input.status && !input.priority) {
+    await operationsRequest("support-status", { id: input.id, status: input.status });
+  } else if (input.priority && !input.status) {
+    await operationsRequest("support-priority", { id: input.id, priority: input.priority });
+  } else {
+    throw new Error("Informe uma alteração por vez.");
   }
-  if (input.priority) patch.priority = input.priority;
-  if (input.assigneeUserId !== undefined) patch.assignee_user_id = input.assigneeUserId;
-
-  const { error } = await supabase
-    .from("neroxa_support_tickets" as never)
-    .update(patch as never)
-    .eq("id", input.id);
-  if (error) throw new Error(error.message);
-  await recordNeroxaAudit({
-    action: "SUPPORT_TICKET_UPDATED",
-    resourceType: "SUPPORT_TICKET",
-    resourceId: input.id,
-    details: {
-      status: input.status,
-      priority: input.priority,
-      assigneeUserId: input.assigneeUserId,
-    },
-  });
 }
 
 export async function addSupportMessage(input: {
@@ -134,38 +75,13 @@ export async function addSupportMessage(input: {
   body: string;
   internal?: boolean;
 }) {
-  const userId = await getCurrentUserId();
-  if (!userId) throw new Error("Sessão expirada.");
-  const body = input.body.trim();
-  if (!body) throw new Error("Digite uma mensagem.");
-  const { error } = await supabase.from("neroxa_support_messages" as never).insert({
-    ticket_id: input.ticketId,
-    author_user_id: userId,
-    body,
+  await operationsRequest("support-reply", {
+    id: input.ticketId,
+    body: input.body.trim(),
     internal: Boolean(input.internal),
-  } as never);
-  if (error) throw new Error(error.message);
-
-  const ticketPatch: Record<string, unknown> = {
-    last_response_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  };
-  if (!input.internal) ticketPatch.status = "IN_PROGRESS";
-  const { error: ticketError } = await supabase
-    .from("neroxa_support_tickets" as never)
-    .update(ticketPatch as never)
-    .eq("id", input.ticketId);
-  if (ticketError) throw new Error(ticketError.message);
-  await recordNeroxaAudit({
-    action: input.internal ? "SUPPORT_INTERNAL_NOTE_ADDED" : "SUPPORT_REPLY_ADDED",
-    resourceType: "SUPPORT_TICKET",
-    resourceId: input.ticketId,
-    details: { internal: Boolean(input.internal) },
   });
 }
 
 export async function assignSupportTicket(ticketId: string) {
-  const userId = await getCurrentUserId();
-  if (!userId) throw new Error("Sessão expirada.");
-  await updateSupportTicket({ id: ticketId, assigneeUserId: userId, status: "IN_PROGRESS" });
+  await operationsRequest("support-assign", { id: ticketId });
 }

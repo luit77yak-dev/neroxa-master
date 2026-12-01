@@ -1,3 +1,4 @@
+import { issueCustomerLink } from "@/features/master/commercial/customer-links";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -10,12 +11,10 @@ import {
   FileCheck2,
   Link2,
   Loader2,
-  Pause,
   Pencil,
   Play,
   Printer,
   Send,
-  XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -33,7 +32,6 @@ import {
 } from "@/features/master/commercial/types";
 import {
   loadCommercialOverview,
-  sendContractForSignature,
   signContractAsNeroxa,
   updateContractDraft,
   updateContractStatus,
@@ -150,9 +148,7 @@ function MasterContractsPage() {
     setSaving(contract.id);
     setError(null);
     try {
-      await sendContractForSignature(contract.id);
-      const token = contract.public_signature_token;
-      const link = token ? window.location.origin + "/assinar-contrato?token=" + token : null;
+      const link = await issueCustomerLink("contract", contract.id);
       setShareLink(link);
       setShareContractId(contract.id);
       if (link) await navigator.clipboard?.writeText(link).catch(() => undefined);
@@ -374,50 +370,10 @@ function MasterContractsPage() {
                               Ativar
                             </Button>
                           )}
-                          {contract.status === "ACTIVE" && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="w-full sm:w-auto"
-                              disabled={saving === contract.id}
-                              onClick={() =>
-                                void updateContractStatus(contract.id, "SUSPENDED")
-                                  .then(load)
-                                  .catch((cause) =>
-                                    setError(
-                                      cause instanceof Error
-                                        ? cause.message
-                                        : "Não foi possível suspender.",
-                                    ),
-                                  )
-                              }
-                            >
-                              <Pause className="h-3.5 w-3.5" />
-                              Suspender
-                            </Button>
-                          )}
                           {["ACTIVE", "SUSPENDED"].includes(contract.status) && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="w-full sm:w-auto"
-                              disabled={saving === contract.id}
-                              onClick={() => {
-                                if (window.confirm("Encerrar este contrato?"))
-                                  void updateContractStatus(contract.id, "TERMINATED")
-                                    .then(load)
-                                    .catch((cause) =>
-                                      setError(
-                                        cause instanceof Error
-                                          ? cause.message
-                                          : "Não foi possível encerrar.",
-                                      ),
-                                    );
-                              }}
-                            >
-                              <XCircle className="h-3.5 w-3.5" />
-                              Encerrar
-                            </Button>
+                            <span className="text-xs text-muted-foreground">
+                              Suspensão e encerramento: ainda não admitidos.
+                            </span>
                           )}
                         </div>
                       )}

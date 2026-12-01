@@ -12,12 +12,8 @@ import {
 } from "@/features/master/clients/services";
 import { canPerform, ROLE_LABELS } from "@/features/master/permissions";
 import {
-  getPlatformSettings,
-  getSecuritySettings,
-  getNeroxaLegalProfile,
-  updatePlatformSettings,
-  updateSecuritySettings,
-  updateNeroxaLegalProfile,
+  getSettingsSnapshot,
+  saveSettings,
   type PlatformSettings,
   type SecuritySettings,
   type NeroxaLegalProfile,
@@ -44,7 +40,9 @@ function MasterConfiguracoes() {
   const [platform, setPlatform] = useState<PlatformSettings | null>(null);
   const [security, setSecurity] = useState<SecuritySettings | null>(null);
   const [legalProfile, setLegalProfile] = useState<NeroxaLegalProfile | null>(null);
+  const [revision, setRevision] = useState<string | null>(null);
   const [logs, setLogs] = useState<NeroxaAuditLog[]>([]);
+  const [auditUnavailable, setAuditUnavailable] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -55,6 +53,9 @@ function MasterConfiguracoes() {
   const load = async (initial = false) => {
     setError(null);
     setMessage(null);
+    setRevision(null);
+    setLogs([]);
+    setAuditUnavailable(false);
     if (initial) setLoading(true);
     else setRefreshing(true);
     try {
@@ -64,18 +65,17 @@ function MasterConfiguracoes() {
         throw new Error("Você não tem permissão para acessar as configurações.");
       }
       setRole(access.role);
-      const [platformSettings, securitySettings, neroxaLegalProfile] = await Promise.all([
-        getPlatformSettings(),
-        getSecuritySettings(),
-        getNeroxaLegalProfile(),
-      ]);
-      setPlatform(platformSettings);
-      setSecurity(securitySettings);
-      setLegalProfile(neroxaLegalProfile);
+      const snapshot = await getSettingsSnapshot();
+      setPlatform(snapshot.platform);
+      setSecurity(snapshot.security);
+      setLegalProfile(snapshot.legal_profile);
+      setRevision(snapshot.revision);
       if (canPerform(access.role, "viewAudit")) {
-        void listNeroxaAuditLogs(100)
-          .then(setLogs)
-          .catch(() => setLogs([]));
+        try {
+          setLogs(await listNeroxaAuditLogs(100));
+        } catch {
+          setAuditUnavailable(true);
+        }
       }
     } catch (cause) {
       setError(
@@ -92,19 +92,31 @@ function MasterConfiguracoes() {
   }, []);
 
   const save = async () => {
-    if (!platform || !security || !legalProfile) return;
+    if (!platform || !security || !legalProfile || !revision || !canPerform(role, "manageSettings"))
+      return;
     setSaving(true);
     setError(null);
     setMessage(null);
     try {
-      await Promise.all([
-        updatePlatformSettings(platform),
-        updateSecuritySettings(security),
-        updateNeroxaLegalProfile(legalProfile),
-      ]);
+      const nextRevision = await saveSettings({
+        platform,
+        security,
+        legal_profile: legalProfile,
+        revision,
+      });
+      setRevision(nextRevision);
       setMessage("Configurações salvas com sucesso.");
-      if (canPerform(role, "viewAudit")) setLogs(await listNeroxaAuditLogs(100));
+      if (canPerform(role, "viewAudit")) {
+        try {
+          setLogs(await listNeroxaAuditLogs(100));
+          setAuditUnavailable(false);
+        } catch {
+          setLogs([]);
+          setAuditUnavailable(true);
+        }
+      }
     } catch (cause) {
+      setRevision(null);
       setError(
         cause instanceof Error ? cause.message : "Não foi possível salvar as configurações.",
       );
@@ -116,13 +128,7 @@ function MasterConfiguracoes() {
   const filteredLogs = logs.filter((log) => {
     const term = filter.trim().toLowerCase();
     if (!term) return true;
-    return [
-      log.action,
-      log.resource_type,
-      log.resource_id || "",
-      log.actor_id || "",
-      JSON.stringify(log.details),
-    ]
+    return [log.action, log.resource_type, log.resource_id || "", log.actor_id || ""]
       .join(" ")
       .toLowerCase()
       .includes(term);
@@ -160,7 +166,7 @@ function MasterConfiguracoes() {
           </div>
         )}
 
-        {platform && security && (
+        {platform && security && legalProfile && canPerform(role, "manageSettings") && (
           <>
             <Card className="border-border bg-card p-5 shadow-soft lg:col-span-2">
               <div className="flex items-start gap-3">
@@ -351,7 +357,7 @@ function MasterConfiguracoes() {
               </Card>
             </div>
             <div className="flex flex-wrap justify-end gap-2">
-              <Button onClick={() => void save()} disabled={saving}>
+              <Button onClick={() => void save()} disabled={saving || refreshing || !revision}>
                 {saving ? "Salvando..." : "Salvar configurações"}
               </Button>
             </div>
@@ -372,7 +378,7 @@ function MasterConfiguracoes() {
                   </p>
                 </div>
               </div>
-              <Button variant="outline" onClick={() => void load()} disabled={refreshing}>
+              <Button variant="outline" onClick={() => void load()} disabled={refreshing || saving}>
                 <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} /> Atualizar
               </Button>
             </div>
@@ -384,7 +390,11 @@ function MasterConfiguracoes() {
                 className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
               />
             </div>
-            {filteredLogs.length === 0 ? (
+            {auditUnavailable ? (
+              <div className="p-10 text-center text-sm text-muted-foreground">
+                Auditoria indisponível. Atualize para consultar novamente.
+              </div>
+            ) : filteredLogs.length === 0 ? (
               <div className="p-10 text-center text-sm text-muted-foreground">
                 Nenhum registro encontrado.
               </div>

@@ -15,22 +15,14 @@ import {
   COMMERCIAL_MODEL_LABELS,
   type SubscriptionPlan,
 } from "@/features/master/subscriptions/types";
-import { listNeroxaSystems, type NeroxaSystem } from "@/features/master/systems/services";
+import type { NeroxaSystem } from "@/features/master/systems/services";
 import {
-  createPlan,
-  deletePlan,
-  loadSubscriptionOverview,
-  listPlanFeatures,
-  removePlanFeature,
-  setPlanFeature,
-  updatePlan,
-} from "@/features/master/subscriptions/services";
-import {
-  listProducts,
-  listProductPlans,
-  removePlanProduct,
-  setPlanProduct,
-} from "@/features/master/products/services";
+  loadManagementSnapshot,
+  saveManagementPlan,
+  deleteManagement,
+} from "@/features/master/management/transport";
+import type { NeroxaProductPlan } from "@/features/master/products/types";
+import type { NeroxaPlanFeature } from "@/features/master/subscriptions/services";
 import type { NeroxaProduct } from "@/features/master/products/types";
 
 export const Route = createFileRoute("/master-planos")({ component: MasterPlansPage });
@@ -94,6 +86,9 @@ function MasterPlansPage() {
   const [products, setProducts] = useState<NeroxaProduct[]>([]);
   const [systems, setSystems] = useState<NeroxaSystem[]>([]);
   const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
+  const [links, setLinks] = useState<NeroxaProductPlan[]>([]);
+  const [features, setFeatures] = useState<NeroxaPlanFeature[]>([]);
+  const [ready, setReady] = useState(false);
   const [selectedFeatures, setSelectedFeatures] = useState<string[]>([]);
   const [planProducts, setPlanProducts] = useState<Record<string, string[]>>({});
   const [planFeatures, setPlanFeatures] = useState<Record<string, string[]>>({});
@@ -114,53 +109,45 @@ function MasterPlansPage() {
       setAuthorized(staff);
       setRole(access?.active ? access.role : null);
       if (!staff) return;
-      const overview = await loadSubscriptionOverview();
-      setPlans(overview.plans);
-      setLoading(false);
-
-      void (async () => {
-        try {
-          const [productData, systemData] = await Promise.all([
-            listProducts(),
-            listNeroxaSystems(),
-          ]);
-          setProducts(productData);
-          setSystems(systemData);
-
-          const productLinks = await Promise.all(
-            productData.map(
-              async (product) => [product.id, await listProductPlans(product.id)] as const,
-            ),
-          );
-          const productMap: Record<string, string[]> = {};
-          for (const [productId, links] of productLinks) {
-            for (const link of links.filter((item) => item.included)) {
-              const plan = overview.plans.find((item) => item.id === link.plan_id);
-              if (plan)
-                productMap[plan.id] = [
-                  ...(productMap[plan.id] ?? []),
-                  productData.find((item) => item.id === productId)?.name ?? "",
-                ].filter(Boolean);
-            }
-          }
-          setPlanProducts(productMap);
-
-          const featureRows = await Promise.all(
-            overview.plans.map(async (plan) => [plan.id, await listPlanFeatures(plan.id)] as const),
-          );
-          setPlanFeatures(
-            Object.fromEntries(
-              featureRows.map(([planId, rows]) => [planId, rows.map((row) => row.feature_key)]),
-            ),
-          );
-        } catch (cause) {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "Não foi possível carregar produtos e recursos dos planos.",
-          );
-        }
-      })();
+      setReady(false);
+      const data = await loadManagementSnapshot();
+      const nextPlans = data.plans.map((p) => ({
+        ...p,
+        billing_interval: p.billing_period,
+        base_price: Number(p.price_monthly),
+        setup_price: Number(p.setup_price),
+        maintenance_price: p.maintenance_price == null ? null : Number(p.maintenance_price),
+      })) as SubscriptionPlan[];
+      setPlans(nextPlans);
+      setProducts(data.products);
+      setSystems(data.systems);
+      setLinks(data.links);
+      setFeatures(data.features);
+      setPlanProducts(
+        Object.fromEntries(
+          nextPlans.map((p) => [
+            p.id,
+            data.links
+              .filter((link) => link.plan_id === p.id && link.included)
+              .map(
+                (link) =>
+                  data.products.find((product) => product.id === link.product_id)?.name ?? "",
+              )
+              .filter(Boolean),
+          ]),
+        ),
+      );
+      setPlanFeatures(
+        Object.fromEntries(
+          nextPlans.map((p) => [
+            p.id,
+            data.features
+              .filter((feature) => feature.plan_id === p.id && feature.enabled)
+              .map((feature) => feature.feature_key),
+          ]),
+        ),
+      );
+      setReady(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível carregar os planos.");
     } finally {
@@ -197,30 +184,16 @@ function MasterPlansPage() {
       maintenancePrice: plan.maintenance_price == null ? "" : String(plan.maintenance_price),
       active: plan.active,
     });
-    setSelectedProducts([]);
-    setSelectedFeatures([]);
-    void (async () => {
-      try {
-        const links = await Promise.all(products.map((product) => listProductPlans(product.id)));
-        setSelectedProducts(
-          products
-            .filter((product, index) =>
-              links[index].some((link) => link.plan_id === plan.id && link.included),
-            )
-            .map((product) => product.id),
-        );
-        const features = await listPlanFeatures(plan.id);
-        setSelectedFeatures(
-          features.filter((feature) => feature.enabled).map((feature) => feature.feature_key),
-        );
-      } catch (cause) {
-        setError(
-          cause instanceof Error
-            ? cause.message
-            : "Não foi possível carregar os produtos/recursos do plano.",
-        );
-      }
-    })();
+    setSelectedProducts(
+      links
+        .filter((link) => link.plan_id === plan.id && link.included)
+        .map((link) => link.product_id),
+    );
+    setSelectedFeatures(
+      features
+        .filter((feature) => feature.plan_id === plan.id && feature.enabled)
+        .map((feature) => feature.feature_key),
+    );
   };
 
   const compatibleProducts = products.filter((product) => {
@@ -234,7 +207,7 @@ function MasterPlansPage() {
     setDeleting(plan.id);
     setError(null);
     try {
-      await deletePlan(plan.id);
+      await deleteManagement("plan", plan.id);
       if (editing === plan.id) {
         setEditing(null);
         setForm(emptyForm);
@@ -250,6 +223,8 @@ function MasterPlansPage() {
   };
 
   const save = async () => {
+    if (!ready || !canPerform(role, "managePlans"))
+      return setError("Catálogo não carregado ou acesso restrito.");
     if (!form.name.trim() || !form.slug.trim()) {
       setError("Informe nome e slug do plano.");
       return;
@@ -280,61 +255,21 @@ function MasterPlansPage() {
     setSaving(true);
     setError(null);
     try {
-      const planId = editing
-        ? (await updatePlan({
-            id: editing,
-            name: form.name,
-            slug: form.slug,
-            description: form.description,
-            systemId: form.systemId || null,
-            priceMonthly,
-            setupPrice,
-            billingPeriod,
-            commercialModel: form.commercialModel,
-            maintenancePrice,
-            active: form.active,
-          }),
-          editing)
-        : (
-            await createPlan({
-              name: form.name,
-              slug: form.slug,
-              description: form.description,
-              systemId: form.systemId || null,
-              priceMonthly,
-              setupPrice,
-              billingPeriod,
-              commercialModel: form.commercialModel,
-              maintenancePrice,
-              active: form.active,
-            })
-          ).id;
-
-      const currentLinks = await Promise.all(
-        products.map((product) => listProductPlans(product.id)),
-      );
-      await Promise.all(
-        products.map((product, index) => {
-          const linked = currentLinks[index].some((link) => link.plan_id === planId);
-          const wanted = selectedProducts.includes(product.id);
-          if (wanted) return setPlanProduct({ planId, productId: product.id, included: true });
-          if (linked) return removePlanProduct(planId, product.id);
-          return Promise.resolve();
-        }),
-      );
-
-      const currentFeatures = await listPlanFeatures(planId);
-      const wantedFeatures = new Set(selectedFeatures);
-      await Promise.all(
-        FEATURE_OPTIONS.map(([featureKey]) =>
-          wantedFeatures.has(featureKey)
-            ? setPlanFeature({ planId, featureKey, enabled: true })
-            : currentFeatures.some((feature) => feature.feature_key === featureKey)
-              ? removePlanFeature(planId, featureKey)
-              : Promise.resolve(),
-        ),
-      );
-
+      await saveManagementPlan({
+        id: editing,
+        name: form.name.trim(),
+        slug: form.slug.trim().toLowerCase(),
+        description: form.description.trim() || null,
+        system_id: form.systemId || null,
+        price_monthly: priceMonthly,
+        setup_price: setupPrice,
+        billing_period: billingPeriod,
+        commercial_model: form.commercialModel,
+        maintenance_price: maintenancePrice,
+        active: form.active,
+        product_ids: selectedProducts,
+        feature_keys: selectedFeatures,
+      });
       setEditing(null);
       setForm(emptyForm);
       setSelectedProducts([]);

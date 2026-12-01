@@ -1,3 +1,4 @@
+import { operationsRequest } from "@/features/master/operations/transport";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
@@ -71,29 +72,38 @@ function MasterOverviewPage() {
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [data, setData] = useState<OverviewData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [accessError, setAccessError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
+    let generation = 0;
 
     const loadOverview = async () => {
+      const current = ++generation;
+      const isCurrent = () => active && current === generation;
+      let staffVerified = false;
       try {
         const {
           data: { session },
+          error: sessionError,
         } = await supabase.auth.getSession();
 
-        if (!active) return;
+        if (!isCurrent()) return;
+        if (sessionError) throw sessionError;
 
         if (!session) {
+          setAccessError(null);
           setAuthorized(false);
           return;
         }
 
         const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
         if (factorsError) throw factorsError;
-        if (!active) return;
+        if (!isCurrent()) return;
 
         const verifiedTotp = factors.totp.find((factor) => factor.status === "verified");
         if (!verifiedTotp) {
+          setAccessError(null);
           setAuthorized(false);
           return;
         }
@@ -101,86 +111,61 @@ function MasterOverviewPage() {
         const { data: aal, error: aalError } =
           await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
         if (aalError) throw aalError;
-        if (!active) return;
+        if (!isCurrent()) return;
 
         if (aal.currentLevel !== "aal2") {
+          setAccessError(null);
           setAuthorized(false);
           return;
         }
 
         const staff = await isNeroxaStaff();
-        if (!active) return;
+        if (!isCurrent()) return;
 
         if (!staff) {
-          setAuthorized(false);
+          setAccessError("Seu perfil não possui acesso administrativo ativo.");
+          setAuthorized(null);
+          setData(null);
           return;
         }
 
+        staffVerified = true;
+        setAccessError(null);
         setAuthorized(true);
 
-        const [
-          clientsResult,
-          subscriptionsResult,
-          contractsResult,
-          proposalsResult,
-          billingResult,
-          implementationsResult,
-        ] = await Promise.all([
-          supabase.from("neroxa_clients" as never).select("id", { count: "exact", head: true }),
-          supabase
-            .from("neroxa_subscriptions" as never)
-            .select("price")
-            .eq("status", "ACTIVE"),
-          supabase
-            .from("neroxa_contracts" as never)
-            .select("id", { count: "exact", head: true })
-            .eq("status", "ACTIVE"),
-          supabase
-            .from("neroxa_proposals" as never)
-            .select("id", { count: "exact", head: true })
-            .in("status", ["DRAFT", "SENT", "NEGOTIATION"]),
-          supabase
-            .from("neroxa_billing_records" as never)
-            .select("id", { count: "exact", head: true })
-            .in("status", ["PENDING", "OVERDUE"]),
-          supabase
-            .from("neroxa_system_instances" as never)
-            .select("id", { count: "exact", head: true }),
-        ]);
-
-        const results = [
-          clientsResult,
-          subscriptionsResult,
-          contractsResult,
-          proposalsResult,
-          billingResult,
-          implementationsResult,
+        const snapshot = await operationsRequest("overview");
+        const keys = [
+          "clients",
+          "mrr",
+          "activeContracts",
+          "implementations",
+          "openProposals",
+          "activeSubscriptions",
+          "openInvoices",
         ];
-
-        const failed = results.find((result) => result.error);
-        if (failed?.error) throw new Error(failed.error.message);
-
-        if (!active) return;
-
-        const subscriptions = (subscriptionsResult.data ?? []) as unknown as Array<{
-          price?: number | null;
-        }>;
-
-        setData({
-          clients: clientsResult.count ?? 0,
-          mrr: subscriptions.reduce((total, item) => total + Number(item.price ?? 0), 0),
-          activeContracts: contractsResult.count ?? 0,
-          implementations: implementationsResult.count ?? 0,
-          openProposals: proposalsResult.count ?? 0,
-          activeSubscriptions: subscriptions.length,
-          openInvoices: billingResult.count ?? 0,
-        });
+        if (
+          !keys.every(
+            (key) =>
+              typeof snapshot[key] === "number" &&
+              Number.isFinite(snapshot[key]) &&
+              Number(snapshot[key]) >= 0,
+          )
+        )
+          throw new Error("Indicadores inválidos.");
+        if (!isCurrent()) return;
+        setData(snapshot as unknown as OverviewData);
         setError(null);
       } catch (cause) {
-        if (!active) return;
-        setError(
-          cause instanceof Error ? cause.message : "Não foi possível carregar a visão geral.",
-        );
+        if (!isCurrent()) return;
+        const message =
+          cause instanceof Error ? cause.message : "Não foi possível carregar a visão geral.";
+        if (!staffVerified) {
+          setAccessError(message);
+          setAuthorized(null);
+          setData(null);
+        } else {
+          setError(message);
+        }
       }
     };
 
@@ -194,6 +179,8 @@ function MasterOverviewPage() {
       }
 
       if (event === "SIGNED_OUT" && active) {
+        generation += 1;
+        setAccessError(null);
         setAuthorized(false);
         setData(null);
       }
@@ -206,6 +193,37 @@ function MasterOverviewPage() {
   }, []);
 
   if (authorized === false) return <MasterLogin />;
+  if (authorized === null && accessError) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-slate-950 px-5 py-10 text-slate-100">
+        <section className="w-full max-w-md rounded-xl border border-white/10 p-6 text-center">
+          <ShieldCheck className="mx-auto h-8 w-8" />
+          <h1 className="mt-4 text-lg font-semibold">Não foi possível confirmar o acesso</h1>
+          <p className="mt-3 text-sm text-slate-300">{accessError}</p>
+          <p className="mt-2 text-sm text-slate-400">
+            Não redefina o autenticador por causa deste erro.
+          </p>
+          <button
+            type="button"
+            className="mt-5 w-full rounded-lg bg-white px-4 py-3 text-sm font-medium text-slate-900"
+            onClick={() => window.location.reload()}
+          >
+            Verificar acesso novamente
+          </button>
+          <button
+            type="button"
+            className="mt-3 w-full text-sm text-slate-300"
+            onClick={async () => {
+              await supabase.auth.signOut();
+              window.location.assign("/master");
+            }}
+          >
+            Sair
+          </button>
+        </section>
+      </main>
+    );
+  }
   if (authorized === null) {
     return (
       <main className="grid min-h-screen place-items-center bg-slate-950 text-slate-100">

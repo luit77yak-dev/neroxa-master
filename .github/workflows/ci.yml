@@ -29,6 +29,17 @@ jobs:
       - name: Format check (non-mutating)
         run: npx prettier --check .
 
+      - name: Show exact formatting diff on failure
+        if: ${{ failure() && steps.dependencies.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          npx prettier --list-different . > /tmp/neroxa-format-files || true
+          while IFS= read -r f; do
+            if test -f "$f" && git ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
+              npx prettier "$f" | diff -u "$f" - || true
+            fi
+          done < /tmp/neroxa-format-files
+
       - name: Lint
         # Report lint even when format fails; never waive the failing format check.
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
@@ -41,3 +52,9 @@ jobs:
       - name: Build
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: npm run build
+
+      - name: Compose private Master Worker from real SSR output (dry run only)
+        run: python3 audits/runtime-integration/compose-closed.py master
+
+      - name: Verify renewable runtime permit with exact archived verifier
+        run: python3 audits/runtime-integration/renewable-overlay.py .

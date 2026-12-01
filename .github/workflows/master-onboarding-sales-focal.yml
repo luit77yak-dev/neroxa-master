@@ -1,0 +1,137 @@
+name: Master onboarding and sales focal (isolated PG17)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "audits/runtime-integration/sources.ndjson"
+      - "audits/runtime-integration/SHA256SUMS.txt"
+      - "audits/runtime-integration/sql-focal/**"
+      - "audits/runtime-integration/cron-review/**"
+      - "audits/runtime-integration/gateway-review/**"
+      - ".github/workflows/master-onboarding-sales-focal.yml"
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      pg:
+        image: postgres:17
+        env:
+          POSTGRES_USER: fixture_root
+          POSTGRES_PASSWORD: synthetic-test-only
+          POSTGRES_DB: postgres
+        options: >-
+          --health-cmd "pg_isready -U fixture_root -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test closed scheduled handler without credentials
+        run: node --test audits/runtime-integration/cron-review/handler.check.mjs
+      - name: Test gateway protocol using synthetic responses only
+        run: node --test audits/runtime-integration/gateway-review/mercado-pago.check.mjs audits/runtime-integration/gateway-review/worker.check.mjs audits/runtime-integration/gateway-review/orders.check.mjs audits/runtime-integration/gateway-review/orders-worker.check.mjs audits/runtime-integration/gateway-review/orders-live-review.check.mjs audits/runtime-integration/gateway-review/orders-live-binding.check.mjs
+      - name: Run exact closed SQL delta on disposable PostgreSQL
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.pg.id }}
+        run: |
+          set -euo pipefail
+          [[ "$FIXTURE_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$(docker inspect -f '{{.Config.Image}}' "$FIXTURE_CONTAINER")" = postgres:17 ]]
+          python3 audits/runtime-integration/sql-focal/extract.py
+          for f in fixture.sql /tmp/neroxa-focal/master-onboarding-boundary.sql /tmp/neroxa-focal/master-sales-boundary.sql /tmp/neroxa-focal/master-finance-boundary.sql customer-link-boundary.sql master-operations-boundary.sql provisioning-type-boundary.sql domains-boundary.sql gateway-intent-boundary.sql orders-test-boundary.sql finance-shared-transition.sql orders-live-boundary.sql orders-reversal-boundary.sql checks.sql; do
+            if [[ "$f" != /* ]]; then f="audits/runtime-integration/sql-focal/$f"; fi
+            docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < "$f"
+          done
+          for f in management-fixture.sql management-boundary.sql management-checks.sql; do
+            docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < "audits/runtime-integration/sql-focal/$f"
+          done
+          echo COMMERCIAL_SQL_EXECUTED=NO
+      - name: Prove Orders contention using independent PG17 sessions
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.pg.id }}
+        run: python3 audits/runtime-integration/sql-focal/orders-concurrency.py
+      - name: Verify dedicated Orders identities remain closed
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.pg.id }}
+        run: |
+          set -euo pipefail
+          [[ "$FIXTURE_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$(docker inspect -f '{{.Config.Image}}' "$FIXTURE_CONTAINER")" = postgres:17 ]]
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < audits/runtime-integration/sql-focal/orders-roles-review.sql
+          python3 - <<'PY'
+          from pathlib import Path
+          src = Path("audits/runtime-integration/sql-focal/orders-roles-review.sql").read_text()
+          creator = "CREATE ROLE neroxa_fixture_orders_creator NOLOGIN NOINHERIT CREATEROLE;\nSET LOCAL ROLE neroxa_fixture_orders_creator;\n"
+          src = src.replace("BEGIN;\n", "BEGIN;\n" + creator, 1)
+          Path("/tmp/orders-role-nonsuper.sql").write_text(src)
+          bad = src.replace("DO ", "RESET ROLE;\nGRANT neroxa_commercial_orders_checkout TO neroxa_fixture_orders_creator WITH SET TRUE;\nSET LOCAL ROLE neroxa_fixture_orders_creator;\nDO ", 1)
+          Path("/tmp/orders-role-extra.sql").write_text(bad)
+          PY
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < /tmp/orders-role-nonsuper.sql
+          if docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < /tmp/orders-role-extra.sql > /tmp/orders-role-extra.log 2>&1; then
+            echo "Unexpected membership accepted"; exit 1
+          fi
+          grep -F 'Unexpected Orders membership' /tmp/orders-role-extra.log
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres <<'SQL'
+          DO $fixture$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ('neroxa_fixture_orders_creator','neroxa_commercial_orders_checkout','neroxa_commercial_orders_webhook')) THEN RAISE EXCEPTION 'Fixture role rollback failed'; END IF; END $fixture$;
+          SQL
+          echo ORDERS_NON_SUPERUSER_CREATOR=PASS
+          echo ORDERS_EXTRA_MEMBERSHIP_DENIED=PASS
+      - name: Assemble pinned commercial Orders install candidate without executing it
+        run: python3 audits/runtime-integration/sql-focal/orders-install-candidate.py /tmp/neroxa-orders-install-review.sql
+      - name: Test minimal Orders service grants without enabling login
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.pg.id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("audits/runtime-integration/sql-focal/orders-service-grants-review.sql")
+          s = p.read_text().split("-- BEGIN SHARED POLICY\n",1)[1].split("-- END SHARED POLICY",1)[0]
+          role_source = Path("audits/runtime-integration/sql-focal/orders-roles-review.sql").read_text()
+          roles = role_source.split("BEGIN;",1)[1].split("ROLLBACK;",1)[0]
+          # The shared fixture retains callable public helpers for prior tests.
+          # Capture the unmodified fixture as a negative; model the audited
+          # commercial PUBLIC ACL baseline only within the disposable transaction.
+          baseline = """DO $fixture_acl$
+          DECLARE f record;
+          BEGIN
+            FOR f IN SELECT p.oid::regprocedure AS signature
+              FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              WHERE n.nspname='public' AND p.prorettype<>'trigger'::regtype
+            LOOP
+              EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f.signature);
+            END LOOP;
+          END
+          $fixture_acl$;
+          """
+          positive = "BEGIN;\n" + baseline + roles + s + "ROLLBACK;\n"
+          callable_bad = "BEGIN;\n" + roles + s + "ROLLBACK;\n"
+          assert positive != callable_bad
+          Path("/tmp/orders-grants-callable-negative.sql").write_text(callable_bad)
+          bad = positive.replace("DO $after$", "GRANT EXECUTE ON FUNCTION private.neroxa_orders_live_webhook_v1(text,jsonb) TO neroxa_commercial_orders_checkout;\nDO $after$",1)
+          assert positive != bad
+          Path("/tmp/orders-grants-positive.sql").write_text(positive)
+          Path("/tmp/orders-grants-negative.sql").write_text(bad)
+          PY
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < /tmp/orders-grants-positive.sql
+          if docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < /tmp/orders-grants-negative.sql > /tmp/orders-grants-negative.log 2>&1; then
+            echo "Unexpected cross-entry grant accepted"; exit 1
+          fi
+          grep -F 'Unexpected private function privilege' /tmp/orders-grants-negative.log
+          if docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < /tmp/orders-grants-callable-negative.sql > /tmp/orders-grants-callable-negative.log 2>&1; then
+            echo "Unexpected callable fixture helper accepted"; exit 1
+          fi
+          grep -F 'Unexpected callable application function' /tmp/orders-grants-callable-negative.log
+          echo ORDERS_PUBLIC_CALLABLE_DENIED=PASS
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres <<'SQL'
+          DO $verify$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ('neroxa_commercial_orders_checkout','neroxa_commercial_orders_webhook')) THEN RAISE EXCEPTION 'Fixture rollback failed'; END IF; END $verify$;
+          SQL
+          sha256sum audits/runtime-integration/sql-focal/orders-service-grants-review.sql
+          echo ORDERS_CROSS_ENTRY_GRANT_DENIED=PASS
+          echo COMMERCIAL_SQL_EXECUTED=NO

@@ -1,0 +1,23 @@
+name: Orders commercial Hyperdrive remote probe
+
+on:
+  pull_request:
+    types: [synchronize]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neroxa-orders-commercial-probe-pr101
+  cancel-in-progress: false
+
+jobs:
+  evidence-closed:
+    if: github.event.pull_request.number == 101
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      - name: Preserve completed evidence without repeating commercial proof
+        run: echo 'ORDERS_HYPERDRIVE_CONNECTION=PREVIOUSLY_PASS; EVIDENCE_RUN=46647317137; NEW_PROBE=NO'

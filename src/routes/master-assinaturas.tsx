@@ -33,6 +33,7 @@ import {
 import {
   listActivatableSubscriptionContracts,
   loadSubscriptionOverview,
+  processSubscriptionRenewal,
   updateSubscriptionStatus,
   type SubscriptionContractOption,
 } from "@/features/master/subscriptions/services";
@@ -163,6 +164,19 @@ function MasterSubscriptionsPage() {
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível alterar a assinatura.");
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const handleRenewal = async (id: string) => {
+    setSaving(id);
+    setError(null);
+    try {
+      await processSubscriptionRenewal(id);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível processar a renovação.");
     } finally {
       setSaving(null);
     }
@@ -414,6 +428,7 @@ function MasterSubscriptionsPage() {
                           saving={saving}
                           canManage={canPerform(role, "manageSubscriptions")}
                           onStatus={handleStatus}
+                          onRenewal={handleRenewal}
                           onCollapse={() => setSelectedId(null)}
                           systemName={
                             plan?.system_id
@@ -454,6 +469,7 @@ function SubscriptionDetail({
   saving,
   canManage,
   onStatus,
+  onRenewal,
   onCollapse,
   systemName,
 }: {
@@ -466,6 +482,7 @@ function SubscriptionDetail({
   saving: string | null;
   canManage: boolean;
   onStatus: (id: string, status: "ACTIVE" | "PAUSED" | "CANCELLED") => Promise<void>;
+  onRenewal: (id: string) => Promise<void>;
   onCollapse: () => void;
   systemName?: string;
 }) {
@@ -622,6 +639,21 @@ function SubscriptionDetail({
 
       {canManage && (
         <div className="flex flex-wrap gap-2 border-t border-border pt-4">
+          {(role === "FINANCE" || role === "SUPER_ADMIN") &&
+            ["ACTIVE", "DELINQUENT"].includes(subscription.status) &&
+            !subscription.gateway_provider && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={saving !== null}
+                onClick={() => {
+                  if (window.confirm("Processar a renovação vencida ou com vencimento hoje?"))
+                    void onRenewal(subscription.id);
+                }}
+              >
+                Processar renovação
+              </Button>
+            )}
           {subscription.status === "ACTIVE" && (
             <Button
               variant="outline"

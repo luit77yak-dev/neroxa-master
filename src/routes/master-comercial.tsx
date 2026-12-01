@@ -1,3 +1,4 @@
+import { issueCustomerLink } from "@/features/master/commercial/customer-links";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -13,7 +14,6 @@ import {
   X,
   RefreshCw,
   Send,
-  Pause,
   Play,
   TrendingUp,
   Plus,
@@ -42,6 +42,7 @@ import {
 } from "@/features/master/commercial/services";
 import { loadSubscriptionOverview } from "@/features/master/subscriptions/services";
 import type { SubscriptionPlan } from "@/features/master/subscriptions/types";
+import { listNeroxaSystems, type NeroxaSystem } from "@/features/master/systems/services";
 
 export const Route = createFileRoute("/master-comercial")({
   component: MasterCommercialPage,
@@ -85,6 +86,7 @@ function MasterCommercialPage() {
   const [editingContractId, setEditingContractId] = useState<string | null>(null);
   const [contractDraft, setContractDraft] = useState({ title: "", contractNumber: "" });
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
+  const [systems, setSystems] = useState<NeroxaSystem[]>([]);
   const [showNewProposal, setShowNewProposal] = useState(
     Boolean(contextClientId || contextOrganizationId),
   );
@@ -121,10 +123,12 @@ function MasterCommercialPage() {
       setRole(access?.role ?? null);
       if (!staff) return;
 
-      const [overview, subscriptionOverview] = await Promise.all([
+      const [overview, subscriptionOverview, systemData] = await Promise.all([
         loadCommercialOverview(),
         loadSubscriptionOverview(),
+        listNeroxaSystems(),
       ]);
+      setSystems(systemData);
       setPlans(subscriptionOverview.plans.filter((plan) => plan.active));
       setProposals(overview.proposals);
       setContracts(overview.contracts);
@@ -170,10 +174,8 @@ function MasterCommercialPage() {
     if (!canPerform(role, "manageCommercial")) return;
     setError(null);
     try {
-      if (proposal.status === "DRAFT") await updateProposalStatus(proposal.id, "SENT");
-      const link = window.location.origin + "/proposta-publica?token=" + proposal.public_token;
+      const link = await issueCustomerLink("proposal", proposal.id);
       setShareLink(link);
-      setShareProposalId(proposal.id);
       setShareProposalId(proposal.id);
       try {
         await navigator.clipboard?.writeText(link);
@@ -396,7 +398,10 @@ function MasterCommercialPage() {
                   <option value="">Selecione um plano</option>
                   {plans.map((plan) => (
                     <option key={plan.id} value={plan.id}>
-                      {plan.name}
+                      {systems.find((system) => system.id === plan.system_id)?.name ??
+                        (plan.system_id ? "Sistema não identificado" : "Global")}
+                      {" — "}
+                      {plan.name} ({plan.slug})
                     </option>
                   ))}
                 </select>
@@ -770,7 +775,7 @@ function MasterCommercialPage() {
                       >
                         {CONTRACT_STATUS_LABELS[contract.status]}
                       </span>
-                      {contract.status === "DRAFT" && (
+                      {contract.status === "DRAFT" && contract.signature_status === "NOT_SENT" && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -781,7 +786,7 @@ function MasterCommercialPage() {
                           <Edit3 className="h-3.5 w-3.5" />
                         </Button>
                       )}
-                      {contract.status === "DRAFT" && (
+                      {contract.status === "DRAFT" && contract.signature_status === "SIGNED" && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -792,33 +797,10 @@ function MasterCommercialPage() {
                           <Play className="h-3.5 w-3.5" />
                         </Button>
                       )}
-                      {contract.status === "ACTIVE" && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Suspender"
-                          disabled={saving === contract.id}
-                          onClick={() => void handleContractStatus(contract.id, "SUSPENDED")}
-                        >
-                          <Pause className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
-                      {["DRAFT", "ACTIVE", "SUSPENDED"].includes(contract.status) && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={saving === contract.id}
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                "Encerrar este contrato? Essa ação altera o status para encerrado.",
-                              )
-                            )
-                              void handleContractStatus(contract.id, "TERMINATED");
-                          }}
-                        >
-                          Encerrar
-                        </Button>
+                      {["ACTIVE", "SUSPENDED"].includes(contract.status) && (
+                        <span className="text-xs text-muted-foreground">
+                          Suspensão e encerramento: ainda não admitidos.
+                        </span>
                       )}
                     </div>
                   </div>

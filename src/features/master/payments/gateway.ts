@@ -1,5 +1,6 @@
 export const MERCADO_PAGO_PROVIDER = "MERCADO_PAGO" as const;
 
+// Browser contract only. No secrets, provider invocation or payment confirmation.
 export type GatewayEvent = {
   provider: string;
   eventId: string;
@@ -8,10 +9,7 @@ export type GatewayEvent = {
   payload: Record<string, unknown>;
 };
 
-/**
- * Gateway adapter boundary. Secrets and API calls stay server-side in a Supabase Edge Function.
- * The Master frontend only consumes persisted gateway state from Supabase.
- */
+// Reserved for the admitted private billing boundary; not implemented in the browser.
 export type GatewayAdapter = {
   provider: typeof MERCADO_PAGO_PROVIDER;
   createCheckout: (input: { subscriptionId: string }) => Promise<{ checkoutUrl: string }>;
