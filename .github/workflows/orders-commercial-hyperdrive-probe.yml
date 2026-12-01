@@ -48,7 +48,12 @@ jobs:
           ./node_modules/.bin/wrangler --version
           echo PACKAGE_INTEGRITY=PASS
       - name: Confirm runner readiness without Cloudflare credentials
-        run: echo 'REMOTE_PROBE_PREFLIGHT=PASS; CHECKOUT=NOT_RUN; WEBHOOK=NOT_RUN'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/orders-commercial-probe"
+          node --input-type=module -e 'import {createProbe} from "./probe.mjs"; const r=await createProbe(()=>{throw Error("unexpected connection")})(new Request("http://127.0.0.1:8787/"),{}); if(r.status!==404||(await r.json()).status!=="CLOSED")process.exit(1); console.log("CLOSED_READINESS_CONTRACT=PASS")'
+          echo 'REMOTE_PROBE_PREFLIGHT=PASS; CHECKOUT=NOT_RUN; WEBHOOK=NOT_RUN'
   remote-probe:
     if: >-
       github.event_name == 'pull_request_review' &&
@@ -142,25 +147,60 @@ jobs:
           setsid ./node_modules/.bin/wrangler dev --remote --ip 127.0.0.1 --port 8787 >preview.log 2>&1 </dev/null &
           pid=$!
           ready=0
-          for i in {1..60}; do
+          stop_reason=DEADLINE
+          last_status=NONE
+          last_body=NOT_READ
+          end_at=$((SECONDS + 160))
+          while (( SECONDS < end_at )); do
             if ! kill -0 "$pid" 2>/dev/null; then
+              stop_reason=PROCESS_EXIT
               break
             fi
-            status="$(curl -sS --noproxy '*' --max-time 2 -o readiness.json -w '%{http_code}' http://127.0.0.1:8787/ 2>/dev/null || true)"
-            if [[ "$status" == "404" ]] && python3 -c 'import json; assert json.load(open("readiness.json")) == {"status":"CLOSED"}' 2>/dev/null; then
+            rm -f readiness.json
+            status="$(curl -sS --noproxy '*' --connect-timeout 2 --max-time 8 -o readiness.json -w '%{http_code}' http://127.0.0.1:8787/ 2>/dev/null || true)"
+            if [[ ! "$status" =~ ^[0-9]{3}$ ]]; then status=000; fi
+            body_kind=NOT_READ
+            if [[ -f readiness.json ]]; then
+              body_kind="$(python3 -c 'import json; from pathlib import Path; p=Path("readiness.json"); print("CLOSED" if p.stat().st_size <= 4096 and json.loads(p.read_bytes()) == {"status":"CLOSED"} else "OTHER")' 2>/dev/null || printf NON_JSON)"
+            fi
+            if [[ "$status" != "$last_status" || "$body_kind" != "$last_body" ]]; then
+              echo "READINESS_HTTP=$status; BODY_CLASS=$body_kind"
+              last_status="$status"
+              last_body="$body_kind"
+            fi
+            if [[ "$status" == "404" && "$body_kind" == "CLOSED" ]]; then
               ready=1
               break
             fi
             sleep 2
           done
           if [[ "$ready" != "1" ]]; then
-            if grep -Eiq 'authentication|unauthorized|forbidden|10000|9109' preview.log; then
-              echo PREVIEW_DIAGNOSTIC=AUTH_OR_SCOPE_HINT
-            elif grep -Eiq 'tcmalloc|MmapAligned|EPIPE|workerd' preview.log; then
-              echo PREVIEW_DIAGNOSTIC=RUNTIME_HINT
-            else
-              echo PREVIEW_DIAGNOSTIC=UNCLASSIFIED
-            fi
+            echo "PREVIEW_STOP_REASON=$stop_reason"
+            echo "PREVIEW_LAST_HTTP=$last_status; BODY_CLASS=$last_body"
+            # Only fixed, allowlisted flags. Never emit raw Wrangler output,
+            # URLs, headers, stack traces, token fragments or response bodies.
+            python3 - <<'PY'
+          import re
+          from pathlib import Path
+          log=Path("preview.log").read_text(errors="replace")
+          patterns={
+              "STARTING_REMOTE": r"Starting remote preview",
+              "LISTENER_READY": r"Ready on|Listening on",
+              "CREATE_PREVIEW_ERROR": r"Could not create remote preview|Error creating preview",
+              "AUTH_OR_SCOPE": r"Authentication error|Unauthorized|Forbidden|permission denied|invalid api token",
+              "SUBDOMAIN": r"subdomain|workers\\.dev",
+              "NETWORK": r"ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|fetch failed|socket hang up",
+              "RUNTIME": r"MmapAligned|TCMalloc|write EPIPE|workerd.*(?:failed|error)",
+              "BUILD": r"Build failed|Could not resolve|bundling failed",
+              "API_REQUEST_ERROR": r"API request failed|A request to the Cloudflare API",
+              "ERROR_MARKER": r"\\[ERROR\\]|\\[error\\]",
+          }
+          for k,p in patterns.items():
+              print("WRANGLER_HINT_"+k+"="+("YES" if re.search(p,log,re.I) else "NO"))
+          codes={"10000","10001","10013","10021","10023","10028","10049","10051","10063","10065","1020","1031","9109","7403","7500"}
+          found=set(re.findall(r"(?i)\\bcode\\s*[:=]\\s*(\\d{3,6})\\b",log))
+          print("WRANGLER_KNOWN_ERROR_CODES="+(",".join(sorted(found&codes)) or "NONE"))
+          PY
             echo REMOTE_PREVIEW=HOLD
             echo CHECKOUT=NOT_RUN
             echo WEBHOOK=NOT_RUN
