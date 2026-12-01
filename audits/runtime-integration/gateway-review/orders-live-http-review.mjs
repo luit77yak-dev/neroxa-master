@@ -4,6 +4,7 @@ import { createOrdersLiveReviewAdapter } from "./orders-live-review.mjs";
 import { createOrdersLiveCheckoutReview } from "./orders-live-checkout-review.mjs";
 import { createOrdersLiveWebhookReview } from "./orders-live-webhook-review.mjs";
 import { createOrdersLiveTransactionReview } from "./orders-live-transaction-review.mjs";
+import { checkoutPage } from "./orders-live-page.mjs";
 
 const project = "iefaoaqzltvpfabyeelj";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -68,7 +69,8 @@ export function createOrdersLiveHttpReview({
         const u = new URL(request.url);
         const checkout = c.surface === "checkout";
         const route = checkout ? "/orders/checkout" : "/orders/webhook";
-        if (request.method !== "POST" || u.pathname !== route) return reply(404);
+        const page = checkout && request.method === "GET";
+        if ((!page && request.method !== "POST") || u.pathname !== route) return reply(404);
         const version = env?.WORKER_VERSION?.id;
         const live = () =>
           c.project === project &&
@@ -113,8 +115,9 @@ export function createOrdersLiveHttpReview({
         if (checkout) {
           if (
             u.search ||
-            request.headers.get("origin") !== u.origin ||
-            request.headers.get("content-type")?.split(";")[0].trim() !== "application/json"
+            (!page &&
+              (request.headers.get("origin") !== u.origin ||
+                request.headers.get("content-type")?.split(";")[0].trim() !== "application/json"))
           )
             return reply(403);
           const actor = await verifyAccess(request.headers.get("cf-access-jwt-assertion"));
@@ -126,6 +129,10 @@ export function createOrdersLiveHttpReview({
           )
             return reply(403);
           accessExpiry = actor.expiresAtMs;
+          if (page) {
+            await admission();
+            return await checkoutPage();
+          }
           token = await paymentToken(request);
         }
         const gateway = createOrdersLiveReviewAdapter({

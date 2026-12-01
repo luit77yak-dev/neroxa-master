@@ -49,7 +49,8 @@ export default {
       const route = config.surface === "checkout" ? "/orders/checkout" : "/orders/webhook";
       if (url.protocol !== "https:" || url.host !== config.host || url.pathname !== route)
         return deny();
-      if (request.method !== "POST") return deny();
+      if (request.method !== "POST" && !(config.surface === "checkout" && request.method === "GET"))
+        return deny();
       const version = env?.WORKER_VERSION?.id;
       const readPermit = d1PermitReader(env?.RUNTIME_ADMISSIONS);
       const raw = await readPermit(version);

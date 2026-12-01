@@ -21,6 +21,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "24"
+      - name: Test private checkout page and existing protocol (synthetic only)
+        run: node --test audits/runtime-integration/gateway-review/orders-live-review.check.mjs
       - name: Verify archived sources and compose exact closed target bindings
         shell: bash
         run: |

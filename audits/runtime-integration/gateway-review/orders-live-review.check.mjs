@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, createHmac } from "node:crypto";
+import { runInNewContext } from "node:vm";
 import {
   createOrdersLiveReviewAdapter,
   reviewAccountMoneyApproval,
@@ -633,4 +634,74 @@ test("closed HTTP composition rejects foreign origin, extra fields and mixed bin
   const mixed = { ...env, MASTER_HYPERDRIVE: {} };
   assert.equal((await worker.fetch(request(), mixed)).status, 503);
   assert.deepEqual(calls, []);
+});
+
+test("private GET page requires admission and exact subject and never contacts provider or SQL", async () => {
+  const request = new Request("https://example.invalid/orders/checkout");
+  const { worker, env, calls } = httpReview();
+  const response = await worker.fetch(request, env);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /^text\/html/);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+  const html = await response.text();
+  assert.match(html, /<button[^>]+disabled>/);
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const style = html.match(/<style>([\s\S]*?)<\/style>/)[1];
+  for (const content of [script, style])
+    assert.ok(response.headers.get("content-security-policy").includes("sha256-" + createHash("sha256").update(content).digest("base64")));
+  assert.deepEqual(calls, []);
+  const denied = httpReview({ authorizeVersion: async () => false });
+  assert.equal((await denied.worker.fetch(request, denied.env)).status, 503);
+  const foreign = httpReview({ verifyAccess: async () => ({ subject: "foreign", expiresAtMs: now() + 60000 }) });
+  assert.equal((await foreign.worker.fetch(request, foreign.env)).status, 403);
+  const expired = httpReview({ verifyAccess: async () => ({ subject: "synthetic", expiresAtMs: now() }) });
+  assert.equal((await expired.worker.fetch(request, expired.env)).status, 403);
+  assert.equal((await worker.fetch(new Request(request.url + "?token=bad"), env)).status, 403);
+  assert.deepEqual([...denied.calls, ...foreign.calls, ...expired.calls, ...calls], []);
+});
+
+test("checkout browser strips fragment and sends exactly one token-only POST on click", async () => {
+  const { worker, env } = httpReview();
+  const html = await (await worker.fetch(new Request("https://example.invalid/orders/checkout"), env)).text();
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  async function run(hash, destination, fail = false) {
+    let click;
+    let removed = false;
+    const calls = [];
+    const redirects = [];
+    const button = { disabled: true, addEventListener: (_, fn) => { click = fn; } };
+    const status = { textContent: "" };
+    runInNewContext(script, {
+      document: { getElementById: (key) => key === "continue" ? button : status },
+      location: { hash, pathname: "/orders/checkout", search: "", protocol: "https:", assign: (url) => redirects.push(url) },
+      history: { replaceState: () => { removed = true; } },
+      addEventListener: () => {},
+      URL, AbortSignal,
+      fetch: async (url, options) => {
+        assert.equal(removed, true);
+        calls.push({ url, options });
+        if (fail) throw Error("network");
+        return Response.json({ checkoutUrl: destination });
+      },
+    });
+    assert.equal(removed, true);
+    assert.equal(calls.length, 0);
+    if (click) { await click(); await click(); }
+    return { calls, redirects, button, status };
+  }
+  const valid = "https://www.mercadopago.com.br/checkout/v1/redirect?order_id=" + id;
+  const result = await run("#token=" + "b".repeat(64), valid);
+  assert.equal(result.calls.length, 1);
+  assert.equal(result.calls[0].url, "/orders/checkout");
+  assert.equal(result.calls[0].options.method, "POST");
+  assert.deepEqual(JSON.parse(result.calls[0].options.body), { token: "b".repeat(64) });
+  assert.deepEqual(result.redirects, [valid]);
+  const invalid = await run("#token=bad", valid);
+  assert.equal(invalid.calls.length, 0);
+  assert.equal(invalid.button.disabled, true);
+  for (const bad of [await run("#token=" + "b".repeat(64), "https://example.invalid"), await run("#token=" + "b".repeat(64), valid, true)]) {
+    assert.equal(bad.calls.length, 1);
+    assert.deepEqual(bad.redirects, []);
+  }
 });

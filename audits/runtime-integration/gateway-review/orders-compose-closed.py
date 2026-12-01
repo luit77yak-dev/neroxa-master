@@ -23,6 +23,7 @@ manifest = {
 modules = (
     "orders-live-entry.mjs",
     "orders-live-http-review.mjs",
+    "orders-live-page.mjs",
     "orders-live-binding-review.mjs",
     "orders-live-transaction-review.mjs",
     "orders-live-review.mjs",
