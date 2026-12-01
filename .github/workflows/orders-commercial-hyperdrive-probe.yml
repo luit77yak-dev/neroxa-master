@@ -18,11 +18,37 @@ jobs:
   register-workflow:
     if: github.event_name == 'pull_request' && github.event.pull_request.number == 101
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions: {}
+    timeout-minutes: 6
+    permissions:
+      contents: read
     steps:
-      - name: Register without credentials or network probe
-        run: echo 'REMOTE_PROBE_REGISTERED=PASS; CHECKOUT=NOT_RUN; WEBHOOK=NOT_RUN'
+      - name: Checkout exact reviewed head
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22"
+      - name: Verify original package and install pinned direct dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          archive="$GITHUB_WORKSPACE/audits/runtime-integration/gateway-review/orders-commercial-probe.zip"
+          printf '%s  %s\n' e775fe575fd378ee2dac6125b377ce6d4138399d975720522d5062e696a69821 "$archive" | sha256sum -c -
+          dir="$RUNNER_TEMP/orders-commercial-probe"
+          mkdir -m 700 "$dir"
+          unzip -q "$archive" -d "$dir"
+          cd "$dir"
+          sha256sum -c SHA256SUMS.txt
+          npm install --no-audit --no-fund
+          node -e 'const a=require("node:assert/strict");a.equal(require("pg/package.json").version,"8.16.3");a.equal(require("wrangler/package.json").version,"4.50.0");console.log("PINNED_VERSIONS=PASS")'
+          ./node_modules/.bin/wrangler --version
+          echo PACKAGE_INTEGRITY=PASS
+      - name: Confirm runner readiness without Cloudflare credentials
+        run: echo 'REMOTE_PROBE_PREFLIGHT=PASS; CHECKOUT=NOT_RUN; WEBHOOK=NOT_RUN'
   remote-probe:
     if: >-
       github.event_name == 'pull_request_review' &&
@@ -39,12 +65,12 @@ jobs:
     environment: orders-commercial-probe
     steps:
       - name: Checkout exact reviewed head
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Setup Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f4d6820020
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "22"
       - name: Verify original package and install pinned direct dependencies
