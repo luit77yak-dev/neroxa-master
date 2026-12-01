@@ -1,0 +1,61 @@
+name: Orders commercial closed targets (dry run only)
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  closed-targets:
+    if: github.event.pull_request.number == 101
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+      - name: Verify archived sources and compose exact closed target bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export WRANGLER_SEND_METRICS=false
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          export TARGET_TMP="$tmp"
+          python3 - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          root=Path("audits/runtime-integration")
+          target=Path(os.environ["TARGET_TMP"])/"archive"
+          target.mkdir()
+          manifest={}
+          for line in (root/"SHA256SUMS.txt").read_text().splitlines():
+              digest,name=line.split("  ",1)
+              assert re.fullmatch(r"[a-f0-9]{64}",digest)
+              assert re.fullmatch(r"(admin|worker|review-only)/[a-z0-9.-]+",name)
+              assert name not in manifest
+              manifest[name]=digest
+          seen=set()
+          for line in (root/"sources.ndjson").read_text().splitlines():
+              record=json.loads(line)
+              name=record["path"]
+              data=record["content"].encode()
+              assert name in manifest and name not in seen
+              assert hashlib.sha256(data).hexdigest()==manifest[name]==record["sha256"]
+              seen.add(name)
+              if name in ("worker/access.mjs","worker/version-admission.mjs"):
+                  (target/Path(name).name).write_bytes(data)
+          assert seen==set(manifest) and len(seen)==25
+          assert len(list(target.iterdir()))==2
+          print("ARCHIVED_SOURCES=PASS_25_OF_25")
+          PY
+          env -i PATH="$PATH" HOME="$HOME" CI=true WRANGLER_SEND_METRICS=false npm install --prefix "$tmp" --no-audit --no-fund --ignore-scripts --save-exact pg@8.16.3 wrangler@4.169.1
+          env -i PATH="$PATH" HOME="$HOME" CI=true WRANGLER_SEND_METRICS=false python3 audits/runtime-integration/gateway-review/orders-compose-closed.py "$tmp/archive" "$tmp" --commercial-targets
