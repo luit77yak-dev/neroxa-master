@@ -2,8 +2,10 @@ name: Orders commercial Hyperdrive remote probe
 
 on:
   pull_request:
-    types: [labeled]
+    types: [synchronize]
     branches: [main]
+  pull_request_review:
+    types: [submitted]
 
 permissions:
   contents: read
@@ -13,13 +15,24 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  register-workflow:
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 101
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Register without credentials or network probe
+        run: echo 'REMOTE_PROBE_REGISTERED=PASS; CHECKOUT=NOT_RUN; WEBHOOK=NOT_RUN'
   remote-probe:
     if: >-
+      github.event_name == 'pull_request_review' &&
       github.event.pull_request.number == 101 &&
+      github.event.pull_request.base.ref == 'main' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.head.ref == 'integration/commercial-master-private-20261128' &&
-      github.event.label.name == 'orders-remote-probe' &&
-      github.event.sender.login == 'dev-luizt5' &&
+      github.event.review.state == 'approved' &&
+      github.event.review.user.login == 'dev-luizt5' &&
+      github.event.review.commit_id == github.event.pull_request.head.sha &&
       github.run_attempt == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
