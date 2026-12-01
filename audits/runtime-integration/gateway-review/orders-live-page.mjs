@@ -67,7 +67,11 @@ button:disabled{opacity:.5}`;
 
 export async function checkoutPage() {
   const hash = async (text) =>
-    btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))));
+    btoa(
+      String.fromCharCode(
+        ...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
+      ),
+    );
   const [scriptHash, styleHash] = await Promise.all([hash(script), hash(style)]);
   return new Response(
     `<!doctype html>
@@ -89,7 +93,12 @@ export async function checkoutPage() {
         "Referrer-Policy": "no-referrer",
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "DENY",
-        "Content-Security-Policy": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; connect-src 'self'; script-src 'sha256-" + scriptHash + "'; style-src 'sha256-" + styleHash + "'",
+        "Content-Security-Policy":
+          "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; connect-src 'self'; script-src 'sha256-" +
+          scriptHash +
+          "'; style-src 'sha256-" +
+          styleHash +
+          "'",
       },
     },
   );
