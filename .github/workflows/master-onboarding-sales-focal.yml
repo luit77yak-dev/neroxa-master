@@ -95,7 +95,25 @@ jobs:
           s = p.read_text().split("-- BEGIN SHARED POLICY\n",1)[1].split("-- END SHARED POLICY",1)[0]
           role_source = Path("audits/runtime-integration/sql-focal/orders-roles-review.sql").read_text()
           roles = role_source.split("BEGIN;",1)[1].split("ROLLBACK;",1)[0]
-          positive = "BEGIN;\n" + roles + s + "ROLLBACK;\n"
+          # The shared fixture retains callable public helpers for prior tests.
+          # Capture the unmodified fixture as a negative; model the audited
+          # commercial PUBLIC ACL baseline only within the disposable transaction.
+          baseline = """DO $fixture_acl$
+          DECLARE f record;
+          BEGIN
+            FOR f IN SELECT p.oid::regprocedure AS signature
+              FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              WHERE n.nspname='public' AND p.prorettype<>'trigger'::regtype
+            LOOP
+              EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', f.signature);
+            END LOOP;
+          END
+          $fixture_acl$;
+          """
+          positive = "BEGIN;\n" + baseline + roles + s + "ROLLBACK;\n"
+          callable_bad = "BEGIN;\n" + roles + s + "ROLLBACK;\n"
+          assert positive != callable_bad
+          Path("/tmp/orders-grants-callable-negative.sql").write_text(callable_bad)
           bad = positive.replace("DO $after$", "GRANT EXECUTE ON FUNCTION private.neroxa_orders_live_webhook_v1(text,jsonb) TO neroxa_commercial_orders_checkout;\nDO $after$",1)
           assert positive != bad
           Path("/tmp/orders-grants-positive.sql").write_text(positive)
@@ -106,6 +124,11 @@ jobs:
             echo "Unexpected cross-entry grant accepted"; exit 1
           fi
           grep -F 'Unexpected private function privilege' /tmp/orders-grants-negative.log
+          if docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < /tmp/orders-grants-callable-negative.sql > /tmp/orders-grants-callable-negative.log 2>&1; then
+            echo "Unexpected callable fixture helper accepted"; exit 1
+          fi
+          grep -F 'Unexpected callable application function' /tmp/orders-grants-callable-negative.log
+          echo ORDERS_PUBLIC_CALLABLE_DENIED=PASS
           docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres <<'SQL'
           DO $verify$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ('neroxa_commercial_orders_checkout','neroxa_commercial_orders_webhook')) THEN RAISE EXCEPTION 'Fixture rollback failed'; END IF; END $verify$;
           SQL
