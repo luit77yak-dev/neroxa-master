@@ -10,7 +10,7 @@ PINS = {
     "finance-shared-transition.sql": "658c76bf41ff8ab2e34051763593b9731ad5ba84",
     "orders-live-boundary.sql": "5b71d333e5d9a9ee15fe2c341b5a447491019d82",
     "orders-reversal-boundary.sql": "ae12fb720cd2a0d3ff679fc7bb61e276b9976600",
-    "orders-roles-review.sql": "7613cc4401285e3ee753173af4947fde7dcd0e39",
+    "orders-roles-review.sql": "fdcb9fd72f1d08771e8dd75c0090056e95da2f1c",
 }
 ARCHIVE_PIN = "309b08010d0fb266ca5d8e18e5c50d6d28f8b08f60493203462fb8a5710545f6"
 

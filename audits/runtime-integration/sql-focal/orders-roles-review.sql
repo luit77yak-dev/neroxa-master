@@ -4,8 +4,9 @@ SET LOCAL createrole_self_grant = '';
 CREATE ROLE neroxa_commercial_orders_checkout NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2;
 CREATE ROLE neroxa_commercial_orders_webhook NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT 2;
 DO $$
-DECLARE r record; f record; t record;
+DECLARE r record; f record; t record; expected_memberships integer;
 BEGIN
+ SELECT CASE WHEN rolsuper THEN 0 ELSE 1 END INTO STRICT expected_memberships FROM pg_roles WHERE rolname=current_user;
  FOR r IN SELECT * FROM pg_roles WHERE rolname IN ('neroxa_commercial_orders_checkout','neroxa_commercial_orders_webhook') LOOP
   IF r.rolcanlogin OR r.rolinherit OR r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls OR r.rolconnlimit<>2 THEN RAISE EXCEPTION 'Unsafe role attributes'; END IF;
   -- PG17 automatically grants the creator ADMIN-only membership when it is not a superuser.
@@ -18,7 +19,7 @@ BEGIN
      AND a.admin_option AND NOT a.inherit_option AND NOT a.set_option
   ))
   OR (SELECT count(*) FROM pg_auth_members WHERE roleid=r.oid) <>
-     CASE WHEN (SELECT rolsuper FROM pg_roles WHERE rolname=current_user) THEN 0 ELSE 1 END
+     expected_memberships
   THEN RAISE EXCEPTION 'Unexpected Orders membership'; END IF;
   IF has_schema_privilege(r.oid,'private','USAGE') THEN RAISE EXCEPTION 'Unexpected Orders schema access'; END IF;
   FOR f IN SELECT p.oid FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='private' AND p.proname LIKE 'neroxa_orders_%' LOOP

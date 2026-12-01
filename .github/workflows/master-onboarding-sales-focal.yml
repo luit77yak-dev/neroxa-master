@@ -69,7 +69,7 @@ jobs:
           creator = "CREATE ROLE neroxa_fixture_orders_creator NOLOGIN NOINHERIT CREATEROLE;\nSET LOCAL ROLE neroxa_fixture_orders_creator;\n"
           src = src.replace("BEGIN;\n", "BEGIN;\n" + creator, 1)
           Path("/tmp/orders-role-nonsuper.sql").write_text(src)
-          bad = src.replace("DO $", "GRANT neroxa_commercial_orders_checkout TO neroxa_fixture_orders_creator WITH SET TRUE;\nDO $", 1)
+          bad = src.replace("DO ", "RESET ROLE;\nGRANT neroxa_commercial_orders_checkout TO neroxa_fixture_orders_creator WITH SET TRUE;\nSET LOCAL ROLE neroxa_fixture_orders_creator;\nDO ", 1)
           Path("/tmp/orders-role-extra.sql").write_text(bad)
           PY
           docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < /tmp/orders-role-nonsuper.sql
@@ -78,7 +78,7 @@ jobs:
           fi
           grep -F 'Unexpected Orders membership' /tmp/orders-role-extra.log
           docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres <<'SQL'
-          DO $ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ('neroxa_fixture_orders_creator','neroxa_commercial_orders_checkout','neroxa_commercial_orders_webhook')) THEN RAISE EXCEPTION 'Fixture role rollback failed'; END IF; END $;
+          DO $fixture$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname IN ('neroxa_fixture_orders_creator','neroxa_commercial_orders_checkout','neroxa_commercial_orders_webhook')) THEN RAISE EXCEPTION 'Fixture role rollback failed'; END IF; END $fixture$;
           SQL
           echo ORDERS_NON_SUPERUSER_CREATOR=PASS
           echo ORDERS_EXTRA_MEMBERSHIP_DENIED=PASS
