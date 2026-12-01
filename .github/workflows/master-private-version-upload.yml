@@ -1,0 +1,192 @@
+name: Master private version upload (approved bytes only)
+
+on:
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neroxa-master-private-upload-pr101
+  cancel-in-progress: false
+
+jobs:
+  upload-only:
+    if: >-
+      github.event.pull_request.number == 101 &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'integration/commercial-master-private-20261128' &&
+      github.event.review.state == 'approved' &&
+      github.event.review.user.login == 'dev-luizt5' &&
+      github.event.review.commit_id == github.event.pull_request.head.sha &&
+      github.event.review.body == 'ALLOW_MASTER_ACTIONS_UPLOAD_V1' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: master-private-version-upload
+    defaults:
+      run:
+        shell: bash
+    env:
+      ZIP_SHA: 5693d73a0145f2f28249ceeae429663afcd8af97fe2b5f4770361afe671ee9e4
+      BUNDLE_SHA: 1b884c51805b79c94615994701f07642a3190c068519cc5a9b7fe77b39eece09
+      ARTIFACT_ID: 96a5c17df9dd3ef8c9b19ccb85b0962da85d096d566c2f6d8c5ea1ee5ddc5653
+      OLD_VERSION: 116bfc10-1980-4a90-805a-d0dbbdc79818
+      OLD_DEPLOYMENT: 387b2b05-b9a0-4cc8-9e54-1c69bdcfc929
+      CLOUDFLARE_ACCOUNT_ID: 8c26d033e8893cf22a84d11c629d9b42
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+      - name: Restore pinned upload tooling (no credentials)
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -m 700 "$RUNNER_TEMP/master-private-upload"
+          npm install --prefix "$RUNNER_TEMP/master-private-upload/tools" --no-audit --no-fund --ignore-scripts --save-exact wrangler@4.169.0
+          test "$(node -p "require('$RUNNER_TEMP/master-private-upload/tools/node_modules/wrangler/package.json').version")" = "4.169.0"
+      - name: Retrieve exact ZIP from operator-selected PRIVATE custody
+        env:
+          CUSTODY_TOKEN: ${{ secrets.MASTER_CUSTODY_READ_TOKEN }}
+          CUSTODY_REPO: ${{ vars.MASTER_CUSTODY_REPO }}
+          CUSTODY_REF: ${{ vars.MASTER_CUSTODY_REF }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import hashlib,json,os,re,urllib.request
+          from pathlib import Path
+          repo,ref,token=(os.environ.get(k,"") for k in ("CUSTODY_REPO","CUSTODY_REF","CUSTODY_TOKEN"))
+          assert re.fullmatch(r"luit77yak-dev/[A-Za-z0-9_.-]+",repo) and repo!="luit77yak-dev/neroxa-master", "PRIVATE_CUSTODY_REPO_REQUIRED"
+          assert re.fullmatch(r"[0-9a-f]{40}",ref) and token, "CUSTODY_PIN_OR_TOKEN_MISSING"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def read(path,accept,limit):
+              try:
+                  req=urllib.request.Request("https://api.github.com/repos/"+repo+path,headers={"Authorization":"Bearer "+token,"Accept":accept,"X-GitHub-Api-Version":"2022-11-28"})
+                  with opener.open(req,timeout=60) as res: data=res.read(limit+1)
+                  assert len(data)<=limit
+                  return data
+              except Exception: raise RuntimeError("PRIVATE_CUSTODY_READ_FAILED") from None
+          meta=json.loads(read("","application/vnd.github+json",1024*1024))
+          assert meta.get("private") is True and meta.get("full_name")==repo, "CUSTODY_NOT_PRIVATE"
+          data=read("/contents/NEROXA-V1-MASTER-PRIVATE-ADMISSION-20261201.zip?ref="+ref,"application/vnd.github.raw+json",20*1024*1024)
+          assert hashlib.sha256(data).hexdigest()==os.environ["ZIP_SHA"], "ZIP_HASH_MISMATCH"
+          (Path(os.environ["RUNNER_TEMP"])/"master-private-upload"/"approved.zip").write_bytes(data)
+          print("PRIVATE_CUSTODY=PASS; ZIP_SHA256=PASS")
+          PY
+      - name: Verify manifest and stage only reviewed module, configuration and assets
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import hashlib,json,os,re,stat,zipfile
+          from pathlib import Path,PurePosixPath
+          root=Path(os.environ["RUNNER_TEMP"])/"master-private-upload"
+          out=root/"release"
+          out.mkdir(mode=0o700)
+          with zipfile.ZipFile(root/"approved.zip") as z:
+              names=z.namelist()
+              assert len(names)==len(set(names))
+              for n in names:
+                  p=PurePosixPath(n)
+                  assert not p.is_absolute() and ".." not in p.parts and "\\" not in n
+                  assert not stat.S_ISLNK(z.getinfo(n).external_attr>>16)
+              assert z.testzip() is None
+              manifest={}
+              for line in z.read("DELIVERY-SHA256SUMS.txt").decode().splitlines():
+                  digest,name=line.split("  ",1)
+                  assert re.fullmatch(r"[0-9a-f]{64}",digest) and name not in manifest
+                  manifest[name]=digest
+              assert len(manifest)==96 and set(manifest)==set(names)-{"DELIVERY-SHA256SUMS.txt"}
+              for name,digest in manifest.items():
+                  assert hashlib.sha256(z.read(name)).hexdigest()==digest
+              prefix="artifacts/master/"
+              bundle=z.read(prefix+"private-entry.js")
+              assert hashlib.sha256(bundle).hexdigest()==os.environ["BUNDLE_SHA"]
+              cfg=z.read(prefix+"wrangler-upload.json")
+              c=json.loads(cfg)
+              assert c["name"]=="neroxa-v1-commercial-master" and c["main"]=="private-entry.js"
+              assert c["workers_dev"] is False and c["preview_urls"] is False and c["routes"]==[] and c["triggers"]=={"crons":[]}
+              assert c["assets"]=={"directory":"assets","binding":"ASSETS","run_worker_first":True,"not_found_handling":"none"}
+              assert c["hyperdrive"]==[{"binding":"MASTER_HYPERDRIVE","id":"710504ff36534eeeb172f89ac6ecb8c5"}]
+              assert c["d1_databases"]==[{"binding":"RUNTIME_ADMISSIONS","database_name":"neroxa-v1-commercial-runtime-admissions","database_id":"d617b518-eb23-47b0-bcf2-9c60665cf44f"}]
+              assert c["version_metadata"]=={"binding":"WORKER_VERSION"} and set(c["vars"])=={"COMMERCIAL_AUTH_PUBLISHABLE_KEY"}
+              pc=json.loads(z.read(prefix+"private-config.json"))
+              assert pc["artifactId"]==os.environ["ARTIFACT_ID"] and pc["deadline"]==0 and pc["host"]=="master.neroxa.ia.br" and pc["ordersCheckoutOrigin"] is None
+              (out/"private-entry.js").write_bytes(bundle)
+              (out/"wrangler-upload.json").write_bytes(cfg)
+              assets=[n for n in names if n.startswith(prefix+"assets/") and not n.endswith("/")]
+              assert len(assets)==62
+              for n in assets:
+                  assert not n.endswith(".map")
+                  dest=out/n[len(prefix):]
+                  dest.parent.mkdir(parents=True,exist_ok=True)
+                  dest.write_bytes(z.read(n))
+          print("DELIVERY_MANIFEST=PASS_96_OF_96; BUNDLE=PASS; ASSETS=PASS_62_OF_62; CONFIG=PASS")
+          PY
+      - name: Upload inactive version exactly once and reconcile metadata
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.MASTER_PRIVATE_UPLOAD_CF_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import hashlib,json,os,subprocess,urllib.request
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])/"master-private-upload"
+          release=root/"release"
+          token=os.environ.get("CLOUDFLARE_API_TOKEN","")
+          assert token,"UPLOAD_TOKEN_MISSING"
+          account=os.environ["CLOUDFLARE_ACCOUNT_ID"]
+          base="https://api.cloudflare.com/client/v4/accounts/"+account
+          path="/workers/scripts/neroxa-v1-commercial-master"
+          tag="master-private-"+os.environ["ARTIFACT_ID"]
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def get(p):
+              try:
+                  with opener.open(urllib.request.Request(base+p,headers={"Authorization":"Bearer "+token}),timeout=25) as res: body=json.load(res)
+                  assert body["success"] is True
+                  return body["result"]
+              except Exception: raise RuntimeError("CF_READ_FAILED_STOP") from None
+          def active():
+              d=get(path+"/deployments")["deployments"][0]
+              assert d["id"]==os.environ["OLD_DEPLOYMENT"]
+              assert d["versions"]==[{"version_id":os.environ["OLD_VERSION"],"percentage":100}]
+              s=get(path+"/subdomain")
+              assert s["enabled"] is False and s["previews_enabled"] is False
+          active()
+          before=get(path+"/versions")["items"]
+          assert not any(v.get("annotations",{}).get("workers/tag")==tag or os.environ["ARTIFACT_ID"] in v.get("annotations",{}).get("workers/message","") for v in before),"CANDIDATE_ALREADY_UPLOADED_STOP"
+          assert hashlib.sha256((release/"private-entry.js").read_bytes()).hexdigest()==os.environ["BUNDLE_SHA"]
+          print("OLD_DEPLOYMENT=PASS; UPLOAD_START",flush=True)
+          log=root/"upload.log"
+          with log.open("wb") as out:
+              r=subprocess.run([str(root/"tools/node_modules/.bin/wrangler"),"versions","upload","--config","wrangler-upload.json","--no-bundle","--strict","--upload-source-maps=false","--tag",tag,"--message","NEROXA Master private "+os.environ["ARTIFACT_ID"]],cwd=release,env={"PATH":os.environ["PATH"],"HOME":os.environ["HOME"],"CI":"true","WRANGLER_SEND_METRICS":"false","CLOUDFLARE_API_TOKEN":token,"CLOUDFLARE_ACCOUNT_ID":account},stdout=out,stderr=subprocess.STDOUT,timeout=180)
+          assert r.returncode==0,"UPLOAD_RESULT_HOLD_RECONCILE_NO_RETRY"
+          after=get(path+"/versions")["items"]
+          ids={v["id"] for v in before}
+          new=[v for v in after if v["id"] not in ids]
+          assert len(new)==1 and new[0].get("annotations",{}).get("workers/tag")==tag,"NEW_VERSION_AMBIGUOUS_STOP"
+          v=new[0]["id"]
+          active()
+          detail=get(path+"/versions/"+v)
+          expected={"ASSETS":"assets","COMMERCIAL_AUTH_PUBLISHABLE_KEY":"plain_text","MASTER_HYPERDRIVE":"hyperdrive","RUNTIME_ADMISSIONS":"d1","WORKER_VERSION":"version_metadata"}
+          bindings=detail["resources"]["bindings"]
+          assert {b["name"]:b["type"] for b in bindings}==expected
+          assert next(b for b in bindings if b["name"]=="MASTER_HYPERDRIVE")["id"]=="710504ff36534eeeb172f89ac6ecb8c5"
+          assert next(b for b in bindings if b["name"]=="RUNTIME_ADMISSIONS")["id"]=="d617b518-eb23-47b0-bcf2-9c60665cf44f"
+          assert next(b for b in bindings if b["name"]=="COMMERCIAL_AUTH_PUBLISHABLE_KEY")["text"]==json.loads((release/"wrangler-upload.json").read_text())["vars"]["COMMERCIAL_AUTH_PUBLISHABLE_KEY"]
+          print("MASTER_VERSION_ID="+v)
+          print("OLD_ACTIVE_VERSION="+os.environ["OLD_VERSION"])
+          print("UPLOAD_METADATA=PASS; ACTIVATION=NO; INDEPENDENT_MODULE_ASSET_READBACK=PENDING; COMMERCIAL_GO=NO_GO")
+          PY
+      - name: Remove private runner files
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/master-private-upload"
