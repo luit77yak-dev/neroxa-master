@@ -51,8 +51,8 @@ jobs:
       - name: Retrieve exact ZIP from operator-selected PRIVATE custody
         env:
           CUSTODY_TOKEN: ${{ secrets.MASTER_CUSTODY_READ_TOKEN }}
-          CUSTODY_REPO: ${{ vars.MASTER_CUSTODY_REPO }}
-          CUSTODY_REF: ${{ vars.MASTER_CUSTODY_REF }}
+          CUSTODY_REPO: luit77yak-dev/neroxa-release-custody
+          CUSTODY_REF: f0fac6fe12cc9d4c9c850769a59f375fb813bda8
         run: |
           set -euo pipefail
           umask 077
@@ -74,7 +74,7 @@ jobs:
               except Exception: raise RuntimeError("PRIVATE_CUSTODY_READ_FAILED") from None
           meta=json.loads(read("","application/vnd.github+json",1024*1024))
           assert meta.get("private") is True and meta.get("full_name")==repo, "CUSTODY_NOT_PRIVATE"
-          data=read("/contents/NEROXA-V1-MASTER-PRIVATE-ADMISSION-20261201.zip?ref="+ref,"application/vnd.github.raw+json",20*1024*1024)
+          data=read("/contents/NEROXA-V1-MASTER-PRIVATE-ADMISSION-20261201%284%29.zip?ref="+ref,"application/vnd.github.raw+json",20*1024*1024)
           assert hashlib.sha256(data).hexdigest()==os.environ["ZIP_SHA"], "ZIP_HASH_MISMATCH"
           (Path(os.environ["RUNNER_TEMP"])/"master-private-upload"/"approved.zip").write_bytes(data)
           print("PRIVATE_CUSTODY=PASS; ZIP_SHA256=PASS")
