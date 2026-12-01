@@ -1,0 +1,132 @@
+name: Orders commercial Hyperdrive remote probe
+
+on:
+  pull_request:
+    types: [labeled]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neroxa-orders-commercial-probe-pr101
+  cancel-in-progress: false
+
+jobs:
+  remote-probe:
+    if: >-
+      github.event.pull_request.number == 101 &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'integration/commercial-master-private-20261128' &&
+      github.event.label.name == 'orders-remote-probe' &&
+      github.event.sender.login == 'dev-luizt5' &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: orders-commercial-probe
+    steps:
+      - name: Checkout exact reviewed head
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f4d6820020
+        with:
+          node-version: "22"
+      - name: Verify original package and install pinned direct dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          archive="$GITHUB_WORKSPACE/audits/runtime-integration/gateway-review/orders-commercial-probe.zip"
+          printf '%s  %s\n' e775fe575fd378ee2dac6125b377ce6d4138399d975720522d5062e696a69821 "$archive" | sha256sum -c -
+          dir="$RUNNER_TEMP/orders-commercial-probe"
+          mkdir -m 700 "$dir"
+          unzip -q "$archive" -d "$dir"
+          cd "$dir"
+          sha256sum -c SHA256SUMS.txt
+          npm install --no-audit --no-fund
+          node -e 'const a=require("node:assert/strict");a.equal(require("pg/package.json").version,"8.16.3");a.equal(require("wrangler/package.json").version,"4.50.0");console.log("PINNED_VERSIONS=PASS")'
+          ./node_modules/.bin/wrangler --version
+          echo PACKAGE_INTEGRITY=PASS
+      - name: Run one private remote probe and clean up
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.ORDERS_PROBE_CF_TOKEN }}
+          WRANGLER_SEND_METRICS: "false"
+          CI: "true"
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/orders-commercial-probe"
+          pid=""
+          cleanup() {
+            rc=$?
+            trap - EXIT INT TERM
+            set +e
+            if [[ -n "$pid" ]]; then
+              kill -TERM -- "-$pid" 2>/dev/null
+              for i in {1..10}; do
+                kill -0 -- "-$pid" 2>/dev/null || break
+                sleep 1
+              done
+              if kill -0 -- "-$pid" 2>/dev/null; then
+                kill -KILL -- "-$pid" 2>/dev/null
+              fi
+              wait "$pid" 2>/dev/null
+            fi
+            rm -f .dev.vars preview.log readiness.json
+            rm -rf .wrangler private-config private-cache
+            unset CLOUDFLARE_API_TOKEN CLOUDFLARE_API_KEY CLOUDFLARE_EMAIL
+            if [[ -e .dev.vars || -e preview.log ]] || { [[ -n "$pid" ]] && kill -0 -- "-$pid" 2>/dev/null; }; then
+              echo LOCAL_CLEANUP=HOLD
+              exit 1
+            fi
+            echo LOCAL_CLEANUP=PASS
+            echo PERMANENT_DEPLOY_REQUESTED=NO
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM
+          if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo AUTH_TOKEN=MISSING
+            echo CHECKOUT=NOT_RUN
+            echo WEBHOOK=NOT_RUN
+            exit 1
+          fi
+          unset CLOUDFLARE_API_KEY CLOUDFLARE_EMAIL
+          export XDG_CONFIG_HOME="$PWD/private-config"
+          export XDG_CACHE_HOME="$PWD/private-cache"
+          python3 prepare.py
+          setsid ./node_modules/.bin/wrangler dev --remote --ip 127.0.0.1 --port 8787 >preview.log 2>&1 </dev/null &
+          pid=$!
+          ready=0
+          for i in {1..60}; do
+            if ! kill -0 "$pid" 2>/dev/null; then
+              break
+            fi
+            status="$(curl -sS --noproxy '*' --max-time 2 -o readiness.json -w '%{http_code}' http://127.0.0.1:8787/ 2>/dev/null || true)"
+            if [[ "$status" == "404" ]] && python3 -c 'import json; assert json.load(open("readiness.json")) == {"status":"CLOSED"}' 2>/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != "1" ]]; then
+            if grep -Eiq 'authentication|unauthorized|forbidden|10000|9109' preview.log; then
+              echo PREVIEW_DIAGNOSTIC=AUTH_OR_SCOPE_HINT
+            elif grep -Eiq 'tcmalloc|MmapAligned|EPIPE|workerd' preview.log; then
+              echo PREVIEW_DIAGNOSTIC=RUNTIME_HINT
+            else
+              echo PREVIEW_DIAGNOSTIC=UNCLASSIFIED
+            fi
+            echo REMOTE_PREVIEW=HOLD
+            echo CHECKOUT=NOT_RUN
+            echo WEBHOOK=NOT_RUN
+            exit 1
+          fi
+          echo REMOTE_PREVIEW=READY
+          # Single authorized POST; never retry an ambiguous result.
+          timeout 80s python3 invoke.py
