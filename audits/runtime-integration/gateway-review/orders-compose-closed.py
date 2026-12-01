@@ -1,7 +1,9 @@
 """Build two deliberately unusable local Orders bundles. Never deploy or upload."""
+import base64
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,7 +11,8 @@ import sys
 
 GATEWAY = Path(__file__).resolve().parent
 archive, tools = (Path(x).resolve() for x in sys.argv[1:3])
-commercial_targets = sys.argv[3:] == ["--commercial-targets"]
+private_candidate = sys.argv[3:] == ["--private-candidate"]
+commercial_targets = private_candidate or sys.argv[3:] == ["--commercial-targets"]
 if sys.argv[3:] and not commercial_targets:
     raise RuntimeError("UNKNOWN_MODE")
 if os.environ.get("CI") != "true":
@@ -30,8 +33,36 @@ modules = (
     "orders-live-checkout-review.mjs",
     "orders-live-webhook-review.mjs",
 )
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+
+def unb64(value):
+    assert re.fullmatch(r"[A-Za-z0-9_-]+", value)
+    raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+    assert base64.urlsafe_b64encode(raw).decode().rstrip("=") == value
+    return raw
+
+
+if private_candidate:
+    pins = json.loads((GATEWAY / "orders-private-pins.json").read_text())
+    assert pins["merchantId"] == "1590940497" and pins["applicationId"] == "5447624713559017"
+    assert re.fullmatch(r"[a-f0-9]{64}", pins["credentialSha256"])
+    public_key = unb64(pins["admission"]["publicKey"])
+    assert len(public_key) == 32 and hashlib.sha256(public_key).hexdigest() == pins["admission"]["keyId"]
+    assert pins["access"]["issuer"] == "https://nameless-fog-67d3.cloudflareaccess.com"
+    assert pins["access"]["audience"] == "c96362b76b867f5de2fade958525a42a82341fbbb7de84b7382a064c2989078c"
+    assert pins["accessSubject"] == "287ac347-0f8f-52dc-8538-08b826d3fbc9"
+    keys = pins["access"]["keys"]
+    assert len(keys) == 2 and len({k["kid"] for k in keys}) == 2
+    for k in keys:
+        assert set(k) == {"kid", "kty", "n", "e"}
+        assert k["kty"] == "RSA" and len(unb64(k["n"])) == 256 and k["e"] == "AQAB"
+        assert re.fullmatch(r"[a-f0-9]{64}", k["kid"])
+    print("PRIVATE_PUBLIC_PINS=PASS", flush=True)
+
 for surface in ("checkout", "webhook"):
-    root = tools / ("orders-" + surface + "-closed")
+    root = tools / ("orders-" + surface + ("-private-candidate" if private_candidate else "-closed"))
     root.mkdir()
     for name in modules:
         shutil.copyfile(GATEWAY / name, root / name)
@@ -78,6 +109,21 @@ for surface in ("checkout", "webhook"):
         assert wrangler["workers_dev"] is False and wrangler["preview_urls"] is False
         assert not wrangler["routes"] and not wrangler["triggers"]["crons"]
         print(surface.upper() + "_COMMERCIAL_TARGET_CONFIG=CLOSED", flush=True)
+    if private_candidate:
+        config.update(
+            mode="PRODUCTION", host=surface + ".neroxa.ia.br",
+            merchantId=pins["merchantId"], applicationId=pins["applicationId"],
+            credentialSha256=pins["credentialSha256"], admission=pins["admission"],
+            accessSubject=pins["accessSubject"] if surface == "checkout" else "",
+            access=pins["access"] if surface == "checkout" else {"issuer": "", "audience": "", "keys": []},
+        )
+        # Same source/config identity algorithm as the previously reviewed sandbox composer.
+        h = hashlib.sha256(canonical({"runtime": config, "wrangler": wrangler}))
+        for source_file in sorted(root.glob("*.mjs")):
+            h.update(canonical([source_file.name, hashlib.sha256(source_file.read_bytes()).hexdigest()]))
+        config["artifactId"] = h.hexdigest()
+        (root / "orders-live-config.json").write_bytes(canonical(config))
+        print(surface.upper() + "_PRIVATE_ARTIFACT_ID=" + config["artifactId"], flush=True)
     (root / "wrangler.json").write_text(json.dumps(wrangler))
     # Exercise the actual entrypoint under Node, with no binding and a network trap.
     probe = """
@@ -92,6 +138,38 @@ for (const path of ['/orders/checkout', '/orders/webhook', '/']) {
     assert.equal(response.headers.get('cache-control'), 'no-store');
   }
 }
+"""
+    if private_candidate:
+        probe = """
+import assert from 'node:assert/strict';
+import worker from './orders-live-entry.mjs';
+import config from './orders-live-config.json' with { type: 'json' };
+let reads = 0;
+let network = 0;
+globalThis.fetch = () => { network++; throw Error('unexpected network'); };
+const version = '11111111-1111-4111-8111-111111111111';
+const env = {
+  WORKER_VERSION: {id: version},
+  RUNTIME_ADMISSIONS: {withSession(scope) {
+    assert.equal(scope, 'first-primary');
+    return {prepare(sql) {
+      assert.equal(sql, 'SELECT permit_json FROM runtime_admissions WHERE version_id = ? AND revoked_at IS NULL');
+      return {bind(id) {assert.equal(id, version); return {async first() {reads++; return null;}};}};
+    }};
+  }}
+};
+const url = 'https://' + config.host + '/orders/' + config.surface;
+const method = config.surface === 'checkout' ? 'GET' : 'POST';
+const response = await worker.fetch(new Request(url, {method}), env);
+assert.equal(response.status, 503);
+assert.equal(response.headers.get('cache-control'), 'no-store');
+assert.deepEqual(await response.json(), {});
+assert.equal(reads, 1);
+assert.equal(network, 0);
+const foreign = await worker.fetch(new Request('https://example.invalid/orders/' + config.surface, {method}), env);
+assert.equal(foreign.status, 503);
+assert.equal(reads, 1);
+assert.equal(network, 0);
 """
     # Wrangler bundles JSON imports. Node's ESM loader requires the JSON import attribute.
     entry = root / "orders-live-entry.mjs"
@@ -111,8 +189,15 @@ for (const path of ['/orders/checkout', '/orders/webhook', '/']) {
     if not bundles:
         raise RuntimeError("NO_BUNDLE")
     for bundle in bundles:
-        print(surface.upper() + "_CLOSED_BUNDLE_SHA256=" + hashlib.sha256(bundle.read_bytes()).hexdigest(), flush=True)
-    print(surface.upper() + "_CLOSED_ENTRY=PASS; BUNDLE_DRY_RUN=PASS", flush=True)
-print("ORDERS_CLOSED_COMPOSITION=PASS; DEPLOY=NO; ADMISSION=CLOSED", flush=True)
-if commercial_targets:
-    print("ORDERS_COMMERCIAL_TARGET_DRY_RUN=PASS; DEPLOY=NO; ADMISSION=CLOSED", flush=True)
+        label = "_PRIVATE_BUNDLE_SHA256=" if private_candidate else "_CLOSED_BUNDLE_SHA256="
+        print(surface.upper() + label + hashlib.sha256(bundle.read_bytes()).hexdigest(), flush=True)
+    if private_candidate:
+        print(surface.upper() + "_NO_PERMIT_DENIED=PASS; BUNDLE_DRY_RUN=PASS", flush=True)
+    else:
+        print(surface.upper() + "_CLOSED_ENTRY=PASS; BUNDLE_DRY_RUN=PASS", flush=True)
+if private_candidate:
+    print("ORDERS_PRIVATE_CANDIDATE_DRY_RUN=PASS; DEPLOY=NO; PERMIT=NONE; PAYMENT=NO", flush=True)
+else:
+    print("ORDERS_CLOSED_COMPOSITION=PASS; DEPLOY=NO; ADMISSION=CLOSED", flush=True)
+    if commercial_targets:
+        print("ORDERS_COMMERCIAL_TARGET_DRY_RUN=PASS; DEPLOY=NO; ADMISSION=CLOSED", flush=True)

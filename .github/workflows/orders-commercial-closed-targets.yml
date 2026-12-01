@@ -61,3 +61,4 @@ jobs:
           PY
           env -i PATH="$PATH" HOME="$HOME" CI=true WRANGLER_SEND_METRICS=false npm install --prefix "$tmp" --no-audit --no-fund --ignore-scripts --save-exact pg@8.16.3 wrangler@4.169.1
           env -i PATH="$PATH" HOME="$HOME" CI=true WRANGLER_SEND_METRICS=false python3 audits/runtime-integration/gateway-review/orders-compose-closed.py "$tmp/archive" "$tmp" --commercial-targets
+          env -i PATH="$PATH" HOME="$HOME" CI=true WRANGLER_SEND_METRICS=false python3 audits/runtime-integration/gateway-review/orders-compose-closed.py "$tmp/archive" "$tmp" --private-candidate
