@@ -1,0 +1,293 @@
+name: Orders commercial closed deploy
+
+on:
+  pull_request:
+    branches: [main]
+    types: [synchronize]
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neroxa-orders-commercial-closed-deploy-pr101
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    if: github.event_name == 'pull_request' && github.event.pull_request.number == 101
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: 90a91789abc7231e44011d34f37d1e30d93b98ba
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+      - name: Verify archived sources and compose exact closed target bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export WRANGLER_SEND_METRICS=false
+          tmp="$RUNNER_TEMP/orders-closed-deploy"
+          mkdir -m 700 "$tmp"
+          export TARGET_TMP="$tmp"
+          python3 - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          root=Path("audits/runtime-integration")
+          target=Path(os.environ["TARGET_TMP"])/"archive"
+          target.mkdir()
+          manifest={}
+          for line in (root/"SHA256SUMS.txt").read_text().splitlines():
+              digest,name=line.split("  ",1)
+              assert re.fullmatch(r"[a-f0-9]{64}",digest)
+              assert re.fullmatch(r"(admin|worker|review-only)/[a-z0-9.-]+",name)
+              assert name not in manifest
+              manifest[name]=digest
+          seen=set()
+          for line in (root/"sources.ndjson").read_text().splitlines():
+              record=json.loads(line)
+              name=record["path"]
+              data=record["content"].encode()
+              assert name in manifest and name not in seen
+              assert hashlib.sha256(data).hexdigest()==manifest[name]==record["sha256"]
+              seen.add(name)
+              if name in ("worker/access.mjs","worker/version-admission.mjs"):
+                  (target/Path(name).name).write_bytes(data)
+          assert seen==set(manifest) and len(seen)==25
+          assert len(list(target.iterdir()))==2
+          print("ARCHIVED_SOURCES=PASS_25_OF_25")
+          PY
+          env -i PATH="$PATH" HOME="$HOME" CI=true WRANGLER_SEND_METRICS=false npm install --prefix "$tmp" --no-audit --no-fund --ignore-scripts --save-exact pg@8.16.3 wrangler@4.169.1
+          env -i PATH="$PATH" HOME="$HOME" CI=true WRANGLER_SEND_METRICS=false python3 audits/runtime-integration/gateway-review/orders-compose-closed.py "$tmp/archive" "$tmp" --commercial-targets
+      - name: Verify both reviewed bundle hashes and prebuilt upload format
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import hashlib,json,os,shutil,subprocess
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])/"orders-closed-deploy"
+          expected={"checkout":("cb877bcd8b487d11174a039b1e1108c67f0ab2d9f384b8fac86feca0543c175d","b904abbbf202419c936160f0050c076e"),"webhook":("a0ddba4aa22852c03234abf04c7020bf0a215839041b4768f4dbd45f60a18088","3e30ce5b98ab4ade85edd955aed9de9e")}
+          def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+          for surface,(sha,hd) in expected.items():
+              folder=root/("orders-"+surface+"-closed")
+              files=[p for p in (folder/"dry-run").rglob("*") if p.is_file() and p.suffix in (".js",".mjs")]
+              assert len(files)==1 and digest(files[0])==sha, surface.upper()+"_REVIEWED_HASH_MISMATCH"
+              c=json.loads((folder/"wrangler.json").read_text())
+              assert c["name"]=="neroxa-orders-"+surface+"-commercial"
+              assert c["account_id"]=="8c26d033e8893cf22a84d11c629d9b42"
+              assert c["workers_dev"] is False and c["preview_urls"] is False and c["routes"]==[] and c["triggers"]=={"crons":[]}
+              assert c["hyperdrive"]==[{"binding":"ORDERS_"+surface.upper()+"_HYPERDRIVE","id":hd}]
+              assert c["d1_databases"]==[{"binding":"RUNTIME_ADMISSIONS","database_name":"neroxa-v1-commercial-runtime-admissions","database_id":"d617b518-eb23-47b0-bcf2-9c60665cf44f"}]
+              assert c["version_metadata"]=={"binding":"WORKER_VERSION"}
+              assert set(c)=={"name","main","account_id","compatibility_date","compatibility_flags","workers_dev","preview_urls","routes","triggers","hyperdrive","d1_databases","version_metadata"}
+              cfg=json.loads((folder/"orders-live-config.json").read_text())
+              assert cfg["mode"]=="CLOSED" and cfg["artifactId"]=="NOT_CONFIGURED" and cfg["host"]=="unconfigured.invalid"
+              release=folder/"release"
+              release.mkdir()
+              shutil.copyfile(files[0],release/files[0].name)
+              c["main"]=files[0].name
+              c["no_bundle"]=True
+              c["find_additional_modules"]=False
+              (release/"wrangler.json").write_text(json.dumps(c)+"\n")
+              clean={"PATH":os.environ["PATH"],"HOME":os.environ["HOME"],"CI":"true","WRANGLER_SEND_METRICS":"false"}
+              out=folder/"prebuilt-check"
+              subprocess.run([str(root/"node_modules/.bin/wrangler"),"deploy","--no-bundle","--config",str(release/"wrangler.json"),"--dry-run","--outdir",str(out)],cwd=release,env=clean,check=True,timeout=60)
+              modules=[p for p in out.rglob("*") if p.is_file() and p.suffix in (".js",".mjs")]
+              assert len(modules)==1 and digest(modules[0])==sha, surface.upper()+"_PREBUILT_HASH_MISMATCH"
+              assert digest(release/c["main"])==sha
+              print(surface.upper()+"_REVIEWED_PREBUILT_SHA256="+sha,flush=True)
+          print("ORDERS_DEPLOY_PREFLIGHT=PASS; DEPLOY=NO",flush=True)
+          PY
+
+  closed-deploy:
+    if: >-
+      github.event_name == 'pull_request_review' &&
+      github.event.pull_request.number == 101 &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'integration/commercial-master-private-20261128' &&
+      github.event.review.state == 'approved' &&
+      github.event.review.user.login == 'dev-luizt5' &&
+      github.event.review.commit_id == github.event.pull_request.head.sha &&
+      github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    environment: orders-commercial-closed-deploy
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          ref: 90a91789abc7231e44011d34f37d1e30d93b98ba
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+      - name: Verify archived sources and compose exact closed target bindings
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export WRANGLER_SEND_METRICS=false
+          tmp="$RUNNER_TEMP/orders-closed-deploy"
+          mkdir -m 700 "$tmp"
+          export TARGET_TMP="$tmp"
+          python3 - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          root=Path("audits/runtime-integration")
+          target=Path(os.environ["TARGET_TMP"])/"archive"
+          target.mkdir()
+          manifest={}
+          for line in (root/"SHA256SUMS.txt").read_text().splitlines():
+              digest,name=line.split("  ",1)
+              assert re.fullmatch(r"[a-f0-9]{64}",digest)
+              assert re.fullmatch(r"(admin|worker|review-only)/[a-z0-9.-]+",name)
+              assert name not in manifest
+              manifest[name]=digest
+          seen=set()
+          for line in (root/"sources.ndjson").read_text().splitlines():
+              record=json.loads(line)
+              name=record["path"]
+              data=record["content"].encode()
+              assert name in manifest and name not in seen
+              assert hashlib.sha256(data).hexdigest()==manifest[name]==record["sha256"]
+              seen.add(name)
+              if name in ("worker/access.mjs","worker/version-admission.mjs"):
+                  (target/Path(name).name).write_bytes(data)
+          assert seen==set(manifest) and len(seen)==25
+          assert len(list(target.iterdir()))==2
+          print("ARCHIVED_SOURCES=PASS_25_OF_25")
+          PY
+          env -i PATH="$PATH" HOME="$HOME" CI=true WRANGLER_SEND_METRICS=false npm install --prefix "$tmp" --no-audit --no-fund --ignore-scripts --save-exact pg@8.16.3 wrangler@4.169.1
+          env -i PATH="$PATH" HOME="$HOME" CI=true WRANGLER_SEND_METRICS=false python3 audits/runtime-integration/gateway-review/orders-compose-closed.py "$tmp/archive" "$tmp" --commercial-targets
+      - name: Verify both reviewed bundle hashes and prebuilt upload format
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import hashlib,json,os,shutil,subprocess
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])/"orders-closed-deploy"
+          expected={"checkout":("cb877bcd8b487d11174a039b1e1108c67f0ab2d9f384b8fac86feca0543c175d","b904abbbf202419c936160f0050c076e"),"webhook":("a0ddba4aa22852c03234abf04c7020bf0a215839041b4768f4dbd45f60a18088","3e30ce5b98ab4ade85edd955aed9de9e")}
+          def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+          for surface,(sha,hd) in expected.items():
+              folder=root/("orders-"+surface+"-closed")
+              files=[p for p in (folder/"dry-run").rglob("*") if p.is_file() and p.suffix in (".js",".mjs")]
+              assert len(files)==1 and digest(files[0])==sha, surface.upper()+"_REVIEWED_HASH_MISMATCH"
+              c=json.loads((folder/"wrangler.json").read_text())
+              assert c["name"]=="neroxa-orders-"+surface+"-commercial"
+              assert c["account_id"]=="8c26d033e8893cf22a84d11c629d9b42"
+              assert c["workers_dev"] is False and c["preview_urls"] is False and c["routes"]==[] and c["triggers"]=={"crons":[]}
+              assert c["hyperdrive"]==[{"binding":"ORDERS_"+surface.upper()+"_HYPERDRIVE","id":hd}]
+              assert c["d1_databases"]==[{"binding":"RUNTIME_ADMISSIONS","database_name":"neroxa-v1-commercial-runtime-admissions","database_id":"d617b518-eb23-47b0-bcf2-9c60665cf44f"}]
+              assert c["version_metadata"]=={"binding":"WORKER_VERSION"}
+              assert set(c)=={"name","main","account_id","compatibility_date","compatibility_flags","workers_dev","preview_urls","routes","triggers","hyperdrive","d1_databases","version_metadata"}
+              cfg=json.loads((folder/"orders-live-config.json").read_text())
+              assert cfg["mode"]=="CLOSED" and cfg["artifactId"]=="NOT_CONFIGURED" and cfg["host"]=="unconfigured.invalid"
+              release=folder/"release"
+              release.mkdir()
+              shutil.copyfile(files[0],release/files[0].name)
+              c["main"]=files[0].name
+              c["no_bundle"]=True
+              c["find_additional_modules"]=False
+              (release/"wrangler.json").write_text(json.dumps(c)+"\n")
+              clean={"PATH":os.environ["PATH"],"HOME":os.environ["HOME"],"CI":"true","WRANGLER_SEND_METRICS":"false"}
+              out=folder/"prebuilt-check"
+              subprocess.run([str(root/"node_modules/.bin/wrangler"),"deploy","--no-bundle","--config",str(release/"wrangler.json"),"--dry-run","--outdir",str(out)],cwd=release,env=clean,check=True,timeout=60)
+              modules=[p for p in out.rglob("*") if p.is_file() and p.suffix in (".js",".mjs")]
+              assert len(modules)==1 and digest(modules[0])==sha, surface.upper()+"_PREBUILT_HASH_MISMATCH"
+              assert digest(release/c["main"])==sha
+              print(surface.upper()+"_REVIEWED_PREBUILT_SHA256="+sha,flush=True)
+          print("ORDERS_DEPLOY_PREFLIGHT=PASS; DEPLOY=NO",flush=True)
+          PY
+      - name: Deploy only the two reviewed CLOSED workers and verify
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.ORDERS_CLOSED_DEPLOY_CF_TOKEN }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 - <<'PY'
+          import email.parser,email.policy,hashlib,json,os,re,subprocess,urllib.request
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])/"orders-closed-deploy"
+          token=os.environ.get("CLOUDFLARE_API_TOKEN","")
+          assert token, "DEPLOY_TOKEN_MISSING"
+          account="8c26d033e8893cf22a84d11c629d9b42"
+          base="https://api.cloudflare.com/client/v4/accounts/"+account
+          expected={"checkout":("cb877bcd8b487d11174a039b1e1108c67f0ab2d9f384b8fac86feca0543c175d","b904abbbf202419c936160f0050c076e"),"webhook":("a0ddba4aa22852c03234abf04c7020bf0a215839041b4768f4dbd45f60a18088","3e30ce5b98ab4ade85edd955aed9de9e")}
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def get(path,raw=False):
+              try:
+                  with opener.open(urllib.request.Request(base+path,headers={"Authorization":"Bearer "+token}),timeout=20) as res:
+                      data=res.read(32*1024*1024+1)
+                      assert len(data)<=32*1024*1024
+                      if raw: return res.headers,data
+                      body=json.loads(data)
+                      assert body["success"] is True
+                      return body["result"]
+              except Exception:
+                  raise RuntimeError("CF_READ_FAILED") from None
+          def names():
+              inventory=get("/workers/scripts")
+              assert isinstance(inventory,list) and all(isinstance(x.get("id"),str) for x in inventory)
+              return {x["id"] for x in inventory}
+          targets={"neroxa-orders-"+s+"-commercial" for s in expected}
+          assert not names()&targets, "TARGET_ALREADY_EXISTS_STOP"
+          print("BOTH_TARGETS_ABSENT=PASS",flush=True)
+          for surface,(sha,hd) in expected.items():
+              target="neroxa-orders-"+surface+"-commercial"
+              assert target not in names(),"TARGET_ALREADY_EXISTS_STOP"
+              release=root/("orders-"+surface+"-closed")/"release"
+              config=json.loads((release/"wrangler.json").read_text())
+              assert config["name"]==target and config["no_bundle"] is True
+              assert config["workers_dev"] is False and config["preview_urls"] is False and not config["routes"] and not config["triggers"]["crons"]
+              assert hashlib.sha256((release/config["main"]).read_bytes()).hexdigest()==sha
+              log=release/"deploy-private.log"
+              print(surface.upper()+"_DEPLOY_START",flush=True)
+              try:
+                  with log.open("wb") as out:
+                      run=subprocess.run([str(root/"node_modules/.bin/wrangler"),"deploy","--no-bundle","--config",str(release/"wrangler.json")],cwd=release,env={"PATH":os.environ["PATH"],"HOME":os.environ["HOME"],"CI":"true","WRANGLER_SEND_METRICS":"false","CLOUDFLARE_API_TOKEN":token},stdout=out,stderr=subprocess.STDOUT,timeout=120)
+                  if run.returncode:
+                      print(surface.upper()+"_DEPLOY=HOLD_RECONCILE",flush=True)
+                      raise RuntimeError("DEPLOY_FAILED_NO_RETRY")
+              finally:
+                  log.unlink(missing_ok=True)
+              path="/workers/scripts/"+target
+              subdomain=get(path+"/subdomain")
+              assert subdomain["enabled"] is False and subdomain["previews_enabled"] is False
+              assert get(path+"/schedules")["schedules"]==[]
+              deployments=get(path+"/deployments")["deployments"]
+              current=deployments[0]
+              assert len(current["versions"])==1 and current["versions"][0]["percentage"]==100
+              version=current["versions"][0]["version_id"]
+              assert re.fullmatch(r"[a-fA-F0-9-]{36}",version)
+              detail=get(path+"/versions/"+version)
+              assert detail["id"]==version
+              bindings=detail["resources"]["bindings"]
+              assert sorted((x["type"],x["name"],x.get("id") or "") for x in bindings)==sorted([("hyperdrive","ORDERS_"+surface.upper()+"_HYPERDRIVE",hd),("d1","RUNTIME_ADMISSIONS","d617b518-eb23-47b0-bcf2-9c60665cf44f"),("version_metadata","WORKER_VERSION","")])
+              headers,data=get(path+"/content/v2",raw=True)
+              assert headers.get_content_type()=="multipart/form-data"
+              entry=headers.get("cf-entrypoint")
+              msg=email.parser.BytesParser(policy=email.policy.default).parsebytes(b"Content-Type: "+headers["Content-Type"].encode()+b"\r\nMIME-Version: 1.0\r\n\r\n"+data)
+              parts=[p for p in msg.iter_parts() if p.get_content_type()!="application/source-map" and not (p.get_filename() or "").endswith(".map")]
+              assert len(parts)==1 and entry in (parts[0].get_filename(),parts[0].get_param("name",header="content-disposition"))
+              assert hashlib.sha256(parts[0].get_payload(decode=True)).hexdigest()==sha
+              print(surface.upper()+"_DEPLOY=PASS; VERSION="+version+"; DEPLOYMENT="+current["id"]+"; REMOTE_SHA256="+sha+"; URLS=DISABLED; CRON=NONE",flush=True)
+          print("ORDERS_CLOSED_DEPLOY=PASS; ADMISSION=CLOSED; PAYMENT=NO",flush=True)
+          PY
+      - name: Remove local deployment files
+        if: always()
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/orders-closed-deploy"
