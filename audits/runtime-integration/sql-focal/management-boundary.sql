@@ -8,6 +8,7 @@ DECLARE
  namev text; slugv text; descv text; activev boolean; pricev numeric; setupv numeric; maintenancev numeric;
  old_sid uuid; old_type text; refs uuid[]; fkeys text[];
  known_features constant text[]:=ARRAY['digital_presence','custom_domain','admin_panel','catalog_management','customer_management','coupons_promotions','reports_history','basic_integrations','advanced_segment_resources','automations','integrations','advanced_customization','priority_support','platform_updates','central_support','custom_project','business_defined_resources','specific_integrations','custom_architecture'];
+ food_modules constant text[]:=ARRAY['module_dashboard','module_catalog','module_orders','module_customers','module_appearance','module_delivery','module_store'];
 BEGIN
  IF jsonb_typeof(p_input) IS DISTINCT FROM 'object' OR octet_length(p_input::text)>65536 THEN RAISE EXCEPTION 'Invalid payload' USING ERRCODE='22023'; END IF;
  IF u IS NULL OR auth.jwt()->>'role' IS DISTINCT FROM 'authenticated' OR auth.jwt()->>'aal' IS DISTINCT FROM 'aal2' OR coalesce(auth.jwt()->>'session_id','') !~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' OR coalesce(auth.jwt()->>'exp','') !~ '^[0-9]{1,12}$' THEN RAISE EXCEPTION 'Session denied' USING ERRCODE='42501'; END IF;
@@ -76,7 +77,7 @@ BEGIN
     SELECT coalesce(array_agg(x),ARRAY[]::text[]) INTO fkeys FROM jsonb_array_elements_text(p_input->'feature_keys') x;
     IF array_position(refs,NULL) IS NOT NULL OR array_position(fkeys,NULL) IS NOT NULL OR cardinality(refs)<>(SELECT count(DISTINCT x) FROM unnest(refs)x) OR cardinality(fkeys)<>(SELECT count(DISTINCT x) FROM unnest(fkeys)x) THEN RAISE EXCEPTION 'Invalid relation values' USING ERRCODE='22023'; END IF;
     IF EXISTS(SELECT 1 FROM unnest(refs) x LEFT JOIN public.neroxa_products p ON p.id=x WHERE p.id IS NULL OR (sid IS NOT NULL AND p.system_id IS NOT NULL AND p.system_id<>sid) OR ((NOT p.active OR NOT activev) AND NOT EXISTS(SELECT 1 FROM public.neroxa_plan_products l WHERE l.plan_id=idv AND l.product_id=x AND l.included))) THEN RAISE EXCEPTION 'Product incompatible' USING ERRCODE='22023'; END IF;
-    IF EXISTS(SELECT 1 FROM unnest(fkeys) x WHERE NOT (x=ANY(known_features)) AND NOT EXISTS(SELECT 1 FROM public.neroxa_plan_features f WHERE f.plan_id=idv AND f.feature_key=x AND f.enabled)) THEN RAISE EXCEPTION 'Feature unknown' USING ERRCODE='22023'; END IF;
+    IF EXISTS(SELECT 1 FROM unnest(fkeys) x WHERE NOT (x=ANY(known_features) OR (x=ANY(food_modules) AND EXISTS(SELECT 1 FROM public.neroxa_systems y WHERE y.id=sid AND y.active AND y.system_type='FOOD'))) AND NOT EXISTS(SELECT 1 FROM public.neroxa_plan_features f WHERE f.plan_id=idv AND f.feature_key=x AND f.enabled)) THEN RAISE EXCEPTION 'Feature unknown' USING ERRCODE='22023'; END IF;
     IF idv IS NULL THEN
      INSERT INTO public.neroxa_plans(name,slug,description,system_id,price_monthly,setup_price,billing_period,commercial_model,maintenance_price,active) VALUES(namev,slugv,descv,sid,pricev,setupv,(p_input->>'billing_period')::public.neroxa_billing_period,p_input->>'commercial_model',maintenancev,activev) RETURNING id INTO idv;
     ELSE
@@ -87,7 +88,7 @@ BEGIN
     END IF;
     DELETE FROM public.neroxa_plan_products WHERE plan_id=idv AND included AND NOT(product_id=ANY(refs));
     INSERT INTO public.neroxa_plan_products(plan_id,product_id,included) SELECT idv,x,true FROM unnest(refs)x ON CONFLICT(plan_id,product_id) DO UPDATE SET included=true;
-    DELETE FROM public.neroxa_plan_features WHERE plan_id=idv AND enabled AND feature_key=ANY(known_features) AND NOT(feature_key=ANY(fkeys));
+    DELETE FROM public.neroxa_plan_features WHERE plan_id=idv AND enabled AND (feature_key=ANY(known_features) OR (feature_key=ANY(food_modules) AND EXISTS(SELECT 1 FROM public.neroxa_systems y WHERE y.id=sid AND y.active AND y.system_type='FOOD'))) AND NOT(feature_key=ANY(fkeys));
     INSERT INTO public.neroxa_plan_features(plan_id,feature_key,enabled) SELECT idv,x,true FROM unnest(fkeys)x ON CONFLICT(plan_id,feature_key) DO UPDATE SET enabled=true;
    ELSE
     IF jsonb_typeof(p_input->'category') IS DISTINCT FROM 'string' OR length(btrim(p_input->>'category')) NOT BETWEEN 1 AND 100 OR jsonb_typeof(p_input->'plan_ids') IS DISTINCT FROM 'array' OR jsonb_array_length(p_input->'plan_ids')>100 THEN RAISE EXCEPTION 'Invalid product' USING ERRCODE='22023'; END IF;

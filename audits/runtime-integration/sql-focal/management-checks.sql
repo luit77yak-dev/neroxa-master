@@ -31,6 +31,17 @@ BEGIN
  PERFORM public.expect_denied(format('SELECT private.neroxa_master_management_v1(%L,%L::jsonb)','delete-system',jsonb_build_object('id',food)));
  PERFORM public.expect_denied(format('SELECT private.neroxa_master_management_v1(%L,%L::jsonb)','delete-product',jsonb_build_object('id',prod)));
  IF jsonb_array_length(private.neroxa_master_management_v1('snapshot','{}')->'plans')<1 THEN RAISE EXCEPTION 'Snapshot empty'; END IF;
+ -- Seven operational modules are assignable only to Food; future modules remain denied.
+ payload:=jsonb_set(payload,'{feature_keys}',jsonb_build_array('admin_panel','module_dashboard','module_catalog','module_orders','module_customers','module_appearance','module_delivery','module_store'));
+ rec:=private.neroxa_master_management_v1('save-plan',payload);
+ IF (SELECT count(*) FROM public.neroxa_plan_features WHERE plan_id=plan AND enabled AND feature_key IN ('module_dashboard','module_catalog','module_orders','module_customers','module_appearance','module_delivery','module_store'))<>7 OR NOT EXISTS(SELECT 1 FROM public.neroxa_audit_logs WHERE id=(rec->>'audit_id')::uuid AND resource_id=plan) THEN RAISE EXCEPTION 'Food modules or receipt missing'; END IF;
+ PERFORM public.expect_denied(format('SELECT private.neroxa_master_management_v1(%L,%L::jsonb)','save-plan',jsonb_set(payload,'{feature_keys}',jsonb_build_array('module_gps'))));
+ PERFORM public.expect_denied(format('SELECT private.neroxa_master_management_v1(%L,%L::jsonb)','save-plan',payload || jsonb_build_object('id',NULL,'slug','test-other-plan-modules','system_id',other,'product_ids','[]'::jsonb)));
+ IF EXISTS(SELECT 1 FROM public.neroxa_plans WHERE slug='test-other-plan-modules') OR (SELECT count(*) FROM public.neroxa_plan_features WHERE plan_id=plan AND enabled AND feature_key LIKE 'module_%')<>7 THEN RAISE EXCEPTION 'Denied mutation changed data'; END IF;
+ -- A future legacy feature already enabled on this plan must not be silently removed.
+ INSERT INTO public.neroxa_plan_features(plan_id,feature_key,enabled) VALUES(plan,'module_inventory',true);
+ PERFORM private.neroxa_master_management_v1('save-plan',jsonb_set(payload,'{feature_keys}',jsonb_build_array('admin_panel','module_catalog')));
+ IF NOT EXISTS(SELECT 1 FROM public.neroxa_plan_features WHERE plan_id=plan AND feature_key='module_catalog' AND enabled) OR NOT EXISTS(SELECT 1 FROM public.neroxa_plan_features WHERE plan_id=plan AND feature_key='module_inventory' AND enabled) OR EXISTS(SELECT 1 FROM public.neroxa_plan_features WHERE plan_id=plan AND feature_key='module_orders' AND enabled) THEN RAISE EXCEPTION 'Module reconciliation incorrect'; END IF;
  UPDATE public.neroxa_platform_members SET role='SUPPORT' WHERE user_id=auth.uid();
  PERFORM public.expect_denied($q$SELECT private.neroxa_master_management_v1('snapshot','{}')$q$);
 END $$;
