@@ -60,6 +60,22 @@ const FEATURE_OPTIONS = [
   ["specific_integrations", "Integrações específicas"],
   ["custom_architecture", "Arquitetura sob medida"],
 ] as const;
+
+const FOOD_MODULE_OPTIONS = [
+  ["module_dashboard", "Food · Visão geral"],
+  ["module_catalog", "Food · Catálogo"],
+  ["module_orders", "Food · Pedidos"],
+  ["module_customers", "Food · Clientes"],
+  ["module_appearance", "Food · Aparência"],
+  ["module_delivery", "Food · Entregas"],
+  ["module_store", "Food · Configurações da loja"],
+] as const;
+const ALL_FEATURE_OPTIONS = [...FEATURE_OPTIONS, ...FOOD_MODULE_OPTIONS];
+function planFeatureOptions(systems: NeroxaSystem[], systemId: string) {
+  return systems.some((system) => system.id === systemId && system.system_type === "FOOD")
+    ? ALL_FEATURE_OPTIONS
+    : FEATURE_OPTIONS;
+}
 const emptyForm: Form = {
   name: "",
   slug: "",
@@ -455,7 +471,7 @@ function MasterPlansPage() {
                           {(planFeatures[plan.id] ?? []).map((key) => (
                             <span key={key} className="text-xs text-muted-foreground">
                               ✓{" "}
-                              {FEATURE_OPTIONS.find(([featureKey]) => featureKey === key)?.[1] ??
+                              {ALL_FEATURE_OPTIONS.find(([featureKey]) => featureKey === key)?.[1] ??
                                 key}
                             </span>
                           ))}
@@ -673,7 +689,7 @@ function MasterPlansPage() {
                   Recursos são capacidades da solução; eles não substituem o produto.
                 </p>
                 <div className="max-h-56 space-y-2 overflow-x-hidden overflow-y-auto rounded-lg border border-border p-3">
-                  {FEATURE_OPTIONS.map(([key, label]) => (
+                  {planFeatureOptions(systems, form.systemId).map(([key, label]) => (
                     <label key={key} className="flex items-start gap-2 text-sm">
                       <input
                         type="checkbox"
@@ -883,7 +899,7 @@ function PlanEditor({
         <div>
           <p className="mb-1 text-xs font-medium text-muted-foreground">Recursos do plano</p>
           <div className="max-h-44 space-y-2 overflow-auto rounded-lg border border-border p-3">
-            {FEATURE_OPTIONS.map(([key, label]) => (
+            {planFeatureOptions(systems, form.systemId).map(([key, label]) => (
               <label key={key} className="flex items-start gap-2 text-sm">
                 <input
                   type="checkbox"
