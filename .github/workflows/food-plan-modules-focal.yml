@@ -1,0 +1,54 @@
+name: Food plan modules (isolated PG17)
+on:
+  push:
+    branches: [fix/food-plan-operational-modules]
+  pull_request:
+    branches: [integration/commercial-master-private-20261128]
+    paths:
+      - "src/routes/master-planos.tsx"
+      - "audits/runtime-integration/sql-focal/management-*.sql"
+      - ".github/workflows/food-plan-modules-focal.yml"
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      pg:
+        image: postgres:17
+        env:
+          POSTGRES_USER: fixture_root
+          POSTGRES_PASSWORD: synthetic-test-only
+          POSTGRES_DB: postgres
+        options: >-
+          --health-cmd "pg_isready -U fixture_root -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate management boundary in disposable PG17
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.pg.id }}
+        run: |
+          set -euo pipefail
+          [[ "$FIXTURE_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$(docker inspect -f '{{.Config.Image}}' "$FIXTURE_CONTAINER")" = postgres:17 ]]
+          cd audits/runtime-integration/sql-focal
+          for f in fixture.sql management-fixture.sql management-boundary.sql; do
+            docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < "$f"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("checks.sql").read_text()
+          start = source.index("CREATE FUNCTION public.expect_denied(stmt text)")
+          end = source.index("END $$;", start) + len("END $$;")
+          Path("/tmp/food-plan-denial-helper.sql").write_text(source[start:end]+"\n")
+          PY
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < /tmp/food-plan-denial-helper.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < management-checks.sql
+          echo FOOD_PLAN_MODULES_FOCAL=PASS
+          echo COMMERCIAL_SQL_EXECUTED=NO
