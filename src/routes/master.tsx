@@ -242,28 +242,28 @@ function MasterOverviewPage() {
   }> = [
     {
       label: "Comercial",
-      value: String(data?.openProposals ?? 0),
+      value: data ? String(data.openProposals) : "—",
       hint: "propostas em aberto",
       to: "/master-comercial",
       icon: FileText,
     },
     {
       label: "Assinaturas",
-      value: String(data?.activeSubscriptions ?? 0),
-      hint: `ativas, ${money(data?.mrr ?? 0)} de MRR`,
+      value: data ? String(data.activeSubscriptions) : "—",
+      hint: data ? `ativas, ${money(data.mrr)} de MRR` : "Aguardando indicadores",
       to: "/master-assinaturas",
       icon: Activity,
     },
     {
       label: "Implantação",
-      value: String(data?.implementations ?? 0),
+      value: data ? String(data.implementations) : "—",
       hint: "instâncias cadastradas",
       to: "/master-implantacao",
       icon: Building2,
     },
     {
       label: "Financeiro",
-      value: String(data?.openInvoices ?? 0),
+      value: data ? String(data.openInvoices) : "—",
       hint: "cobranças em aberto",
       to: "/master-financeiro",
       icon: WalletCards,
@@ -273,8 +273,11 @@ function MasterOverviewPage() {
   return (
     <MasterShell>
       <div className="mx-auto min-w-0 max-w-[1400px] space-y-5 overflow-x-hidden px-3 py-4 sm:space-y-6 sm:px-8 sm:py-8">
-        <section>
-          <h1 className="font-display text-[28px] font-semibold leading-tight tracking-tight sm:text-[32px]">
+        <section className="rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-6">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-widest text-primary">
+            Central executiva
+          </p>
+          <h1 className="font-sans text-[28px] font-semibold leading-tight tracking-tight sm:text-[32px]">
             Visão geral
           </h1>
           <p className="mt-1.5 max-w-2xl text-sm leading-6 text-muted-foreground">
@@ -289,38 +292,38 @@ function MasterOverviewPage() {
           </Card>
         )}
 
-        <Card className="grid grid-cols-2 overflow-hidden border-border bg-card shadow-soft lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Metric
             icon={Activity}
             label="Receita recorrente (MRR)"
-            value={money(data?.mrr ?? 0)}
+            value={data ? money(data.mrr) : "—"}
             hint="Assinaturas ativas"
           />
           <Metric
             icon={Users}
             label="Clientes"
-            value={String(data?.clients ?? 0)}
+            value={data ? String(data.clients) : "—"}
             hint="Base cadastrada"
           />
           <Metric
             icon={FileText}
             label="Contratos ativos"
-            value={String(data?.activeContracts ?? 0)}
+            value={data ? String(data.activeContracts) : "—"}
             hint="Relacionamentos vigentes"
           />
           <Metric
             icon={Building2}
             label="Implantações"
-            value={String(data?.implementations ?? 0)}
+            value={data ? String(data.implementations) : "—"}
             hint="Instâncias cadastradas"
           />
-        </Card>
+        </div>
 
         <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
           <Card className="border-border bg-card p-5 shadow-soft sm:p-6">
-            <h2 className="text-lg font-semibold">Andamento por etapa</h2>
+            <h2 className="text-lg font-semibold">Fluxo de crescimento</h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Da proposta à cobrança. Toque em uma etapa para abrir o módulo.
+              Da proposta à cobrança. Acesse cada módulo para acompanhar a operação.
             </p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               {steps.map((step, index) => (
@@ -338,7 +341,7 @@ function MasterOverviewPage() {
                     </span>
                     <ArrowRight className="h-4 w-4 text-muted-foreground/40 transition group-hover:translate-x-0.5 group-hover:text-primary" />
                   </div>
-                  <p className="mt-3 font-display text-3xl font-semibold tabular-nums">
+                  <p className="mt-3 font-sans text-3xl font-semibold tabular-nums">
                     {step.value}
                   </p>
                   <p className="mt-0.5 text-xs text-muted-foreground">{step.hint}</p>
@@ -350,7 +353,11 @@ function MasterOverviewPage() {
           <div className="space-y-6">
             <Card className="border-border bg-card p-5 shadow-soft">
               <h2 className="text-lg font-semibold">Prioridades</h2>
-              {priorities.length === 0 ? (
+              {!data || error ? (
+                <p className="mt-4 text-sm text-muted-foreground" role="status">
+                  Indicadores indisponíveis. Aguarde a atualização para verificar pendências.
+                </p>
+              ) : priorities.length === 0 ? (
                 <div className="mt-4 flex items-start gap-3 rounded-lg bg-success/10 p-3 text-sm text-success">
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>Tudo em dia. Nenhuma pendência no momento.</span>
@@ -409,12 +416,14 @@ function Metric({
   hint: string;
 }) {
   return (
-    <div className="border-b border-r border-border p-5 last:border-r-0 lg:border-b-0 [&:nth-child(2n)]:border-r-0 lg:[&:nth-child(2n)]:border-r">
+    <div className="min-w-0 rounded-2xl border border-border bg-card p-4 shadow-soft sm:p-5">
       <div className="flex items-center gap-2 text-muted-foreground">
-        <Icon className="h-4 w-4" />
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+          <Icon className="h-4 w-4" />
+        </span>
         <p className="text-xs font-medium">{label}</p>
       </div>
-      <p className="mt-3 font-display text-[26px] font-semibold leading-none tabular-nums tracking-tight">
+      <p className="mt-3 font-sans text-[24px] font-semibold leading-none tabular-nums tracking-tight">
         {value}
       </p>
       <p className="mt-2 text-xs text-muted-foreground">{hint}</p>

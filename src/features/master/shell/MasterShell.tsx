@@ -134,7 +134,7 @@ export function MasterShell({ children }: MasterShellProps) {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-[min(86vw,320px)] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-2xl transition-transform duration-200 lg:w-[264px] lg:shadow-none lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-[min(86vw,320px)] flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground shadow-2xl transition-transform duration-200 lg:w-[246px] lg:shadow-none lg:translate-x-0 ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -148,8 +148,8 @@ export function MasterShell({ children }: MasterShellProps) {
               N
             </span>
             <span className="leading-tight">
-              <span className="block font-display text-[17px] font-semibold tracking-tight text-white">
-                Neroxa
+              <span className="block text-[17px] font-bold tracking-[0.14em] text-white">
+                NEROXA
               </span>
               <span className="block text-[11px] tracking-wide text-sidebar-foreground/55">
                 Master
@@ -177,7 +177,7 @@ export function MasterShell({ children }: MasterShellProps) {
             if (visible.length === 0) return null;
             return (
               <div key={section.title} className="mb-6 last:mb-0">
-                <p className="px-3 pb-2 text-[11px] font-medium tracking-wide text-sidebar-foreground/45">
+                <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-widest text-sidebar-foreground/65">
                   {section.title}
                 </p>
                 <div className="space-y-0.5">
@@ -219,8 +219,8 @@ export function MasterShell({ children }: MasterShellProps) {
         />
       )}
 
-      <div className="min-h-screen overflow-x-clip lg:pl-[264px]">
-        <header className="master-shell-header sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-background/90 px-3 backdrop-blur-md sm:h-16 sm:px-8">
+      <div className="min-h-screen overflow-x-clip lg:pl-[246px]">
+        <header className="master-shell-header sticky top-0 z-30 flex h-14 items-center justify-between border-b border-border bg-card/95 px-3 backdrop-blur-md sm:h-[72px] sm:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -257,7 +257,7 @@ export function MasterShell({ children }: MasterShellProps) {
           </div>
         </header>
 
-        <main className="master-main min-h-[calc(100vh-56px)] min-w-0 sm:min-h-[calc(100vh-64px)]">
+        <main className="master-main min-h-[calc(100vh-56px)] min-w-0 sm:min-h-[calc(100vh-72px)]">
           {children}
         </main>
       </div>
@@ -297,8 +297,8 @@ function MasterNavItem({
       onClick={onNavigate}
       className={`relative flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm transition ${
         active
-          ? "bg-sidebar-accent font-medium text-white"
-          : "text-sidebar-foreground/75 hover:bg-white/5 hover:text-white"
+          ? "bg-sidebar-accent font-semibold text-white"
+          : "text-sidebar-foreground/85 hover:bg-white/5 hover:text-white"
       }`}
     >
       {active && (
