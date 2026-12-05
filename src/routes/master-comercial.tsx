@@ -352,6 +352,39 @@ function MasterCommercialPage() {
           </div>
         </section>
 
+        <Card className="border-border bg-card p-4 shadow-soft sm:p-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Demonstração comercial · Food
+              </p>
+              <h2 className="mt-1 text-lg font-semibold">BRASA 77 — Hamburgueria Premium</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Apresente a vitrine, o carrinho e a gestão de pedidos em um ambiente demonstrativo
+                separado dos clientes reais. Não gere cobranças reais e use dados fictícios.
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+              <a
+                href="https://mvp.neroxa.ia.br/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-10 items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+              >
+                Abrir loja demo
+              </a>
+              <a
+                href="https://mvp.neroxa.ia.br/admin.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-10 items-center justify-center rounded-lg border border-border px-4 py-2 text-sm font-semibold"
+              >
+                Abrir painel demo
+              </a>
+            </div>
+          </div>
+        </Card>
+
         {showNewProposal && canPerform(role, "manageCommercial") && (
           <Card className="border-border bg-card p-5 shadow-soft">
             <div className="flex items-center justify-between gap-3">
