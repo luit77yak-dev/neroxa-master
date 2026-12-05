@@ -30,6 +30,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Validate management boundary in disposable PG17
         env:
           FIXTURE_CONTAINER: ${{ job.services.pg.id }}
@@ -52,3 +53,41 @@ jobs:
           docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < management-checks.sql
           echo FOOD_PLAN_MODULES_FOCAL=PASS
           echo COMMERCIAL_SQL_EXECUTED=NO
+      - name: Test guarded commercial delta on synthetic baseline only
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.pg.id }}
+        run: |
+          set -euo pipefail
+          [[ "$FIXTURE_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$(docker inspect -f '{{.Config.Image}}' "$FIXTURE_CONTAINER")" = postgres:17 ]]
+          git show 446c6aa9ed6f7f436c7597f5f05f807b4c6f8a91:audits/runtime-integration/sql-focal/management-boundary.sql > /tmp/management-preimage.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < /tmp/management-preimage.sql
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres <<'SQL'
+          GRANT EXECUTE ON FUNCTION private.neroxa_master_management_v1(text,jsonb) TO neroxa_commercial_master_runtime;
+          SQL
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < audits/runtime-integration/food-plan-modules-commercial-review.sql
+          if docker exec -i "$FIXTURE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U fixture_root -d postgres < audits/runtime-integration/food-plan-modules-commercial-review.sql > /tmp/replay.log 2>&1; then
+            echo "Unexpected replay accepted"; exit 1
+          fi
+          grep -F 'Unexpected management preimage or ACL; abort' /tmp/replay.log
+          echo FOOD_PLAN_GUARDED_DELTA=PASS
+          echo COMMERCIAL_SQL_EXECUTED=NO
+  build-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+      - run: npm ci
+      - name: Typecheck and lint
+        run: |
+          npx --no-install tsc --noEmit
+          npx --no-install eslint src/routes/master-planos.tsx
+      - name: Unit tests
+        run: npm test
+      - name: Build without upload or deploy
+        run: npm run build
