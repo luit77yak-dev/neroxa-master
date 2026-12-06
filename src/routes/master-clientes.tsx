@@ -220,7 +220,7 @@ function MasterClientsPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    if (selectedId) {
+    if (selectedId && showClientDetails) {
       params.set("clientId", selectedId);
     } else {
       params.delete("clientId");
@@ -231,7 +231,7 @@ function MasterClientsPage() {
       "",
       params.toString() ? `/master-clientes?${params.toString()}` : "/master-clientes",
     );
-  }, [selectedId]);
+  }, [selectedId, showClientDetails]);
 
   useEffect(() => {
     if (!selected) return;
@@ -570,7 +570,11 @@ function MasterClientsPage() {
 
           {showClientDetails && selected ? (
             <>
-              <Button variant="outline" className="min-h-11" onClick={() => setShowClientDetails(false)}>
+              <Button
+                variant="outline"
+                className="min-h-11"
+                onClick={() => setShowClientDetails(false)}
+              >
                 <ChevronLeft className="h-4 w-4" /> Voltar à lista de clientes
               </Button>
               <Client360Shell

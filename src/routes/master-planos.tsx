@@ -393,6 +393,7 @@ function MasterPlansPage() {
                   setForm(emptyForm);
                   setSelectedProducts([]);
                   setSelectedFeatures([]);
+                  setError(null);
                   setShowCreate(true);
                 }}
               >
@@ -435,7 +436,7 @@ function MasterPlansPage() {
             </span>
           </button>
         </div>
-        {error && (
+        {error && !showCreate && (
           <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</Card>
         )}
         <div className="grid gap-4">
@@ -628,11 +629,17 @@ function MasterPlansPage() {
                     variant="ghost"
                     size="icon"
                     onClick={() => setShowCreate(false)}
+                    disabled={saving}
                     aria-label="Fechar cadastro de plano"
                   >
                     <X className="h-4 w-4" />
                   </Button>
                 </div>
+                {error && (
+                  <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                    {error}
+                  </p>
+                )}
             <div className="mt-5 space-y-3">
               <Field label="Nome">
                 <input

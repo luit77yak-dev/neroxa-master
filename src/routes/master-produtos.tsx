@@ -252,6 +252,7 @@ function MasterProdutos() {
               className="min-h-11 w-full shrink-0 sm:w-auto"
               onClick={() => {
                 reset();
+                setError(null);
                 setShowCreate(true);
               }}
             >
@@ -259,7 +260,7 @@ function MasterProdutos() {
             </Button>
           )}
         </header>
-        {error && (
+        {error && !showCreate && (
           <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</Card>
         )}
         <div className="grid min-w-0 gap-3 sm:gap-4">
@@ -502,10 +503,21 @@ function MasterProdutos() {
                       Preencha a solução e escolha como ela se conecta ao sistema e aos planos.
                     </p>
                   </div>
-                  <Button variant="ghost" size="icon" onClick={reset} aria-label="Fechar cadastro de produto">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={reset}
+                    disabled={saving}
+                    aria-label="Fechar cadastro de produto"
+                  >
                     <X className="h-4 w-4" />
                   </Button>
                 </div>
+                {error && (
+                  <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                    {error}
+                  </p>
+                )}
             <div className="mt-5 space-y-3">
               <Field label="Nome">
                 <input

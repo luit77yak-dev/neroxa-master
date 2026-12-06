@@ -150,6 +150,7 @@ function MasterSistemas() {
             type="button"
             onClick={() => {
               resetForm();
+              setError("");
               setShowNewSystemMobile(true);
             }}
             className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sidebar px-4 py-3 text-sm font-semibold text-white hover:bg-sidebar-accent sm:w-auto sm:min-h-10 sm:py-2.5"
@@ -182,12 +183,18 @@ function MasterSistemas() {
                 <button
                   type="button"
                   onClick={resetForm}
+                  disabled={saving}
                   className="rounded-lg p-2 text-muted-foreground hover:bg-muted"
                   aria-label="Fechar cadastro de sistema"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
+              {error && (
+                <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                  {error}
+                </p>
+              )}
               <form onSubmit={handleSubmit} className="mt-6 space-y-4">
                 <SystemFormFields form={form} setForm={setForm} />
                 <div className="flex items-center justify-between gap-4 border-t border-border pt-4">
@@ -212,7 +219,7 @@ function MasterSistemas() {
             </section>
           </div>
         )}
-        {error && (
+        {error && !showNewSystemMobile && (
           <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             {error}
           </div>
@@ -375,8 +382,6 @@ function MasterSistemas() {
               Atualizar catálogo
             </button>
           </section>
-
-
         </div>
       </div>
     </MasterShell>
