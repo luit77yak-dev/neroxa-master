@@ -1,0 +1,44 @@
+name: Master clarity - formatting review
+on:
+  push:
+    branches:
+      - review/master-clarity-format-20261206
+permissions:
+  contents: read
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: fa436a58bd8abf6854867485be332b84197a98b7
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.x'
+      - name: Install exact dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Format only five reviewed files
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(
+            src/features/master/clients/components/Client360/Client360Shell.tsx
+            src/routes/master-clientes.tsx
+            src/routes/master-planos.tsx
+            src/routes/master-produtos.tsx
+            src/routes/master-sistemas.tsx
+          )
+          ./node_modules/.bin/prettier --write "${files[@]}"
+          ./node_modules/.bin/prettier --check .
+          git diff --check
+          git diff --name-only
+          git diff --binary -- "${files[@]}" > /tmp/master-format.patch
+          python3 -c 'import base64; d=base64.b64encode(open("/tmp/master-format.patch","rb").read()).decode(); print("\n".join("FORMAT_PATCH "+d[i:i+1500] for i in range(0,len(d),1500)))'
+      - name: Upload formatting patch
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: master-clarity-format-patch
+          path: /tmp/master-format.patch
+          retention-days: 7
