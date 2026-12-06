@@ -66,6 +66,7 @@ function MasterProdutos() {
   const [expandedSystem, setExpandedSystem] = useState<string | null>(null);
   const [systemFilter, setSystemFilter] = useState<string>("all");
   const [form, setForm] = useState<Form>(emptyForm);
+  const [showCreate, setShowCreate] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,6 +156,7 @@ function MasterProdutos() {
     setEditing(null);
     setForm(emptyForm);
     setSelectedPlans([]);
+    setShowCreate(false);
   };
 
   const save = async () => {
@@ -233,21 +235,34 @@ function MasterProdutos() {
   return (
     <MasterShell>
       <div className="mx-auto min-w-0 max-w-[1250px] space-y-5 overflow-x-hidden px-3 py-4 sm:px-6 sm:py-5">
-        <section>
-          <p className="text-xs font-medium tracking-wide text-muted-foreground/70">
-            Gestão · Produtos
-          </p>
-          <h1 className="mt-1 font-display text-[28px] leading-tight font-semibold tracking-tight sm:text-[32px] text-foreground">
-            Produtos
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Catálogo de soluções que a Neroxa comercializa e implanta.
-          </p>
-        </section>
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+              Gestão · Catálogo
+            </p>
+            <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-foreground">
+              Produtos
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+              Organize as soluções da Neroxa por sistema e veja os detalhes apenas quando precisar.
+            </p>
+          </div>
+          {canPerform(role, "manageProducts") && (
+            <Button
+              className="min-h-11 w-full shrink-0 sm:w-auto"
+              onClick={() => {
+                reset();
+                setShowCreate(true);
+              }}
+            >
+              <Plus className="h-4 w-4" /> Novo produto
+            </Button>
+          )}
+        </header>
         {error && (
           <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</Card>
         )}
-        <div className="grid min-w-0 gap-3 sm:gap-4 lg:grid-cols-[minmax(0,1fr)_390px]">
+        <div className="grid min-w-0 gap-3 sm:gap-4">
           <div className="space-y-4">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <div className="flex gap-2 overflow-x-auto pb-1">
@@ -467,13 +482,30 @@ function MasterProdutos() {
                 </Card>
               )}
           </div>
-          <Card className="h-fit border-border bg-card p-5 shadow-soft">
-            <div>
-              <p className="text-xs font-medium tracking-wide text-muted-foreground">
-                Novo produto
-              </p>
-              <h2 className="mt-1 text-lg font-semibold">Cadastrar produto</h2>
-            </div>
+          {showCreate && (
+            <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/55 p-4 backdrop-blur-sm">
+              <Card
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="new-product-title"
+                className="max-h-[92vh] w-full max-w-3xl overflow-y-auto border-border bg-card p-5 shadow-2xl sm:p-7"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+                      Catálogo da plataforma
+                    </p>
+                    <h2 id="new-product-title" className="mt-2 text-xl font-semibold">
+                      Novo produto
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Preencha a solução e escolha como ela se conecta ao sistema e aos planos.
+                    </p>
+                  </div>
+                  <Button variant="ghost" size="icon" onClick={reset} aria-label="Fechar cadastro de produto">
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
             <div className="mt-5 space-y-3">
               <Field label="Nome">
                 <input
@@ -609,7 +641,9 @@ function MasterProdutos() {
                 </Button>
               )}
             </div>
-          </Card>
+              </Card>
+            </div>
+          )}
         </div>
       </div>
     </MasterShell>
