@@ -68,6 +68,7 @@ function MasterClientsPage() {
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [clients, setClients] = useState<NeroxaClient[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(routeContext.clientId);
+  const [showClientDetails, setShowClientDetails] = useState(Boolean(routeContext.clientId));
   const [contacts, setContacts] = useState<NeroxaClientContact[]>([]);
   const [showContactCreate, setShowContactCreate] = useState(false);
   const [savingContact, setSavingContact] = useState(false);
@@ -114,6 +115,7 @@ function MasterClientsPage() {
   const handleSelectClient = (clientId: string) => {
     const scrollY = window.scrollY;
     setSelectedId(clientId);
+    setShowClientDetails(true);
     requestAnimationFrame(() => {
       window.scrollTo({ top: scrollY, behavior: "auto" });
       requestAnimationFrame(() => window.scrollTo({ top: scrollY, behavior: "auto" }));
@@ -280,6 +282,7 @@ function MasterClientsPage() {
       const id = await createNeroxaClient(draft);
       await loadClients(false);
       setSelectedId(id);
+      setShowClientDetails(true);
       setShowCreate(false);
       setDraft(emptyDraft);
       notify("Cliente criado como Lead.");
@@ -463,7 +466,8 @@ function MasterClientsPage() {
           </div>
         </div>
 
-        <div className="mx-auto grid min-w-0 max-w-[1500px] gap-4 overflow-x-hidden px-3 py-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="mx-auto min-w-0 max-w-[1500px] space-y-4 overflow-x-hidden px-3 py-4 sm:px-6">
+          {(!showClientDetails || !selected) && (
           <section className="min-w-0 space-y-4">
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               {[
@@ -562,9 +566,14 @@ function MasterClientsPage() {
               </div>
             </Card>
           </section>
+          )}
 
-          {selected ? (
-            <Client360Shell
+          {showClientDetails && selected ? (
+            <>
+              <Button variant="outline" className="min-h-11" onClick={() => setShowClientDetails(false)}>
+                <ChevronLeft className="h-4 w-4" /> Voltar à lista de clientes
+              </Button>
+              <Client360Shell
               key={selected.id}
               clientId={selected.id}
               organizationId={selected.organization_id}
@@ -581,36 +590,9 @@ function MasterClientsPage() {
                 window.history.replaceState({}, "", `/master-clientes?${params.toString()}`);
               }}
             >
-              <aside className="lg:sticky lg:top-[73px] lg:max-h-[calc(100vh-89px)] lg:overflow-y-auto">
+              <aside className="min-w-0">
                 {selected ? (
                   <Card className="border-border bg-card shadow-soft">
-                    <div className="border-b border-border p-5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-slate-950 text-white">
-                            <Building2 className="h-5 w-5" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="truncate text-lg font-semibold">
-                              {selected.trade_name || selected.legal_name}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {selected.organization_id
-                                ? "Organização vinculada"
-                                : "Ainda sem organização"}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                      <div className="mt-4">
-                        <span
-                          className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-medium ${STATUS_TONE[selected.status]}`}
-                        >
-                          {STATUS_LABELS[selected.status]}
-                        </span>
-                      </div>
-                    </div>
-
                     <div className="space-y-5 p-5">
                       <div className="flex items-center justify-between">
                         <h2 className="text-sm font-semibold">Dados comerciais</h2>
@@ -640,10 +622,18 @@ function MasterClientsPage() {
                         </div>
                       )}
 
-                      <div>
-                        <p className="mb-2 text-xs font-medium tracking-wide text-muted-foreground">
-                          Próximos estados
-                        </p>
+                      <details className="rounded-xl border border-border bg-muted/30">
+                        <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold">
+                          Operação, sistemas e domínios
+                          <span className="ml-2 text-xs font-normal text-muted-foreground">
+                            {instances.length} sistema(s)
+                          </span>
+                        </summary>
+                        <div className="space-y-4 border-t border-border p-4">
+                          <div>
+                            <p className="mb-2 text-xs font-medium tracking-wide text-muted-foreground">
+                              Próximos estados
+                            </p>
                         <div className="flex flex-wrap gap-2">
                           {ALLOWED_TRANSITIONS[selected.status].map((status) => (
                             <Button
@@ -783,6 +773,9 @@ function MasterClientsPage() {
                           </>
                         )}
                       </div>
+
+                        </div>
+                      </details>
 
                       <div className="rounded-xl border border-border bg-muted/50 p-4">
                         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -939,25 +932,9 @@ function MasterClientsPage() {
                   </Card>
                 )}
               </aside>
-            </Client360Shell>
-          ) : (
-            <Card className="border-dashed border-input bg-card p-8 text-center lg:col-start-2">
-              <Building2 className="mx-auto h-8 w-8 text-muted-foreground/50" />
-              <p className="mt-3 text-sm font-medium">Nenhum cliente selecionado</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Cadastre o primeiro cliente para começar o fluxo comercial.
-              </p>
-              <Button
-                className="mt-4 w-full sm:w-auto"
-                onClick={() => {
-                  setDraft(emptyDraft);
-                  setShowCreate(true);
-                }}
-              >
-                <Plus className="h-4 w-4" /> Cadastrar cliente
-              </Button>
-            </Card>
-          )}
+              </Client360Shell>
+            </>
+          ) : null}
         </div>
 
         {showInstanceCreate && selected && (
