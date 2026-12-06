@@ -98,6 +98,7 @@ function MasterPlansPage() {
   const [planProducts, setPlanProducts] = useState<Record<string, string[]>>({});
   const [planFeatures, setPlanFeatures] = useState<Record<string, string[]>>({});
   const [form, setForm] = useState<Form>(emptyForm);
+  const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [expandedPlan, setExpandedPlan] = useState<string | null>(null);
   const [planFilter, setPlanFilter] = useState<string>("ALL");
@@ -339,6 +340,7 @@ function MasterPlansPage() {
       setForm(emptyForm);
       setSelectedProducts([]);
       setSelectedFeatures([]);
+      setShowCreate(false);
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar o plano.");
@@ -358,31 +360,47 @@ function MasterPlansPage() {
   return (
     <MasterShell>
       <div className="mx-auto w-full min-w-0 max-w-[1200px] space-y-5 overflow-x-hidden px-3 py-4 sm:px-6 sm:py-5">
-        <div className="flex justify-end">
-          <select
-            aria-label="Filtrar planos por status"
-            value={statusFilter}
-            onChange={(event) =>
-              setStatusFilter(event.target.value as "ALL" | "ACTIVE" | "INACTIVE")
-            }
-            className="h-9 w-full rounded-lg border border-border bg-card px-3 text-xs sm:w-auto"
-          >
-            <option value="ALL">Todos os status</option>
-            <option value="ACTIVE">Ativos</option>
-            <option value="INACTIVE">Inativos</option>
-          </select>
-        </div>
-        <section className="min-w-0">
-          <p className="text-xs font-medium tracking-wide text-muted-foreground/70">
-            Gestão · Planos
-          </p>
-          <h1 className="mt-1 font-display text-[28px] leading-tight font-semibold tracking-tight sm:text-[32px] text-foreground">
-            Planos
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm leading-5 text-muted-foreground">
-            Gerencie catálogo, preços e disponibilidade para novas contratações.
-          </p>
-        </section>
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+              Gestão · Catálogo
+            </p>
+            <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-foreground">
+              Planos
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+              Compare valores e sistemas de cada plano. Recursos e vínculos ficam nos detalhes.
+            </p>
+          </div>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            <select
+              aria-label="Filtrar planos por status"
+              value={statusFilter}
+              onChange={(event) =>
+                setStatusFilter(event.target.value as "ALL" | "ACTIVE" | "INACTIVE")
+              }
+              className="h-11 rounded-xl border border-border bg-card px-3 text-sm"
+            >
+              <option value="ALL">Todos os status</option>
+              <option value="ACTIVE">Ativos</option>
+              <option value="INACTIVE">Inativos</option>
+            </select>
+            {canPerform(role, "managePlans") && (
+              <Button
+                className="min-h-11"
+                onClick={() => {
+                  setEditing(null);
+                  setForm(emptyForm);
+                  setSelectedProducts([]);
+                  setSelectedFeatures([]);
+                  setShowCreate(true);
+                }}
+              >
+                <Plus className="h-4 w-4" /> Novo plano
+              </Button>
+            )}
+          </div>
+        </header>
         <div className="flex min-w-0 gap-2 overflow-x-auto pb-1">
           <button
             type="button"
@@ -420,7 +438,7 @@ function MasterPlansPage() {
         {error && (
           <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</Card>
         )}
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="grid gap-4">
           <div className="space-y-3">
             {filteredPlans.map((plan) => {
               const expanded = expandedPlan === plan.id || editing === plan.id;
@@ -586,15 +604,35 @@ function MasterPlansPage() {
               </Card>
             )}
           </div>
-          <Card className="h-fit min-w-0 border-border bg-card p-4 shadow-soft sm:p-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium tracking-wide text-muted-foreground">
-                  Novo plano
-                </p>
-                <h2 className="mt-1 text-lg font-semibold">Cadastrar plano</h2>
-              </div>
-            </div>
+          {showCreate && (
+            <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/55 p-4 backdrop-blur-sm">
+              <Card
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="new-plan-title"
+                className="max-h-[92vh] w-full max-w-3xl overflow-y-auto border-border bg-card p-5 shadow-2xl sm:p-7"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+                      Catálogo da plataforma
+                    </p>
+                    <h2 id="new-plan-title" className="mt-2 text-xl font-semibold">
+                      Cadastrar plano
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Defina preço, sistema, produtos e recursos em uma ficha única.
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setShowCreate(false)}
+                    aria-label="Fechar cadastro de plano"
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
             <div className="mt-5 space-y-3">
               <Field label="Nome">
                 <input
@@ -788,7 +826,9 @@ function MasterPlansPage() {
                 </Button>
               )}
             </div>
-          </Card>
+              </Card>
+            </div>
+          )}
         </div>
       </div>
     </MasterShell>
