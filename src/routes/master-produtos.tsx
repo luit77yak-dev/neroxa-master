@@ -518,141 +518,141 @@ function MasterProdutos() {
                     {error}
                   </p>
                 )}
-            <div className="mt-5 space-y-3">
-              <Field label="Nome">
-                <input
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Ex.: Cardápio Delivery"
-                />
-              </Field>
-              <Field label="Slug">
-                <input
-                  value={form.slug}
-                  onChange={(e) => setForm({ ...form, slug: e.target.value })}
-                  placeholder="cardapio-delivery"
-                />
-              </Field>
-              <Field label="Categoria">
-                <input
-                  value={form.category}
-                  onChange={(e) => setForm({ ...form, category: e.target.value })}
-                  placeholder="SOLUTION"
-                />
-              </Field>
-              <Field label="Sistema-base / segmento">
-                <select
-                  value={form.systemId}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setForm({ ...form, systemId: next });
-                    const allowedPlans = new Set(
-                      plans
-                        .filter((plan) => !next || !plan.system_id || plan.system_id === next)
-                        .map((plan) => plan.id),
-                    );
-                    setSelectedPlans((current) => current.filter((id) => allowedPlans.has(id)));
-                  }}
-                >
-                  <option value="">Produto compartilhável</option>
-                  {systems
-                    .filter((system) => system.active)
-                    .map((system) => (
-                      <option key={system.id} value={system.id}>
-                        {system.name} · {system.version}
-                      </option>
-                    ))}
-                </select>
-              </Field>
-              <Field label="Descrição comercial e principais recursos">
-                <textarea
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  rows={3}
-                />
-              </Field>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="Recorrência">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.priceMonthly}
-                    onChange={(e) => setForm({ ...form, priceMonthly: e.target.value })}
-                  />
-                </Field>
-                <Field label="Implantação">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.setupPrice}
-                    onChange={(e) => setForm({ ...form, setupPrice: e.target.value })}
-                  />
-                </Field>
-              </div>
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={form.active}
-                  onChange={(e) => setForm({ ...form, active: e.target.checked })}
-                />{" "}
-                Disponível para comercialização
-              </label>
-              <div>
-                <p className="mb-1 text-xs font-medium text-muted-foreground">
-                  Planos que incluem este produto
-                </p>
-                <p className="mb-2 text-[11px] leading-4 text-muted-foreground">
-                  O produto é a solução. Aqui você define em quais planos comerciais ele estará
-                  disponível.
-                </p>
-                <div className="max-h-36 space-y-2 overflow-auto rounded-lg border border-border p-3">
-                  {plans.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">Nenhum plano cadastrado.</p>
-                  ) : (
-                    availablePlans.map((plan) => (
-                      <label key={plan.id} className="flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={selectedPlans.includes(plan.id)}
-                          onChange={(e) =>
-                            setSelectedPlans((current) =>
-                              e.target.checked
-                                ? [...current, plan.id]
-                                : current.filter((id) => id !== plan.id),
-                            )
-                          }
-                        />
-                        <span className="min-w-0 truncate">
-                          {plan.name}
-                          {plan.system_id
-                            ? ` · ${systems.find((system) => system.id === plan.system_id)?.name ?? "Sistema-base"}`
-                            : ""}
-                        </span>
-                        {!plan.active && (
-                          <span className="text-[10px] text-muted-foreground/70">inativo</span>
-                        )}
-                      </label>
-                    ))
+                <div className="mt-5 space-y-3">
+                  <Field label="Nome">
+                    <input
+                      value={form.name}
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      placeholder="Ex.: Cardápio Delivery"
+                    />
+                  </Field>
+                  <Field label="Slug">
+                    <input
+                      value={form.slug}
+                      onChange={(e) => setForm({ ...form, slug: e.target.value })}
+                      placeholder="cardapio-delivery"
+                    />
+                  </Field>
+                  <Field label="Categoria">
+                    <input
+                      value={form.category}
+                      onChange={(e) => setForm({ ...form, category: e.target.value })}
+                      placeholder="SOLUTION"
+                    />
+                  </Field>
+                  <Field label="Sistema-base / segmento">
+                    <select
+                      value={form.systemId}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setForm({ ...form, systemId: next });
+                        const allowedPlans = new Set(
+                          plans
+                            .filter((plan) => !next || !plan.system_id || plan.system_id === next)
+                            .map((plan) => plan.id),
+                        );
+                        setSelectedPlans((current) => current.filter((id) => allowedPlans.has(id)));
+                      }}
+                    >
+                      <option value="">Produto compartilhável</option>
+                      {systems
+                        .filter((system) => system.active)
+                        .map((system) => (
+                          <option key={system.id} value={system.id}>
+                            {system.name} · {system.version}
+                          </option>
+                        ))}
+                    </select>
+                  </Field>
+                  <Field label="Descrição comercial e principais recursos">
+                    <textarea
+                      value={form.description}
+                      onChange={(e) => setForm({ ...form, description: e.target.value })}
+                      rows={3}
+                    />
+                  </Field>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field label="Recorrência">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={form.priceMonthly}
+                        onChange={(e) => setForm({ ...form, priceMonthly: e.target.value })}
+                      />
+                    </Field>
+                    <Field label="Implantação">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={form.setupPrice}
+                        onChange={(e) => setForm({ ...form, setupPrice: e.target.value })}
+                      />
+                    </Field>
+                  </div>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={form.active}
+                      onChange={(e) => setForm({ ...form, active: e.target.checked })}
+                    />{" "}
+                    Disponível para comercialização
+                  </label>
+                  <div>
+                    <p className="mb-1 text-xs font-medium text-muted-foreground">
+                      Planos que incluem este produto
+                    </p>
+                    <p className="mb-2 text-[11px] leading-4 text-muted-foreground">
+                      O produto é a solução. Aqui você define em quais planos comerciais ele estará
+                      disponível.
+                    </p>
+                    <div className="max-h-36 space-y-2 overflow-auto rounded-lg border border-border p-3">
+                      {plans.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">Nenhum plano cadastrado.</p>
+                      ) : (
+                        availablePlans.map((plan) => (
+                          <label key={plan.id} className="flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={selectedPlans.includes(plan.id)}
+                              onChange={(e) =>
+                                setSelectedPlans((current) =>
+                                  e.target.checked
+                                    ? [...current, plan.id]
+                                    : current.filter((id) => id !== plan.id),
+                                )
+                              }
+                            />
+                            <span className="min-w-0 truncate">
+                              {plan.name}
+                              {plan.system_id
+                                ? ` · ${systems.find((system) => system.id === plan.system_id)?.name ?? "Sistema-base"}`
+                                : ""}
+                            </span>
+                            {!plan.active && (
+                              <span className="text-[10px] text-muted-foreground/70">inativo</span>
+                            )}
+                          </label>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                  {canPerform(role, "manageProducts") && (
+                    <Button
+                      className="min-h-11 w-full sm:min-h-10"
+                      onClick={() => void save()}
+                      disabled={saving}
+                    >
+                      {saving ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Plus className="h-4 w-4" />
+                      )}
+                      {saving ? "Salvando..." : "Criar produto"}
+                    </Button>
                   )}
                 </div>
-              </div>
-              {canPerform(role, "manageProducts") && (
-                <Button
-                  className="min-h-11 w-full sm:min-h-10"
-                  onClick={() => void save()}
-                  disabled={saving}
-                >
-                  {saving ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Plus className="h-4 w-4" />
-                  )}
-                  {saving ? "Salvando..." : "Criar produto"}
-                </Button>
-              )}
-            </div>
               </Card>
             </div>
           )}

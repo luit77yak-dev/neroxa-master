@@ -640,199 +640,204 @@ function MasterPlansPage() {
                     {error}
                   </p>
                 )}
-            <div className="mt-5 space-y-3">
-              <Field label="Nome">
-                <input
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Ex.: Neroxa Essencial"
-                />
-              </Field>
-              <Field label="Slug">
-                <input
-                  value={form.slug}
-                  onChange={(e) => setForm({ ...form, slug: e.target.value })}
-                  placeholder="neroxa-essencial"
-                />
-              </Field>
-              <Field label="Sistema-base / segmento">
-                <select
-                  value={form.systemId}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setForm({ ...form, systemId: next });
-                    const allowed = new Set(
-                      products
-                        .filter(
-                          (product) => !next || !product.system_id || product.system_id === next,
-                        )
-                        .map((product) => product.id),
-                    );
-                    setSelectedProducts((current) => current.filter((id) => allowed.has(id)));
-                  }}
-                >
-                  <option value="">Sem sistema fixo (plano global)</option>
-                  {systems
-                    .filter((system) => system.active)
-                    .map((system) => (
-                      <option key={system.id} value={system.id}>
-                        {system.name} · {system.system_type}
-                      </option>
-                    ))}
-                </select>
-              </Field>
-              <Field label="Descrição">
-                <textarea
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  rows={3}
-                />
-              </Field>
-              <Field label="Modelo comercial">
-                <select
-                  value={form.commercialModel}
-                  onChange={(e) => {
-                    const commercialModel = e.target.value as Form["commercialModel"];
-                    setForm({
-                      ...form,
-                      commercialModel,
-                      billingPeriod:
-                        commercialModel === "PERMANENT" ? "ONE_TIME" : form.billingPeriod,
-                    });
-                  }}
-                >
-                  <option value="SUBSCRIPTION">Assinatura recorrente</option>
-                  <option value="PERMANENT">Compra permanente</option>
-                </select>
-              </Field>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field
-                  label={
-                    form.commercialModel === "PERMANENT" ? "Valor de aquisição" : "Recorrência"
-                  }
-                >
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.priceMonthly}
-                    onChange={(e) => setForm({ ...form, priceMonthly: e.target.value })}
-                  />
-                </Field>
-                <Field label="Implantação">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.setupPrice}
-                    onChange={(e) => setForm({ ...form, setupPrice: e.target.value })}
-                  />
-                </Field>
-              </div>
-              {form.commercialModel === "PERMANENT" && (
-                <Field label="Manutenção recorrente (opcional)">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.maintenancePrice}
-                    onChange={(e) => setForm({ ...form, maintenancePrice: e.target.value })}
-                    placeholder="Definir quando houver valor comercial"
-                  />
-                </Field>
-              )}
-              <div>
-                <p className="mb-1 text-xs font-medium text-muted-foreground">Produtos incluídos</p>
-                <p className="mb-2 text-[11px] leading-4 text-muted-foreground">
-                  O produto é a solução comercial. Aqui você define quais soluções entram neste
-                  plano.
-                </p>
-                <div className="max-h-40 space-y-2 overflow-x-hidden overflow-y-auto rounded-lg border border-border p-3">
-                  {products.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">Nenhum produto cadastrado.</p>
-                  ) : compatibleProducts.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">
-                      Nenhum produto compatível com este sistema-base.
-                    </p>
-                  ) : (
-                    compatibleProducts.map((product) => (
-                      <label key={product.id} className="flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={selectedProducts.includes(product.id)}
-                          onChange={(e) =>
-                            setSelectedProducts((current) =>
-                              e.target.checked
-                                ? [...current, product.id]
-                                : current.filter((id) => id !== product.id),
+                <div className="mt-5 space-y-3">
+                  <Field label="Nome">
+                    <input
+                      value={form.name}
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      placeholder="Ex.: Neroxa Essencial"
+                    />
+                  </Field>
+                  <Field label="Slug">
+                    <input
+                      value={form.slug}
+                      onChange={(e) => setForm({ ...form, slug: e.target.value })}
+                      placeholder="neroxa-essencial"
+                    />
+                  </Field>
+                  <Field label="Sistema-base / segmento">
+                    <select
+                      value={form.systemId}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setForm({ ...form, systemId: next });
+                        const allowed = new Set(
+                          products
+                            .filter(
+                              (product) =>
+                                !next || !product.system_id || product.system_id === next,
                             )
-                          }
-                        />
-                        <span className="min-w-0 truncate">{product.name}</span>
-                        {product.system_id && (
-                          <Package className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
-                        )}
-                      </label>
-                    ))
-                  )}
-                </div>
-              </div>
-              <div className="mt-3">
-                <p className="mb-1 text-xs font-medium text-muted-foreground">Recursos do plano</p>
-                <p className="mb-2 text-[11px] leading-4 text-muted-foreground">
-                  Recursos são capacidades da solução; eles não substituem o produto.
-                </p>
-                <div className="max-h-56 space-y-2 overflow-x-hidden overflow-y-auto rounded-lg border border-border p-3">
-                  {FEATURE_OPTIONS.map(([key, label]) => (
-                    <label key={key} className="flex items-start gap-2 text-sm">
+                            .map((product) => product.id),
+                        );
+                        setSelectedProducts((current) => current.filter((id) => allowed.has(id)));
+                      }}
+                    >
+                      <option value="">Sem sistema fixo (plano global)</option>
+                      {systems
+                        .filter((system) => system.active)
+                        .map((system) => (
+                          <option key={system.id} value={system.id}>
+                            {system.name} · {system.system_type}
+                          </option>
+                        ))}
+                    </select>
+                  </Field>
+                  <Field label="Descrição">
+                    <textarea
+                      value={form.description}
+                      onChange={(e) => setForm({ ...form, description: e.target.value })}
+                      rows={3}
+                    />
+                  </Field>
+                  <Field label="Modelo comercial">
+                    <select
+                      value={form.commercialModel}
+                      onChange={(e) => {
+                        const commercialModel = e.target.value as Form["commercialModel"];
+                        setForm({
+                          ...form,
+                          commercialModel,
+                          billingPeriod:
+                            commercialModel === "PERMANENT" ? "ONE_TIME" : form.billingPeriod,
+                        });
+                      }}
+                    >
+                      <option value="SUBSCRIPTION">Assinatura recorrente</option>
+                      <option value="PERMANENT">Compra permanente</option>
+                    </select>
+                  </Field>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field
+                      label={
+                        form.commercialModel === "PERMANENT" ? "Valor de aquisição" : "Recorrência"
+                      }
+                    >
                       <input
-                        type="checkbox"
-                        checked={selectedFeatures.includes(key)}
-                        onChange={(e) =>
-                          setSelectedFeatures((current) =>
-                            e.target.checked
-                              ? [...current, key]
-                              : current.filter((item) => item !== key),
-                          )
-                        }
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={form.priceMonthly}
+                        onChange={(e) => setForm({ ...form, priceMonthly: e.target.value })}
                       />
-                      <span>{label}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <Field label="Periodicidade">
-                <select
-                  value={form.billingPeriod}
-                  disabled={form.commercialModel === "PERMANENT"}
-                  onChange={(e) =>
-                    setForm({ ...form, billingPeriod: e.target.value as Form["billingPeriod"] })
-                  }
-                >
-                  <option value="MONTHLY">Mensal</option>
-                  <option value="YEARLY">Anual</option>
-                  <option value="ONE_TIME">Avulso</option>
-                </select>
-              </Field>
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={form.active}
-                  onChange={(e) => setForm({ ...form, active: e.target.checked })}
-                />{" "}
-                Disponível para contratação
-              </label>
-              {canPerform(role, "managePlans") && (
-                <Button className="w-full" onClick={() => void save()} disabled={saving}>
-                  {saving ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Plus className="h-4 w-4" />
+                    </Field>
+                    <Field label="Implantação">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={form.setupPrice}
+                        onChange={(e) => setForm({ ...form, setupPrice: e.target.value })}
+                      />
+                    </Field>
+                  </div>
+                  {form.commercialModel === "PERMANENT" && (
+                    <Field label="Manutenção recorrente (opcional)">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={form.maintenancePrice}
+                        onChange={(e) => setForm({ ...form, maintenancePrice: e.target.value })}
+                        placeholder="Definir quando houver valor comercial"
+                      />
+                    </Field>
                   )}
-                  {saving ? "Salvando..." : "Criar plano"}
-                </Button>
-              )}
-            </div>
+                  <div>
+                    <p className="mb-1 text-xs font-medium text-muted-foreground">
+                      Produtos incluídos
+                    </p>
+                    <p className="mb-2 text-[11px] leading-4 text-muted-foreground">
+                      O produto é a solução comercial. Aqui você define quais soluções entram neste
+                      plano.
+                    </p>
+                    <div className="max-h-40 space-y-2 overflow-x-hidden overflow-y-auto rounded-lg border border-border p-3">
+                      {products.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">Nenhum produto cadastrado.</p>
+                      ) : compatibleProducts.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">
+                          Nenhum produto compatível com este sistema-base.
+                        </p>
+                      ) : (
+                        compatibleProducts.map((product) => (
+                          <label key={product.id} className="flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={selectedProducts.includes(product.id)}
+                              onChange={(e) =>
+                                setSelectedProducts((current) =>
+                                  e.target.checked
+                                    ? [...current, product.id]
+                                    : current.filter((id) => id !== product.id),
+                                )
+                              }
+                            />
+                            <span className="min-w-0 truncate">{product.name}</span>
+                            {product.system_id && (
+                              <Package className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
+                            )}
+                          </label>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-3">
+                    <p className="mb-1 text-xs font-medium text-muted-foreground">
+                      Recursos do plano
+                    </p>
+                    <p className="mb-2 text-[11px] leading-4 text-muted-foreground">
+                      Recursos são capacidades da solução; eles não substituem o produto.
+                    </p>
+                    <div className="max-h-56 space-y-2 overflow-x-hidden overflow-y-auto rounded-lg border border-border p-3">
+                      {FEATURE_OPTIONS.map(([key, label]) => (
+                        <label key={key} className="flex items-start gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={selectedFeatures.includes(key)}
+                            onChange={(e) =>
+                              setSelectedFeatures((current) =>
+                                e.target.checked
+                                  ? [...current, key]
+                                  : current.filter((item) => item !== key),
+                              )
+                            }
+                          />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  <Field label="Periodicidade">
+                    <select
+                      value={form.billingPeriod}
+                      disabled={form.commercialModel === "PERMANENT"}
+                      onChange={(e) =>
+                        setForm({ ...form, billingPeriod: e.target.value as Form["billingPeriod"] })
+                      }
+                    >
+                      <option value="MONTHLY">Mensal</option>
+                      <option value="YEARLY">Anual</option>
+                      <option value="ONE_TIME">Avulso</option>
+                    </select>
+                  </Field>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={form.active}
+                      onChange={(e) => setForm({ ...form, active: e.target.checked })}
+                    />{" "}
+                    Disponível para contratação
+                  </label>
+                  {canPerform(role, "managePlans") && (
+                    <Button className="w-full" onClick={() => void save()} disabled={saving}>
+                      {saving ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Plus className="h-4 w-4" />
+                      )}
+                      {saving ? "Salvando..." : "Criar plano"}
+                    </Button>
+                  )}
+                </div>
               </Card>
             </div>
           )}
