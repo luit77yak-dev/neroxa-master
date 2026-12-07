@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { CheckCircle2, Edit3, Loader2, Package, Plus, Save, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   getNeroxaPlatformAccess,
   type NeroxaPlatformRole,
@@ -605,22 +606,20 @@ function MasterPlansPage() {
               </Card>
             )}
           </div>
-          {showCreate && (
-            <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/55 p-4 backdrop-blur-sm">
-              <Card
-                role="dialog"
-                aria-modal="true"
-                aria-labelledby="new-plan-title"
-                className="max-h-[92vh] w-full max-w-3xl overflow-y-auto border-border bg-card p-5 shadow-2xl sm:p-7"
-              >
+          <Dialog open={showCreate} onOpenChange={setShowCreate}>
+            {showCreate && (
+              <DialogContent className="max-w-3xl p-5 sm:p-7">
+                <DialogDescription className="sr-only">
+                  Defina preço, sistema, produtos e recursos do plano.
+                </DialogDescription>
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
                       Catálogo da plataforma
                     </p>
-                    <h2 id="new-plan-title" className="mt-2 text-xl font-semibold">
+                    <DialogTitle className="mt-2 text-xl font-semibold">
                       Cadastrar plano
-                    </h2>
+                    </DialogTitle>
                     <p className="mt-1 text-sm text-muted-foreground">
                       Defina preço, sistema, produtos e recursos em uma ficha única.
                     </p>
@@ -838,9 +837,9 @@ function MasterPlansPage() {
                     </Button>
                   )}
                 </div>
-              </Card>
-            </div>
-          )}
+              </DialogContent>
+            )}
+          </Dialog>
         </div>
       </div>
     </MasterShell>

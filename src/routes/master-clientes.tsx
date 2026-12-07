@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { MasterShell } from "@/features/master/shell/MasterShell";
 import {
@@ -28,6 +28,10 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  resolvePreservedSelection,
+  resolveReturnScrollPosition,
+} from "@/features/master/ui/navigation-state";
 import {
   ALLOWED_TRANSITIONS,
   STATUS_LABELS,
@@ -109,16 +113,26 @@ function MasterClientsPage() {
     slug: "",
   });
   const [savingInstance, setSavingInstance] = useState(false);
+  const listScrollPosition = useRef(0);
 
   const selected = clients.find((client) => client.id === selectedId) ?? null;
 
   const handleSelectClient = (clientId: string) => {
-    const scrollY = window.scrollY;
+    listScrollPosition.current = window.scrollY;
     setSelectedId(clientId);
     setShowClientDetails(true);
     requestAnimationFrame(() => {
-      window.scrollTo({ top: scrollY, behavior: "auto" });
-      requestAnimationFrame(() => window.scrollTo({ top: scrollY, behavior: "auto" }));
+      window.scrollTo({ top: 0, behavior: "auto" });
+      requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "auto" }));
+    });
+  };
+
+  const handleReturnToClientList = () => {
+    setShowClientDetails(false);
+    requestAnimationFrame(() => {
+      const top = resolveReturnScrollPosition(listScrollPosition.current);
+      window.scrollTo({ top, behavior: "auto" });
+      requestAnimationFrame(() => window.scrollTo({ top, behavior: "auto" }));
     });
   };
 
@@ -131,12 +145,16 @@ function MasterClientsPage() {
       if (!staff) return;
       const rows = await listNeroxaClients();
       setClients(rows);
-      if (routeContext.clientId && rows.some((client) => client.id === routeContext.clientId)) {
+      if (
+        !keepSelection &&
+        routeContext.clientId &&
+        rows.some((client) => client.id === routeContext.clientId)
+      ) {
         setSelectedId(routeContext.clientId);
         return;
       }
       if (keepSelection && selectedId && rows.some((client) => client.id === selectedId)) return;
-      setSelectedId(rows[0]?.id ?? null);
+      setSelectedId(resolvePreservedSelection(keepSelection ? selectedId : null, rows));
     } catch (cause) {
       setAuthorized(false);
       setError(cause instanceof Error ? cause.message : "Não foi possível carregar os clientes.");
@@ -574,11 +592,7 @@ function MasterClientsPage() {
 
           {showClientDetails && selected ? (
             <>
-              <Button
-                variant="outline"
-                className="min-h-11"
-                onClick={() => setShowClientDetails(false)}
-              >
+              <Button variant="outline" className="min-h-11" onClick={handleReturnToClientList}>
                 <ChevronLeft className="h-4 w-4" /> Voltar à lista de clientes
               </Button>
               <Client360Shell

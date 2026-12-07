@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { getNeroxaPlatformAccess, isNeroxaStaff } from "@/features/master/clients/services";
 import { canPerform } from "@/features/master/permissions";
 import { MasterShell } from "@/features/master/shell/MasterShell";
@@ -350,22 +351,21 @@ function MasterCommercialPage() {
           </div>
         </section>
 
-        {showNewProposal && canPerform(role, "manageCommercial") && (
-          <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/55 p-4 backdrop-blur-sm">
-            <Card
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="new-proposal-title"
-              className="max-h-[92vh] w-full max-w-2xl overflow-y-auto border-border bg-card p-5 shadow-2xl sm:p-7"
-            >
+        <Dialog
+          open={showNewProposal && canPerform(role, "manageCommercial")}
+          onOpenChange={setShowNewProposal}
+        >
+          {showNewProposal && canPerform(role, "manageCommercial") && (
+            <DialogContent className="max-w-2xl p-5 sm:p-7">
+              <DialogDescription className="sr-only">
+                Selecione o cliente e o plano para criar uma proposta comercial.
+              </DialogDescription>
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-xs font-medium tracking-wide text-muted-foreground/70">
                     Comercial · Nova proposta
                   </p>
-                  <h2 id="new-proposal-title" className="mt-1 text-xl font-semibold">
-                    Criar proposta
-                  </h2>
+                  <DialogTitle className="mt-1 text-xl font-semibold">Criar proposta</DialogTitle>
                   <p className="mt-1 text-xs text-muted-foreground">
                     Selecione o cliente e o plano. Os valores serão copiados automaticamente do
                     plano.
@@ -459,9 +459,9 @@ function MasterCommercialPage() {
                   Criar proposta
                 </Button>
               </div>
-            </Card>
-          </div>
-        )}
+            </DialogContent>
+          )}
+        </Dialog>
 
         {error && (
           <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</Card>

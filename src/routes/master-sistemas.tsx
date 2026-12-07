@@ -20,6 +20,7 @@ import {
 } from "@/features/master/systems/services";
 import { isNeroxaStaff } from "@/features/master/clients/services";
 import { MasterShell } from "@/features/master/shell/MasterShell";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/master-sistemas")({
   component: MasterSistemas,
@@ -160,22 +161,20 @@ function MasterSistemas() {
           </button>
         </header>
 
-        {showNewSystemMobile && (
-          <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/55 p-4 backdrop-blur-sm">
-            <section
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="new-system-title"
-              className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-2xl sm:p-7"
-            >
+        <Dialog open={showNewSystemMobile} onOpenChange={(open) => !open && resetForm()}>
+          {showNewSystemMobile && (
+            <DialogContent className="max-w-2xl rounded-2xl p-5 sm:p-7">
+              <DialogDescription className="sr-only">
+                Defina o sistema-base que poderá ser associado a produtos e planos.
+              </DialogDescription>
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
                     Catálogo da plataforma
                   </p>
-                  <h2 id="new-system-title" className="mt-2 text-xl font-semibold text-foreground">
+                  <DialogTitle className="mt-2 text-xl font-semibold text-foreground">
                     Cadastrar sistema
-                  </h2>
+                  </DialogTitle>
                   <p className="mt-1 text-sm text-muted-foreground">
                     Defina o sistema-base que poderá ser associado a produtos e planos.
                   </p>
@@ -216,9 +215,9 @@ function MasterSistemas() {
                   </button>
                 </div>
               </form>
-            </section>
-          </div>
-        )}
+            </DialogContent>
+          )}
+        </Dialog>
         {error && !showNewSystemMobile && (
           <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             {error}
