@@ -384,7 +384,7 @@ function MasterImplantacao() {
           ))}
         </div>
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_430px]">
+        <div className="grid gap-4">
           <Card className="border-border bg-card shadow-soft">
             <div className="border-b border-border/60 p-5">
               <h2 className="font-semibold">Fila de provisionamento</h2>
@@ -500,7 +500,12 @@ function MasterImplantacao() {
             </div>
           </Card>
 
-          <Card className="h-fit border-border bg-card p-5 shadow-soft">
+          <details className="group overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 transition hover:bg-muted/30">
+              <span className="text-sm font-semibold">Instâncias · {visibleInstances.length}</span>
+              <span className="text-xs font-medium text-primary">Ver instâncias</span>
+            </summary>
+            <Card className="rounded-none border-0 border-t border-border bg-card p-5 shadow-none">
             <div className="flex items-center gap-2">
               <Zap className="h-4 w-4 text-muted-foreground" />
               <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -694,9 +699,11 @@ function MasterImplantacao() {
                 })
               )}
             </div>
-          </Card>
+            </Card>
+          </details>
         </div>
       </div>
     </MasterShell>
   );
 }
+
