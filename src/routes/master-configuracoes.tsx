@@ -162,7 +162,11 @@ function MasterConfiguracoes() {
 
         {platform && security && (
           <>
-            <Card className="border-border bg-card p-5 shadow-soft lg:col-span-2">
+            <details className="overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
+              <summary className="cursor-pointer list-none px-5 py-4 text-sm font-semibold transition hover:bg-muted/30">
+                Identificação da Neroxa · dados usados nos contratos
+              </summary>
+              <Card className="rounded-none border-0 border-t border-border bg-card p-5 shadow-none lg:col-span-2">
               <div className="flex items-start gap-3">
                 <div className="grid h-9 w-9 place-items-center rounded-lg bg-muted">
                   <ShieldCheck className="h-4 w-4 text-muted-foreground" />
@@ -234,8 +238,14 @@ function MasterConfiguracoes() {
                 O CPF é usado como documento da prestadora nos contratos. Não coloque o CPF
                 diretamente no código-fonte.
               </p>
-            </Card>
+              </Card>
+            </details>
 
+            <details className="overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
+              <summary className="cursor-pointer list-none px-5 py-4 text-sm font-semibold transition hover:bg-muted/30">
+                Plataforma e segurança · preferências administrativas
+              </summary>
+              <div className="border-t border-border p-4 sm:p-5">
             <div className="grid gap-4 lg:grid-cols-2">
               <Card className="border-border bg-card p-5 shadow-soft">
                 <div className="flex items-start gap-3">
@@ -350,16 +360,22 @@ function MasterConfiguracoes() {
                 </div>
               </Card>
             </div>
-            <div className="flex flex-wrap justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2 pt-4">
               <Button onClick={() => void save()} disabled={saving}>
                 {saving ? "Salvando..." : "Salvar configurações"}
               </Button>
             </div>
+              </div>
+            </details>
           </>
         )}
 
         {canPerform(role, "viewAudit") && (
-          <Card className="overflow-hidden border-border bg-card shadow-soft">
+          <details className="overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
+            <summary className="cursor-pointer list-none px-5 py-4 text-sm font-semibold transition hover:bg-muted/30">
+              Auditoria · {filteredLogs.length} registro(s) recente(s)
+            </summary>
+            <Card className="overflow-hidden rounded-none border-0 border-t border-border bg-card shadow-none">
             <div className="flex flex-col gap-3 border-b border-border p-5 sm:flex-row sm:items-center">
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 <div className="grid h-9 w-9 place-items-center rounded-lg bg-sidebar text-white">
@@ -412,7 +428,8 @@ function MasterConfiguracoes() {
                 ))}
               </div>
             )}
-          </Card>
+            </Card>
+          </details>
         )}
       </div>
     </MasterShell>
@@ -427,3 +444,4 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
     </label>
   );
 }
+
