@@ -305,12 +305,27 @@ function MasterDominios() {
         )}
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {([
-            ["Total", domains.length, "bg-slate-950 text-white"],
-            ["Validados", domains.filter((item) => item.status === "VERIFIED").length, "bg-emerald-50 text-emerald-800"],
-            ["Pendentes", domains.filter((item) => (item.status === "PENDING" || item.status === "VERIFYING")).length, "bg-amber-50 text-amber-800"],
-            ["Falhas", domains.filter((item) => item.status === "FAILED").length, "bg-red-50 text-red-800"],
-          ] as const).map(([label, value, tone]) => (
+          {(
+            [
+              ["Total", domains.length, "bg-slate-950 text-white"],
+              [
+                "Validados",
+                domains.filter((item) => item.status === "VERIFIED").length,
+                "bg-emerald-50 text-emerald-800",
+              ],
+              [
+                "Pendentes",
+                domains.filter((item) => item.status === "PENDING" || item.status === "VERIFYING")
+                  .length,
+                "bg-amber-50 text-amber-800",
+              ],
+              [
+                "Falhas",
+                domains.filter((item) => item.status === "FAILED").length,
+                "bg-red-50 text-red-800",
+              ],
+            ] as const
+          ).map(([label, value, tone]) => (
             <div key={label} className={`rounded-xl border border-border p-4 ${tone}`}>
               <p className="text-xs font-medium opacity-75">{label}</p>
               <p className="mt-1 text-2xl font-semibold">{value}</p>
@@ -322,7 +337,9 @@ function MasterDominios() {
           <div className="flex flex-col gap-3 border-b border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <div>
               <p className="text-sm font-semibold text-foreground">Domínios cadastrados</p>
-              <p className="text-xs text-muted-foreground">{visibleDomains.length} de {domains.length} domínio(s)</p>
+              <p className="text-xs text-muted-foreground">
+                {visibleDomains.length} de {domains.length} domínio(s)
+              </p>
             </div>
             <select
               aria-label="Filtrar domínios por status"
@@ -332,7 +349,9 @@ function MasterDominios() {
             >
               <option value="ALL">Todos os status</option>
               {Object.entries(statusLabel).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
+                <option key={value} value={value}>
+                  {label}
+                </option>
               ))}
             </select>
           </div>
@@ -534,4 +553,3 @@ function MasterDominios() {
     </MasterShell>
   );
 }
-

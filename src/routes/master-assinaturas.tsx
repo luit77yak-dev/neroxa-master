@@ -296,9 +296,13 @@ function MasterSubscriptionsPage() {
               className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm lg:w-auto"
             >
               <option value="ALL">Todas as assinaturas</option>
-              {(["PENDING", "ACTIVE", "DELINQUENT", "PAUSED", "CANCELLED", "EXPIRED"] as const).map((item) => (
-                <option key={item} value={item}>{SUBSCRIPTION_STATUS_LABELS[item]}</option>
-              ))}
+              {(["PENDING", "ACTIVE", "DELINQUENT", "PAUSED", "CANCELLED", "EXPIRED"] as const).map(
+                (item) => (
+                  <option key={item} value={item}>
+                    {SUBSCRIPTION_STATUS_LABELS[item]}
+                  </option>
+                ),
+              )}
             </select>
           </div>
         </Card>
@@ -706,4 +710,3 @@ function Metric({
     </Card>
   );
 }
-

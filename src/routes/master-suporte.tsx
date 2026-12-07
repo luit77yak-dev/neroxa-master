@@ -282,12 +282,19 @@ function MasterSupportPage() {
                 )}
               </div>
             </Card>
-            <Card className={`min-h-[min(72dvh,760px)] flex-col overflow-hidden ${selectedId ? "flex" : "hidden lg:flex"}`}>
+            <Card
+              className={`min-h-[min(72dvh,760px)] flex-col overflow-hidden ${selectedId ? "flex" : "hidden lg:flex"}`}
+            >
               {selected ? (
                 <>
                   <div className="border-b p-4 sm:p-5">
                     <div className="mb-3 lg:hidden">
-                      <Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(null)}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setSelectedId(null)}
+                      >
                         Voltar aos chamados
                       </Button>
                     </div>
@@ -480,4 +487,3 @@ function MasterSupportPage() {
     </MasterShell>
   );
 }
-

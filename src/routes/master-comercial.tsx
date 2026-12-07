@@ -352,105 +352,113 @@ function MasterCommercialPage() {
 
         {showNewProposal && canPerform(role, "manageCommercial") && (
           <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/55 p-4 backdrop-blur-sm">
-            <Card role="dialog" aria-modal="true" aria-labelledby="new-proposal-title" className="max-h-[92vh] w-full max-w-2xl overflow-y-auto border-border bg-card p-5 shadow-2xl sm:p-7">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-medium tracking-wide text-muted-foreground/70">
-                  Comercial · Nova proposta
-                </p>
-                <h2 id="new-proposal-title" className="mt-1 text-xl font-semibold">Criar proposta</h2>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Selecione o cliente e o plano. Os valores serão copiados automaticamente do plano.
-                </p>
+            <Card
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="new-proposal-title"
+              className="max-h-[92vh] w-full max-w-2xl overflow-y-auto border-border bg-card p-5 shadow-2xl sm:p-7"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium tracking-wide text-muted-foreground/70">
+                    Comercial · Nova proposta
+                  </p>
+                  <h2 id="new-proposal-title" className="mt-1 text-xl font-semibold">
+                    Criar proposta
+                  </h2>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Selecione o cliente e o plano. Os valores serão copiados automaticamente do
+                    plano.
+                  </p>
+                </div>
+                <Button variant="ghost" size="icon" onClick={() => setShowNewProposal(false)}>
+                  <X className="h-4 w-4" />
+                </Button>
               </div>
-              <Button variant="ghost" size="icon" onClick={() => setShowNewProposal(false)}>
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
-              <label>
-                <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                  Cliente
-                </span>
-                <select
-                  className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 text-sm"
-                  value={proposalForm.clientId}
-                  onChange={(e) => setProposalForm((v) => ({ ...v, clientId: e.target.value }))}
+              <div className="mt-5 grid gap-3 sm:grid-cols-2">
+                <label>
+                  <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                    Cliente
+                  </span>
+                  <select
+                    className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 text-sm"
+                    value={proposalForm.clientId}
+                    onChange={(e) => setProposalForm((v) => ({ ...v, clientId: e.target.value }))}
+                  >
+                    <option value="">Selecione um cliente</option>
+                    {clients.map((client) => (
+                      <option key={client.id} value={client.id}>
+                        {client.trade_name || client.legal_name || "Cliente"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                    Plano
+                  </span>
+                  <select
+                    className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 text-sm"
+                    value={proposalForm.planId}
+                    onChange={(e) => setProposalForm((v) => ({ ...v, planId: e.target.value }))}
+                  >
+                    <option value="">Selecione um plano</option>
+                    {plans.map((plan) => (
+                      <option key={plan.id} value={plan.id}>
+                        {plan.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                    Título
+                  </span>
+                  <input
+                    className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 text-sm"
+                    value={proposalForm.title}
+                    onChange={(e) => setProposalForm((v) => ({ ...v, title: e.target.value }))}
+                    placeholder="Ex.: Implantação do sistema"
+                  />
+                </label>
+                <label>
+                  <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                    Validade
+                  </span>
+                  <input
+                    type="date"
+                    className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 text-sm"
+                    value={proposalForm.validUntil}
+                    onChange={(e) => setProposalForm((v) => ({ ...v, validUntil: e.target.value }))}
+                  />
+                </label>
+                <label className="sm:col-span-2">
+                  <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                    Observações
+                  </span>
+                  <textarea
+                    className="min-h-20 w-full rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm"
+                    value={proposalForm.notes}
+                    onChange={(e) => setProposalForm((v) => ({ ...v, notes: e.target.value }))}
+                  />
+                </label>
+              </div>
+              <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <Button variant="outline" onClick={() => setShowNewProposal(false)}>
+                  Cancelar
+                </Button>
+                <Button
+                  onClick={() => void handleCreateProposal()}
+                  disabled={creatingProposal || !proposalForm.clientId || !proposalForm.planId}
                 >
-                  <option value="">Selecione um cliente</option>
-                  {clients.map((client) => (
-                    <option key={client.id} value={client.id}>
-                      {client.trade_name || client.legal_name || "Cliente"}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                  Plano
-                </span>
-                <select
-                  className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 text-sm"
-                  value={proposalForm.planId}
-                  onChange={(e) => setProposalForm((v) => ({ ...v, planId: e.target.value }))}
-                >
-                  <option value="">Selecione um plano</option>
-                  {plans.map((plan) => (
-                    <option key={plan.id} value={plan.id}>
-                      {plan.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                  Título
-                </span>
-                <input
-                  className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 text-sm"
-                  value={proposalForm.title}
-                  onChange={(e) => setProposalForm((v) => ({ ...v, title: e.target.value }))}
-                  placeholder="Ex.: Implantação do sistema"
-                />
-              </label>
-              <label>
-                <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                  Validade
-                </span>
-                <input
-                  type="date"
-                  className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 text-sm"
-                  value={proposalForm.validUntil}
-                  onChange={(e) => setProposalForm((v) => ({ ...v, validUntil: e.target.value }))}
-                />
-              </label>
-              <label className="sm:col-span-2">
-                <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
-                  Observações
-                </span>
-                <textarea
-                  className="min-h-20 w-full rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm"
-                  value={proposalForm.notes}
-                  onChange={(e) => setProposalForm((v) => ({ ...v, notes: e.target.value }))}
-                />
-              </label>
-            </div>
-            <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button variant="outline" onClick={() => setShowNewProposal(false)}>
-                Cancelar
-              </Button>
-              <Button
-                onClick={() => void handleCreateProposal()}
-                disabled={creatingProposal || !proposalForm.clientId || !proposalForm.planId}
-              >
-                {creatingProposal ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Plus className="h-4 w-4" />
-                )}
-                Criar proposta
-              </Button>
-            </div>
+                  {creatingProposal ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Plus className="h-4 w-4" />
+                  )}
+                  Criar proposta
+                </Button>
+              </div>
             </Card>
           </div>
         )}
@@ -1113,4 +1121,3 @@ function CommercialList({
     </Card>
   );
 }
-

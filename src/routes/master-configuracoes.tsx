@@ -167,77 +167,79 @@ function MasterConfiguracoes() {
                 Identificação da Neroxa · dados usados nos contratos
               </summary>
               <Card className="rounded-none border-0 border-t border-border bg-card p-5 shadow-none lg:col-span-2">
-              <div className="flex items-start gap-3">
-                <div className="grid h-9 w-9 place-items-center rounded-lg bg-muted">
-                  <ShieldCheck className="h-4 w-4 text-muted-foreground" />
+                <div className="flex items-start gap-3">
+                  <div className="grid h-9 w-9 place-items-center rounded-lg bg-muted">
+                    <ShieldCheck className="h-4 w-4 text-muted-foreground" />
+                  </div>
+                  <div>
+                    <h2 className="font-semibold">Identificação da Neroxa</h2>
+                    <p className="text-xs text-muted-foreground">
+                      A Neroxa está configurada como Pessoa Física nesta fase. Esses dados serão
+                      congelados no contrato quando ele for enviado para assinatura.
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="font-semibold">Identificação da Neroxa</h2>
-                  <p className="text-xs text-muted-foreground">
-                    A Neroxa está configurada como Pessoa Física nesta fase. Esses dados serão
-                    congelados no contrato quando ele for enviado para assinatura.
-                  </p>
-                </div>
-              </div>
-              {legalProfile && (
-                <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                  <Field label="Nome comercial">
-                    <input
-                      value={legalProfile.trade_name}
-                      onChange={(e) =>
-                        setLegalProfile({ ...legalProfile, trade_name: e.target.value })
-                      }
-                      placeholder="Neroxa | Soluções Personalizadas"
-                      className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
-                    />
-                  </Field>
-                  <Field label="Nome civil / nome completo">
-                    <input
-                      value={legalProfile.legal_name}
-                      onChange={(e) =>
-                        setLegalProfile({ ...legalProfile, legal_name: e.target.value })
-                      }
-                      placeholder="Seu nome completo"
-                      className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
-                    />
-                  </Field>
-                  <Field label="CPF">
-                    <input
-                      value={legalProfile.tax_id}
-                      onChange={(e) => setLegalProfile({ ...legalProfile, tax_id: e.target.value })}
-                      placeholder="000.000.000-00"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
-                    />
-                  </Field>
-                  <Field label="Nome para assinatura">
-                    <input
-                      value={legalProfile.signer_name}
-                      onChange={(e) =>
-                        setLegalProfile({ ...legalProfile, signer_name: e.target.value })
-                      }
-                      placeholder="Seu nome completo"
-                      autoComplete="name"
-                      className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
-                    />
-                  </Field>
-                  <Field label="Cargo do responsável">
-                    <input
-                      value={legalProfile.signer_role}
-                      onChange={(e) =>
-                        setLegalProfile({ ...legalProfile, signer_role: e.target.value })
-                      }
-                      placeholder="Fundador / Responsável pela Neroxa"
-                      className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none focus:border-slate-400 focus:ring-2 focus:ring-border"
-                    />
-                  </Field>
-                </div>
-              )}
-              <p className="mt-4 text-xs leading-5 text-muted-foreground">
-                O CPF é usado como documento da prestadora nos contratos. Não coloque o CPF
-                diretamente no código-fonte.
-              </p>
+                {legalProfile && (
+                  <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                    <Field label="Nome comercial">
+                      <input
+                        value={legalProfile.trade_name}
+                        onChange={(e) =>
+                          setLegalProfile({ ...legalProfile, trade_name: e.target.value })
+                        }
+                        placeholder="Neroxa | Soluções Personalizadas"
+                        className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
+                      />
+                    </Field>
+                    <Field label="Nome civil / nome completo">
+                      <input
+                        value={legalProfile.legal_name}
+                        onChange={(e) =>
+                          setLegalProfile({ ...legalProfile, legal_name: e.target.value })
+                        }
+                        placeholder="Seu nome completo"
+                        className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
+                      />
+                    </Field>
+                    <Field label="CPF">
+                      <input
+                        value={legalProfile.tax_id}
+                        onChange={(e) =>
+                          setLegalProfile({ ...legalProfile, tax_id: e.target.value })
+                        }
+                        placeholder="000.000.000-00"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
+                      />
+                    </Field>
+                    <Field label="Nome para assinatura">
+                      <input
+                        value={legalProfile.signer_name}
+                        onChange={(e) =>
+                          setLegalProfile({ ...legalProfile, signer_name: e.target.value })
+                        }
+                        placeholder="Seu nome completo"
+                        autoComplete="name"
+                        className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
+                      />
+                    </Field>
+                    <Field label="Cargo do responsável">
+                      <input
+                        value={legalProfile.signer_role}
+                        onChange={(e) =>
+                          setLegalProfile({ ...legalProfile, signer_role: e.target.value })
+                        }
+                        placeholder="Fundador / Responsável pela Neroxa"
+                        className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none focus:border-slate-400 focus:ring-2 focus:ring-border"
+                      />
+                    </Field>
+                  </div>
+                )}
+                <p className="mt-4 text-xs leading-5 text-muted-foreground">
+                  O CPF é usado como documento da prestadora nos contratos. Não coloque o CPF
+                  diretamente no código-fonte.
+                </p>
               </Card>
             </details>
 
@@ -246,125 +248,126 @@ function MasterConfiguracoes() {
                 Plataforma e segurança · preferências administrativas
               </summary>
               <div className="border-t border-border p-4 sm:p-5">
-            <div className="grid gap-4 lg:grid-cols-2">
-              <Card className="border-border bg-card p-5 shadow-soft">
-                <div className="flex items-start gap-3">
-                  <div className="grid h-9 w-9 place-items-center rounded-lg bg-muted">
-                    <Settings className="h-4 w-4 text-muted-foreground" />
-                  </div>
-                  <div>
-                    <h2 className="font-semibold">Plataforma</h2>
-                    <p className="text-xs text-muted-foreground">
-                      Parâmetros gerais persistidos no Master.
-                    </p>
-                  </div>
-                </div>
-                <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                  <Field label="Nome da plataforma">
-                    <input
-                      value={platform.name}
-                      onChange={(e) => setPlatform({ ...platform, name: e.target.value })}
-                      className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
-                    />
-                  </Field>
-                  <Field label="Moeda">
-                    <select
-                      value={platform.currency}
-                      onChange={(e) => setPlatform({ ...platform, currency: e.target.value })}
-                      className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
-                    >
-                      <option value="BRL">BRL — Real brasileiro</option>
-                      <option value="USD">USD — Dólar americano</option>
-                      <option value="EUR">EUR — Euro</option>
-                    </select>
-                  </Field>
-                  <Field label="Fuso horário">
-                    <select
-                      value={platform.timezone}
-                      onChange={(e) => setPlatform({ ...platform, timezone: e.target.value })}
-                      className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
-                    >
-                      <option value="America/Sao_Paulo">America/Sao_Paulo</option>
-                      <option value="America/Manaus">America/Manaus</option>
-                      <option value="America/Belem">America/Belem</option>
-                      <option value="UTC">UTC</option>
-                    </select>
-                  </Field>
-                  <label className="flex items-center gap-3 rounded-xl border border-border bg-muted/50 p-3 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={platform.maintenance_mode}
-                      onChange={(e) =>
-                        setPlatform({ ...platform, maintenance_mode: e.target.checked })
-                      }
-                    />
-                    <span>
-                      <span className="font-medium">Modo manutenção</span>
-                      <span className="block text-xs text-muted-foreground">
-                        Salva a preferência; não bloqueia o acesso automaticamente.
-                      </span>
-                    </span>
-                  </label>
-                </div>
-              </Card>
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <Card className="border-border bg-card p-5 shadow-soft">
+                    <div className="flex items-start gap-3">
+                      <div className="grid h-9 w-9 place-items-center rounded-lg bg-muted">
+                        <Settings className="h-4 w-4 text-muted-foreground" />
+                      </div>
+                      <div>
+                        <h2 className="font-semibold">Plataforma</h2>
+                        <p className="text-xs text-muted-foreground">
+                          Parâmetros gerais persistidos no Master.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                      <Field label="Nome da plataforma">
+                        <input
+                          value={platform.name}
+                          onChange={(e) => setPlatform({ ...platform, name: e.target.value })}
+                          className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
+                        />
+                      </Field>
+                      <Field label="Moeda">
+                        <select
+                          value={platform.currency}
+                          onChange={(e) => setPlatform({ ...platform, currency: e.target.value })}
+                          className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
+                        >
+                          <option value="BRL">BRL — Real brasileiro</option>
+                          <option value="USD">USD — Dólar americano</option>
+                          <option value="EUR">EUR — Euro</option>
+                        </select>
+                      </Field>
+                      <Field label="Fuso horário">
+                        <select
+                          value={platform.timezone}
+                          onChange={(e) => setPlatform({ ...platform, timezone: e.target.value })}
+                          className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
+                        >
+                          <option value="America/Sao_Paulo">America/Sao_Paulo</option>
+                          <option value="America/Manaus">America/Manaus</option>
+                          <option value="America/Belem">America/Belem</option>
+                          <option value="UTC">UTC</option>
+                        </select>
+                      </Field>
+                      <label className="flex items-center gap-3 rounded-xl border border-border bg-muted/50 p-3 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={platform.maintenance_mode}
+                          onChange={(e) =>
+                            setPlatform({ ...platform, maintenance_mode: e.target.checked })
+                          }
+                        />
+                        <span>
+                          <span className="font-medium">Modo manutenção</span>
+                          <span className="block text-xs text-muted-foreground">
+                            Salva a preferência; não bloqueia o acesso automaticamente.
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                  </Card>
 
-              <Card className="border-border bg-card p-5 shadow-soft">
-                <div className="flex items-start gap-3">
-                  <div className="grid h-9 w-9 place-items-center rounded-lg bg-muted">
-                    <ShieldCheck className="h-4 w-4 text-muted-foreground" />
-                  </div>
-                  <div>
-                    <h2 className="font-semibold">Segurança</h2>
-                    <p className="text-xs text-muted-foreground">
-                      Preferências administrativas e perfil atual: {role ? ROLE_LABELS[role] : "—"}.
-                    </p>
-                  </div>
+                  <Card className="border-border bg-card p-5 shadow-soft">
+                    <div className="flex items-start gap-3">
+                      <div className="grid h-9 w-9 place-items-center rounded-lg bg-muted">
+                        <ShieldCheck className="h-4 w-4 text-muted-foreground" />
+                      </div>
+                      <div>
+                        <h2 className="font-semibold">Segurança</h2>
+                        <p className="text-xs text-muted-foreground">
+                          Preferências administrativas e perfil atual:{" "}
+                          {role ? ROLE_LABELS[role] : "—"}.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="mt-5 space-y-4">
+                      <Field label="Tempo de sessão (minutos)">
+                        <input
+                          type="number"
+                          min={15}
+                          max={1440}
+                          value={security.session_timeout_minutes}
+                          onChange={(e) =>
+                            setSecurity({
+                              ...security,
+                              session_timeout_minutes: Math.min(
+                                1440,
+                                Math.max(15, Number(e.target.value) || 15),
+                              ),
+                            })
+                          }
+                          className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
+                        />
+                      </Field>
+                      <label className="flex items-center gap-3 rounded-xl border border-border bg-muted/50 p-3 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={security.require_reauthentication_for_sensitive_actions}
+                          onChange={(e) =>
+                            setSecurity({
+                              ...security,
+                              require_reauthentication_for_sensitive_actions: e.target.checked,
+                            })
+                          }
+                        />
+                        <span>
+                          <span className="font-medium">Reautenticação para ações sensíveis</span>
+                          <span className="block text-xs text-muted-foreground">
+                            Preferência registrada para futuras validações de ações críticas.
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                  </Card>
                 </div>
-                <div className="mt-5 space-y-4">
-                  <Field label="Tempo de sessão (minutos)">
-                    <input
-                      type="number"
-                      min={15}
-                      max={1440}
-                      value={security.session_timeout_minutes}
-                      onChange={(e) =>
-                        setSecurity({
-                          ...security,
-                          session_timeout_minutes: Math.min(
-                            1440,
-                            Math.max(15, Number(e.target.value) || 15),
-                          ),
-                        })
-                      }
-                      className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
-                    />
-                  </Field>
-                  <label className="flex items-center gap-3 rounded-xl border border-border bg-muted/50 p-3 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={security.require_reauthentication_for_sensitive_actions}
-                      onChange={(e) =>
-                        setSecurity({
-                          ...security,
-                          require_reauthentication_for_sensitive_actions: e.target.checked,
-                        })
-                      }
-                    />
-                    <span>
-                      <span className="font-medium">Reautenticação para ações sensíveis</span>
-                      <span className="block text-xs text-muted-foreground">
-                        Preferência registrada para futuras validações de ações críticas.
-                      </span>
-                    </span>
-                  </label>
+                <div className="flex flex-wrap justify-end gap-2 pt-4">
+                  <Button onClick={() => void save()} disabled={saving}>
+                    {saving ? "Salvando..." : "Salvar configurações"}
+                  </Button>
                 </div>
-              </Card>
-            </div>
-            <div className="flex flex-wrap justify-end gap-2 pt-4">
-              <Button onClick={() => void save()} disabled={saving}>
-                {saving ? "Salvando..." : "Salvar configurações"}
-              </Button>
-            </div>
               </div>
             </details>
           </>
@@ -376,58 +379,59 @@ function MasterConfiguracoes() {
               Auditoria · {filteredLogs.length} registro(s) recente(s)
             </summary>
             <Card className="overflow-hidden rounded-none border-0 border-t border-border bg-card shadow-none">
-            <div className="flex flex-col gap-3 border-b border-border p-5 sm:flex-row sm:items-center">
-              <div className="flex min-w-0 flex-1 items-center gap-3">
-                <div className="grid h-9 w-9 place-items-center rounded-lg bg-sidebar text-white">
-                  <Activity className="h-4 w-4" />
-                </div>
-                <div>
-                  <h2 className="font-semibold">Auditoria</h2>
-                  <p className="text-xs text-muted-foreground">
-                    Ações administrativas recentes no Master.
-                  </p>
-                </div>
-              </div>
-              <Button variant="outline" onClick={() => void load()} disabled={refreshing}>
-                <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} /> Atualizar
-              </Button>
-            </div>
-            <div className="border-b border-border/60 p-4">
-              <input
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                placeholder="Filtrar por ação, recurso, usuário ou detalhes"
-                className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
-              />
-            </div>
-            {filteredLogs.length === 0 ? (
-              <div className="p-10 text-center text-sm text-muted-foreground">
-                Nenhum registro encontrado.
-              </div>
-            ) : (
-              <div className="divide-y divide-border">
-                {filteredLogs.map((log) => (
-                  <div
-                    key={log.id}
-                    className="grid gap-2 p-4 sm:grid-cols-[150px_minmax(0,1fr)_180px]"
-                  >
-                    <p className="text-xs text-muted-foreground">{formatDate(log.created_at)}</p>
-                    <div>
-                      <p className="text-sm font-medium text-foreground">
-                        {labelAction(log.action)}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {log.resource_type}
-                        {log.resource_id ? " · " + log.resource_id : ""}
-                      </p>
-                    </div>
-                    <p className="break-all text-[10px] text-muted-foreground/70">
-                      Ator: {log.actor_id || "—"}
+              <div className="flex flex-col gap-3 border-b border-border p-5 sm:flex-row sm:items-center">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div className="grid h-9 w-9 place-items-center rounded-lg bg-sidebar text-white">
+                    <Activity className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h2 className="font-semibold">Auditoria</h2>
+                    <p className="text-xs text-muted-foreground">
+                      Ações administrativas recentes no Master.
                     </p>
                   </div>
-                ))}
+                </div>
+                <Button variant="outline" onClick={() => void load()} disabled={refreshing}>
+                  <RefreshCw className={refreshing ? "h-4 w-4 animate-spin" : "h-4 w-4"} />{" "}
+                  Atualizar
+                </Button>
               </div>
-            )}
+              <div className="border-b border-border/60 p-4">
+                <input
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  placeholder="Filtrar por ação, recurso, usuário ou detalhes"
+                  className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm text-foreground outline-none transition focus:border-slate-400 focus:ring-2 focus:ring-border"
+                />
+              </div>
+              {filteredLogs.length === 0 ? (
+                <div className="p-10 text-center text-sm text-muted-foreground">
+                  Nenhum registro encontrado.
+                </div>
+              ) : (
+                <div className="divide-y divide-border">
+                  {filteredLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="grid gap-2 p-4 sm:grid-cols-[150px_minmax(0,1fr)_180px]"
+                    >
+                      <p className="text-xs text-muted-foreground">{formatDate(log.created_at)}</p>
+                      <div>
+                        <p className="text-sm font-medium text-foreground">
+                          {labelAction(log.action)}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {log.resource_type}
+                          {log.resource_id ? " · " + log.resource_id : ""}
+                        </p>
+                      </div>
+                      <p className="break-all text-[10px] text-muted-foreground/70">
+                        Ator: {log.actor_id || "—"}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </Card>
           </details>
         )}
@@ -444,4 +448,3 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
     </label>
   );
 }
-
