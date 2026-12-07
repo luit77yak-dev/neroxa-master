@@ -236,7 +236,7 @@ function MasterSupportPage() {
             </div>
           )}
           <div className="grid min-h-[620px] gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
-            <Card className="overflow-hidden">
+            <Card className={`overflow-hidden ${selectedId ? "hidden lg:block" : "block"}`}>
               <div className="flex gap-1 overflow-x-auto border-b p-2">
                 {(
                   [["ALL", "Todos"], ...Object.entries(statusLabel)] as Array<[string, string]>
@@ -282,10 +282,15 @@ function MasterSupportPage() {
                 )}
               </div>
             </Card>
-            <Card className="flex min-h-[620px] flex-col overflow-hidden">
+            <Card className={`min-h-[min(72dvh,760px)] flex-col overflow-hidden ${selectedId ? "flex" : "hidden lg:flex"}`}>
               {selected ? (
                 <>
-                  <div className="border-b p-5">
+                  <div className="border-b p-4 sm:p-5">
+                    <div className="mb-3 lg:hidden">
+                      <Button type="button" size="sm" variant="outline" onClick={() => setSelectedId(null)}>
+                        Voltar aos chamados
+                      </Button>
+                    </div>
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>
                         <p className="text-xs text-muted-foreground/70">
@@ -475,3 +480,4 @@ function MasterSupportPage() {
     </MasterShell>
   );
 }
+
