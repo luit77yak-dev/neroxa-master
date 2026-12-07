@@ -351,13 +351,14 @@ function MasterCommercialPage() {
         </section>
 
         {showNewProposal && canPerform(role, "manageCommercial") && (
-          <Card className="border-border bg-card p-5 shadow-soft">
+          <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/55 p-4 backdrop-blur-sm">
+            <Card role="dialog" aria-modal="true" aria-labelledby="new-proposal-title" className="max-h-[92vh] w-full max-w-2xl overflow-y-auto border-border bg-card p-5 shadow-2xl sm:p-7">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-xs font-medium tracking-wide text-muted-foreground/70">
                   Comercial · Nova proposta
                 </p>
-                <h2 className="mt-1 text-base font-semibold">Criar proposta</h2>
+                <h2 id="new-proposal-title" className="mt-1 text-xl font-semibold">Criar proposta</h2>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Selecione o cliente e o plano. Os valores serão copiados automaticamente do plano.
                 </p>
@@ -409,7 +410,7 @@ function MasterCommercialPage() {
                   className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 text-sm"
                   value={proposalForm.title}
                   onChange={(e) => setProposalForm((v) => ({ ...v, title: e.target.value }))}
-                  placeholder="Ex.: Pizza Perfect Plate · Implantação"
+                  placeholder="Ex.: Implantação do sistema"
                 />
               </label>
               <label>
@@ -450,7 +451,8 @@ function MasterCommercialPage() {
                 Criar proposta
               </Button>
             </div>
-          </Card>
+            </Card>
+          </div>
         )}
 
         {error && (
@@ -1111,3 +1113,4 @@ function CommercialList({
     </Card>
   );
 }
+
