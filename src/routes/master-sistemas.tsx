@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import {
   useEffect,
-  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -21,6 +20,7 @@ import {
 } from "@/features/master/systems/services";
 import { isNeroxaStaff } from "@/features/master/clients/services";
 import { MasterShell } from "@/features/master/shell/MasterShell";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
 export const Route = createFileRoute("/master-sistemas")({
   component: MasterSistemas,
@@ -54,7 +54,6 @@ function MasterSistemas() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const newSystemRef = useRef<HTMLElement | null>(null);
   const [showNewSystemMobile, setShowNewSystemMobile] = useState(false);
 
   async function load() {
@@ -93,6 +92,7 @@ function MasterSistemas() {
   function resetForm() {
     setEditing(null);
     setForm(EMPTY_FORM);
+    setShowNewSystemMobile(false);
   }
 
   async function handleDelete(system: NeroxaSystem) {
@@ -151,11 +151,8 @@ function MasterSistemas() {
             type="button"
             onClick={() => {
               resetForm();
-              setShowNewSystemMobile((current) => !current);
-              setTimeout(
-                () => newSystemRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
-                0,
-              );
+              setError("");
+              setShowNewSystemMobile(true);
             }}
             className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sidebar px-4 py-3 text-sm font-semibold text-white hover:bg-sidebar-accent sm:w-auto sm:min-h-10 sm:py-2.5"
           >
@@ -164,48 +161,70 @@ function MasterSistemas() {
           </button>
         </header>
 
-        {showNewSystemMobile && (
-          <section className="scroll-mt-20 rounded-xl border border-border bg-card p-4 shadow-soft lg:hidden">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-medium tracking-wide text-muted-foreground">
-                  Novo sistema
-                </p>
-                <h2 className="mt-1 text-lg font-semibold text-foreground">Cadastrar sistema</h2>
+        <Dialog open={showNewSystemMobile} onOpenChange={(open) => !open && resetForm()}>
+          {showNewSystemMobile && (
+            <DialogContent className="max-w-2xl rounded-2xl p-5 sm:p-7">
+              <DialogDescription className="sr-only">
+                Defina o sistema-base que poderá ser associado a produtos e planos.
+              </DialogDescription>
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+                    Catálogo da plataforma
+                  </p>
+                  <DialogTitle className="mt-2 text-xl font-semibold text-foreground">
+                    Cadastrar sistema
+                  </DialogTitle>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Defina o sistema-base que poderá ser associado a produtos e planos.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  disabled={saving}
+                  className="rounded-lg p-2 text-muted-foreground hover:bg-muted"
+                  aria-label="Fechar cadastro de sistema"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowNewSystemMobile(false);
-                  resetForm();
-                }}
-                className="rounded-lg p-2 text-muted-foreground hover:bg-muted"
-                aria-label="Fechar novo sistema"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-              <SystemFormFields form={form} setForm={setForm} />
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-sidebar px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
-              >
-                <Save className="h-4 w-4" />
-                {saving ? "Salvando…" : "Cadastrar sistema"}
-              </button>
-            </form>
-          </section>
-        )}
-
-        {error && (
+              {error && (
+                <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                  {error}
+                </p>
+              )}
+              <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+                <SystemFormFields form={form} setForm={setForm} />
+                <div className="flex items-center justify-between gap-4 border-t border-border pt-4">
+                  <label className="flex items-center gap-2 text-sm text-foreground/80">
+                    <input
+                      type="checkbox"
+                      checked={form.active}
+                      onChange={(e) => setForm({ ...form, active: e.target.checked })}
+                    />
+                    Disponível
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                  >
+                    <Save className="h-4 w-4" />
+                    {saving ? "Salvando…" : "Cadastrar sistema"}
+                  </button>
+                </div>
+              </form>
+            </DialogContent>
+          )}
+        </Dialog>
+        {error && !showNewSystemMobile && (
           <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             {error}
           </div>
         )}
 
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="grid gap-6">
           <section className="space-y-3">
             {loading ? (
               <div className="rounded-xl border border-border bg-card p-8 text-sm text-muted-foreground">
@@ -362,31 +381,6 @@ function MasterSistemas() {
               Atualizar catálogo
             </button>
           </section>
-
-          <aside
-            ref={newSystemRef}
-            className="hidden h-fit scroll-mt-24 rounded-xl border border-border bg-card p-5 shadow-soft lg:block"
-          >
-            <div>
-              <p className="text-xs font-medium tracking-wide text-muted-foreground">
-                Novo sistema
-              </p>
-              <h2 className="mt-1 text-lg font-semibold text-foreground">Cadastrar sistema</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Cadastre somente o sistema-base técnico.
-              </p>
-            </div>
-            <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-              <SystemFormFields form={form} setForm={setForm} />
-              <button
-                disabled={saving}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-sidebar px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
-              >
-                <Save className="h-4 w-4" />
-                {saving ? "Salvando…" : "Cadastrar sistema"}
-              </button>
-            </form>
-          </aside>
         </div>
       </div>
     </MasterShell>
