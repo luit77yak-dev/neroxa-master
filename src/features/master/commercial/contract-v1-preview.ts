@@ -1,6 +1,6 @@
 import { prepareMonthlyDraftAmounts } from "./contract-draft-amounts";
 import { CONTRACT_V1_FOOD, CONTRACT_V1_TERMS } from "./contract-v1-terms";
-import type { CommercialContract, CommercialProposal } from "./types";
+import type { CommercialContract } from "./types";
 
 const PENDING = "[PENDENTE]";
 const money = (cents: number) =>
@@ -58,8 +58,9 @@ footer { margin-top: 16px; border-top: 2px solid #087a33; padding-top: 7px; colo
 
 /** Internal visual review only: no signature evidence, persistent snapshot or billing mutation. */
 export function renderContractV1Draft(
-  contract: CommercialContract,
-  proposal: CommercialProposal,
+  contract: Parameters<typeof prepareMonthlyDraftAmounts>[0] &
+    Pick<CommercialContract, "title" | "contract_number">,
+  proposal: Parameters<typeof prepareMonthlyDraftAmounts>[1],
   client: { id: string; legal_name: string | null; trade_name: string | null },
 ) {
   const amounts = prepareMonthlyDraftAmounts(contract, proposal);
