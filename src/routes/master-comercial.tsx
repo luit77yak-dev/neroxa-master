@@ -105,6 +105,11 @@ function MasterCommercialPage() {
   const [contractStatusFilter, setContractStatusFilter] = useState<
     "ALL" | keyof typeof CONTRACT_STATUS_LABELS
   >("ALL");
+  const [contractSearch, setContractSearch] = useState("");
+  const [signatureFilter, setSignatureFilter] = useState<
+    "ALL" | NonNullable<CommercialContract["signature_status"]>
+  >("ALL");
+  const [contractLimit, setContractLimit] = useState(10);
   const [expandedProposalId, setExpandedProposalId] = useState<string | null>(null);
   const [expandedContractId, setExpandedContractId] = useState<string | null>(null);
 
@@ -268,8 +273,9 @@ function MasterCommercialPage() {
     : contextClientId
       ? proposals.filter((item) => item.client_id === contextClientId)
       : proposals;
-  const scopedContracts = contextClientId
-    ? contracts.filter((item) => item.client_id === contextClientId)
+  const contractContextId = contextOrganizationId ?? contextClientId;
+  const scopedContracts = contractContextId
+    ? contracts.filter((item) => item.client_id === contractContextId)
     : contracts;
 
   const metrics = useMemo(
@@ -286,12 +292,38 @@ function MasterCommercialPage() {
     proposalStatusFilter === "ALL"
       ? scopedProposals
       : scopedProposals.filter((item) => item.status === proposalStatusFilter);
-  const filteredContracts =
-    contractStatusFilter === "ALL"
-      ? scopedContracts
-      : scopedContracts.filter((item) => item.status === contractStatusFilter);
+  const normalizedSearch = normalizeContractSearch(contractSearch.trim());
+  const filteredContracts = scopedContracts.filter((contract) => {
+    const client = clientMap.get(contract.client_id);
+    const matchesSearch = [
+      contract.title,
+      contract.contract_number,
+      client?.trade_name,
+      client?.legal_name,
+    ].some((value) => normalizeContractSearch(value ?? "").includes(normalizedSearch));
+    return (
+      matchesSearch &&
+      (contractStatusFilter === "ALL" || contract.status === contractStatusFilter) &&
+      (signatureFilter === "ALL" || contract.signature_status === signatureFilter)
+    );
+  });
+  const contractSummary = [
+    { label: "Total", value: scopedContracts.length },
+    {
+      label: "Aguardando assinatura",
+      value: scopedContracts.filter(
+        (item) =>
+          item.signature_status === "PENDING_CUSTOMER" || item.signature_status === "PENDING_NEROXA",
+      ).length,
+    },
+    {
+      label: "Assinados",
+      value: scopedContracts.filter((item) => item.signature_status === "SIGNED").length,
+    },
+    { label: "Ativos", value: metrics.activeContracts },
+  ];
   const recentProposals = filteredProposals.slice(0, 5);
-  const recentContracts = filteredContracts.slice(0, 5);
+  const recentContracts = filteredContracts.slice(0, contractLimit);
 
   if (authorized === false) return <MasterLogin />;
 
@@ -719,28 +751,82 @@ function MasterCommercialPage() {
           </CommercialList>
 
           <CommercialList
-            title="Contratos recentes"
-            description="Últimos vínculos comerciais registrados"
+            title="Contratos"
+            description="Gestão de vínculos comerciais e assinaturas"
             icon={FileCheck2}
             empty="Nenhum contrato cadastrado ainda."
-            toolbar={
-              <select
-                aria-label="Filtrar contratos por status"
-                className="h-9 rounded-lg border border-border bg-muted/50 px-2.5 text-xs"
-                value={contractStatusFilter}
-                onChange={(event) =>
-                  setContractStatusFilter(event.target.value as typeof contractStatusFilter)
-                }
-              >
-                <option value="ALL">Todos os status</option>
-                {Object.entries(CONTRACT_STATUS_LABELS).map(([status, label]) => (
-                  <option key={status} value={status}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            }
           >
+            <div className="grid grid-cols-2 gap-2">
+              {contractSummary.map(({ label, value }) => (
+                <div key={label} className="rounded-xl border border-border bg-muted/20 p-3">
+                  <p className="text-xs text-muted-foreground">{label}</p>
+                  <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">{value}</p>
+                </div>
+              ))}
+            </div>
+            <div className="mt-4 space-y-2">
+              <label className="block">
+                <span className="text-xs font-medium text-muted-foreground">Buscar contratos</span>
+                <input
+                  className="mt-1 h-10 w-full rounded-lg border border-border bg-background px-3 text-sm"
+                  placeholder="Cliente, título ou número"
+                  value={contractSearch}
+                  onChange={(event) => {
+                    setContractSearch(event.target.value);
+                    setContractLimit(10);
+                  }}
+                />
+              </label>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <label className="block min-w-0">
+                  <span className="text-xs font-medium text-muted-foreground">Status do contrato</span>
+                  <select
+                    className="mt-1 h-10 w-full rounded-lg border border-border bg-background px-2 text-sm"
+                    value={contractStatusFilter}
+                    onChange={(event) => {
+                      setContractStatusFilter(event.target.value as typeof contractStatusFilter);
+                      setContractLimit(10);
+                    }}
+                  >
+                    <option value="ALL">Todos os status</option>
+                    {Object.entries(CONTRACT_STATUS_LABELS).map(([status, label]) => (
+                      <option key={status} value={status}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block min-w-0">
+                  <span className="text-xs font-medium text-muted-foreground">Assinatura</span>
+                  <select
+                    className="mt-1 h-10 w-full rounded-lg border border-border bg-background px-2 text-sm"
+                    value={signatureFilter}
+                    onChange={(event) => {
+                      setSignatureFilter(event.target.value as typeof signatureFilter);
+                      setContractLimit(10);
+                    }}
+                  >
+                    <option value="ALL">Todas as assinaturas</option>
+                    <option value="NOT_SENT">Não enviado</option>
+                    <option value="PENDING_CUSTOMER">Aguardando cliente</option>
+                    <option value="PENDING_NEROXA">Aguardando NEROXA</option>
+                    <option value="SIGNED">Assinado</option>
+                    <option value="DECLINED">Recusado</option>
+                    <option value="CANCELLED">Cancelado</option>
+                  </select>
+                </label>
+              </div>
+              <p className="text-xs text-muted-foreground" role="status">
+                {recentContracts.length} de {filteredContracts.length} contratos encontrados
+              </p>
+            </div>
+            {filteredContracts.length === 0 && (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                {scopedContracts.length === 0
+                  ? "Nenhum contrato cadastrado neste contexto."
+                  : "Nenhum contrato corresponde aos filtros."}
+              </p>
+            )}
             {recentContracts.map((contract) => {
               const client = clientMap.get(contract.client_id);
               return (
@@ -886,6 +972,15 @@ function MasterCommercialPage() {
                 </div>
               );
             })}
+            {recentContracts.length < filteredContracts.length && (
+              <Button
+                variant="outline"
+                className="mt-3 w-full"
+                onClick={() => setContractLimit((current) => current + 10)}
+              >
+                Mostrar mais contratos
+              </Button>
+            )}
           </CommercialList>
         </div>
 
@@ -1056,6 +1151,10 @@ function MasterCommercialPage() {
       </div>
     </MasterShell>
   );
+}
+
+function normalizeContractSearch(value: string) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
 }
 
 function Metric({
