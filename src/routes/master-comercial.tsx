@@ -41,6 +41,11 @@ import {
   updateContractStatus,
   updateProposalStatus,
 } from "@/features/master/commercial/services";
+import {
+  filterContracts,
+  scopeContracts,
+  summarizeContracts,
+} from "@/features/master/commercial/contract-overview";
 import { loadSubscriptionOverview } from "@/features/master/subscriptions/services";
 import type { SubscriptionPlan } from "@/features/master/subscriptions/types";
 
@@ -273,10 +278,10 @@ function MasterCommercialPage() {
     : contextClientId
       ? proposals.filter((item) => item.client_id === contextClientId)
       : proposals;
-  const contractContextId = contextOrganizationId ?? contextClientId;
-  const scopedContracts = contractContextId
-    ? contracts.filter((item) => item.client_id === contractContextId)
-    : contracts;
+  const scopedContracts = useMemo(
+    () => scopeContracts(contracts, contextOrganizationId, contextClientId),
+    [contracts, contextOrganizationId, contextClientId],
+  );
 
   const metrics = useMemo(
     () => ({
@@ -292,35 +297,17 @@ function MasterCommercialPage() {
     proposalStatusFilter === "ALL"
       ? scopedProposals
       : scopedProposals.filter((item) => item.status === proposalStatusFilter);
-  const normalizedSearch = normalizeContractSearch(contractSearch.trim());
-  const filteredContracts = scopedContracts.filter((contract) => {
-    const client = clientMap.get(contract.client_id);
-    const matchesSearch = [
-      contract.title,
-      contract.contract_number,
-      client?.trade_name,
-      client?.legal_name,
-    ].some((value) => normalizeContractSearch(value ?? "").includes(normalizedSearch));
-    return (
-      matchesSearch &&
-      (contractStatusFilter === "ALL" || contract.status === contractStatusFilter) &&
-      (signatureFilter === "ALL" || contract.signature_status === signatureFilter)
-    );
+  const filteredContracts = filterContracts(scopedContracts, clientMap, {
+    search: contractSearch,
+    status: contractStatusFilter,
+    signature: signatureFilter,
   });
+  const summary = summarizeContracts(scopedContracts);
   const contractSummary = [
-    { label: "Total", value: scopedContracts.length },
-    {
-      label: "Aguardando assinatura",
-      value: scopedContracts.filter(
-        (item) =>
-          item.signature_status === "PENDING_CUSTOMER" || item.signature_status === "PENDING_NEROXA",
-      ).length,
-    },
-    {
-      label: "Assinados",
-      value: scopedContracts.filter((item) => item.signature_status === "SIGNED").length,
-    },
-    { label: "Ativos", value: metrics.activeContracts },
+    { label: "Total", value: summary.total },
+    { label: "Aguardando assinatura", value: summary.pending },
+    { label: "Assinados", value: summary.signed },
+    { label: "Ativos", value: summary.active },
   ];
   const recentProposals = filteredProposals.slice(0, 5);
   const recentContracts = filteredContracts.slice(0, contractLimit);
@@ -1151,10 +1138,6 @@ function MasterCommercialPage() {
       </div>
     </MasterShell>
   );
-}
-
-function normalizeContractSearch(value: string) {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
 }
 
 function Metric({
