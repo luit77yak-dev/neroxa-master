@@ -28,6 +28,7 @@ jobs:
         run: npm install
 
       - name: Format check (non-mutating)
+        id: format_check
         run: npx prettier --check .
 
       - name: Lint
@@ -42,3 +43,19 @@ jobs:
       - name: Build
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: npm run build
+
+      - name: Formatting diagnostic (Contracts)
+        if: ${{ !cancelled() && github.ref == 'refs/heads/feat/neroxa-contracts-v1' && steps.format_check.outcome == 'failure' }}
+        run: |
+          files=(
+            docs/neroxa-contracts-v1-document-custody.md
+            src/features/master/commercial/contract-draft-amounts.test.ts
+            src/features/master/commercial/contract-overview.ts
+            src/features/master/commercial/contract-v1-preview.test.ts
+            src/features/master/commercial/contract-v1-preview.ts
+            src/features/master/commercial/ContractV1Preview.tsx
+            src/routes/master-comercial.tsx
+          )
+          npx prettier --write "${files[@]}"
+          git --no-pager diff --no-color -- "${files[@]}"
+          git restore -- "${files[@]}"
