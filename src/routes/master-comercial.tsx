@@ -46,6 +46,7 @@ import {
   scopeContracts,
   summarizeContracts,
 } from "@/features/master/commercial/contract-overview";
+import { ContractV1Preview } from "@/features/master/commercial/ContractV1Preview";
 import { loadSubscriptionOverview } from "@/features/master/subscriptions/services";
 import type { SubscriptionPlan } from "@/features/master/subscriptions/types";
 
@@ -954,6 +955,15 @@ function MasterCommercialPage() {
                         <Detail label="Número" value={contract.contract_number || "Sem número"} />
                         <Detail label="Versão" value={String(contract.version ?? 1)} />
                       </div>
+                      {canPerform(role, "manageCommercial") &&
+                        contract.status === "DRAFT" &&
+                        contract.signature_status === "NOT_SENT" && (
+                          <ContractV1Preview
+                            contract={contract}
+                            proposal={scopedProposals.find((item) => item.id === contract.proposal_id)}
+                            client={client}
+                          />
+                        )}
                     </div>
                   )}
                 </div>
