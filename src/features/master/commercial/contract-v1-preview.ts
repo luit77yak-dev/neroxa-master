@@ -70,7 +70,9 @@ export function renderContractV1Draft(
     page(
       1,
       "Contrato de licenciamento de software, implantação e serviços tecnológicos",
-      paragraph(`Versão 1.0 · Contrato nº ${contract.contract_number || PENDING} · Data ${PENDING}`) +
+      paragraph(
+        `Versão 1.0 · Contrato nº ${contract.contract_number || PENDING} · Data ${PENDING}`,
+      ) +
         heading("Identificação das partes") +
         paragraph(
           `CONTRATADA (NEROXA): nome civil ou razão social ${PENDING}, CPF/CNPJ ${PENDING}, endereço ${PENDING}, e-mail ${PENDING}, telefone ${PENDING}, representante legal ${PENDING}.`,
@@ -79,14 +81,22 @@ export function renderContractV1Draft(
           `CONTRATANTE: ${client.legal_name || PENDING}, nome fantasia ${client.trade_name || PENDING}, CPF/CNPJ ${PENDING}, endereço ${PENDING}, e-mail ${PENDING}, telefone ${PENDING}, representante legal e cargo ${PENDING}.`,
         ) +
         heading("Anexo A — Pedido comercial (parte integrante)") +
-        paragraph(`Referência comercial: ${title}. Sistema e plano (identificação completa): ${PENDING}.`) +
-        paragraph(`Unidade(s) autorizada(s): ${PENDING}. Endereço de acesso/domínio: ${PENDING}. Responsável operacional: ${PENDING}.`) +
+        paragraph(
+          `Referência comercial: ${title}. Sistema e plano (identificação completa): ${PENDING}.`,
+        ) +
+        paragraph(
+          `Unidade(s) autorizada(s): ${PENDING}. Endereço de acesso/domínio: ${PENDING}. Responsável operacional: ${PENDING}.`,
+        ) +
         `<table><tbody>${row("Implantação", money(amounts.setupCents))}${row("Mensalidade", money(amounts.monthlyCents))}${row("Primeiro pagamento", money(amounts.firstPaymentCents))}${row("Adicionais / discriminação", PENDING)}</tbody></table>` +
         paragraph(
           "Valores registrados na proposta aceita. A tabela de referência dos três planos do modelo original não é uma oferta adicional; apenas os valores e o plano efetivamente contratados vinculam as partes.",
         ) +
-        paragraph(`Meio de pagamento: ${PENDING} | Vencimento inicial: ${PENDING} | Vencimentos seguintes: dia ${PENDING} | Prazo de implantação após requisitos completos: ${PENDING} dias úteis.`) +
-        paragraph(`Recursos, limites, integrações e exclusões: preencher Anexo B. Domínio e custos externos: ${PENDING}. Canal de suporte: ${PENDING}. Horário de atendimento: ${PENDING}, horário de Brasília. Política de backup e retenção: ${PENDING}. Contato de privacidade: ${PENDING}.`) +
+        paragraph(
+          `Meio de pagamento: ${PENDING} | Vencimento inicial: ${PENDING} | Vencimentos seguintes: dia ${PENDING} | Prazo de implantação após requisitos completos: ${PENDING} dias úteis.`,
+        ) +
+        paragraph(
+          `Recursos, limites, integrações e exclusões: preencher Anexo B. Domínio e custos externos: ${PENDING}. Canal de suporte: ${PENDING}. Horário de atendimento: ${PENDING}, horário de Brasília. Política de backup e retenção: ${PENDING}. Contato de privacidade: ${PENDING}.`,
+        ) +
         paragraph(
           "Ao assinar, as partes aceitam este quadro, as condições gerais e os anexos preenchidos. Campos essenciais devem ser completados antes da assinatura; não contratar funcionalidades indisponíveis.",
         ),
@@ -113,14 +123,18 @@ export function renderContractV1Draft(
           "Hospedagem e domínio",
           "Dados e continuidade",
           "Exclusões e adicionais",
-        ].map((label) => row(label, PENDING)).join("")}</tbody></table>` +
+        ]
+          .map((label) => row(label, PENDING))
+          .join("")}</tbody></table>` +
         heading("11. Condições específicas — NEROXA Food (se contratado)") +
         CONTRACT_V1_FOOD.map(paragraph).join("") +
         heading("12. Aceite e assinaturas") +
         paragraph(
           "As partes declaram ter lido e aceitado o contrato e seus anexos, inclusive valores, funcionalidades, limites e condições de encerramento. Local e data: [PENDENTE].",
         ) +
-        paragraph("Assinaturas indisponíveis nesta minuta de revisão. Testemunhas, se utilizadas: [PENDENTE]."),
+        paragraph(
+          "Assinaturas indisponíveis nesta minuta de revisão. Testemunhas, se utilizadas: [PENDENTE].",
+        ),
     ),
   ];
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>NEROXA — Minuta interna V1</title><style>${css}</style></head><body>${pages.join("")}</body></html>`;
