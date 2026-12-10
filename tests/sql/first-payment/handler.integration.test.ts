@@ -133,16 +133,17 @@ function notification() {
   });
 }
 
-describe.skipIf(process.env.NEROXA_FIXTURE_HTTP !== "1")("HTTP handlers with local PostgreSQL", () => {
+const fixtureDescribe = describe.skipIf(process.env.NEROXA_FIXTURE_HTTP !== "1");
+
+fixtureDescribe("HTTP handlers with local PostgreSQL", () => {
   it("issues one preference, reconciles once, and preserves recurring price", async () => {
     const bill = newInvoice();
     let reference = "";
     const provider = vi.fn<typeof fetch>(async (_url, options) => {
       const payload = JSON.parse(String(options?.body));
       reference = payload.external_reference;
-      expect(payload.items.map((item: { unit_price: number }) => item.unit_price)).toEqual([
-        249.9, 149.9,
-      ]);
+      const prices = payload.items.map((item: { unit_price: number }) => item.unit_price);
+      expect(prices).toEqual([249.9, 149.9]);
       return Response.json({
         id: "integration-preference",
         external_reference: reference,
