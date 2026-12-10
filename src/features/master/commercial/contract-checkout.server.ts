@@ -88,6 +88,7 @@ export function createContractCheckout(deps: Dependencies) {
       if (reservation.state === "BLOCKED") return reply(409, "REVIEW_REQUIRED");
       if (reservation.state === "READY") {
         if (
+          !Number.isSafeInteger(reservation.expiresAt) ||
           reservation.expiresAt <= now ||
           !trustedHttps(reservation.checkoutUrl, deps.allowedCheckoutHosts)
         ) {
@@ -101,7 +102,8 @@ export function createContractCheckout(deps: Dependencies) {
       if (
         claim.invoiceId !== parsed.data.invoiceId ||
         claim.organizationId !== actor.organizationId ||
-        !/^neroxa_contract_v1:[0-9a-f-]{36}$/.test(reference) ||
+        !reference.startsWith("neroxa_contract_v1:") ||
+        !z.string().uuid().safeParse(reference.slice("neroxa_contract_v1:".length)).success ||
         !validCents(claim.setupCents) ||
         !validCents(claim.monthlyCents) ||
         !validCents(claim.amountCents) ||
