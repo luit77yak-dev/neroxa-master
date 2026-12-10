@@ -80,8 +80,8 @@ export function ContractV1Preview({ contract, proposal, client }: Props) {
                   Abrir para imprimir / salvar PDF
                 </Button>
                 <p className="text-xs text-muted-foreground">
-                  Na nova aba, use a função Imprimir do navegador e selecione Salvar como PDF.
-                  O arquivo é apenas uma minuta de revisão.
+                  Na nova aba, use a função Imprimir do navegador e selecione Salvar como PDF. O
+                  arquivo é apenas uma minuta de revisão.
                 </p>
               </>
             )}
