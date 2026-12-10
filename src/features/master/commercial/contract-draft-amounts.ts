@@ -24,11 +24,7 @@ function cents(value: number | null, label: string): number {
     throw new Error(`Valor inválido: ${label}.`);
   }
   const rounded = Math.round(value * 100);
-  if (
-    !Number.isSafeInteger(rounded) ||
-    rounded / 100 !== value ||
-    rounded > MAX_BILLING_CENTS
-  ) {
+  if (!Number.isSafeInteger(rounded) || rounded / 100 !== value || rounded > MAX_BILLING_CENTS) {
     throw new Error(`Precisão monetária inválida: ${label}.`);
   }
   return rounded;
