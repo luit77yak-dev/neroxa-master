@@ -16,22 +16,25 @@ type DraftContract = Terms &
   Pick<CommercialContract, "proposal_id" | "status" | "signature_status">;
 type AcceptedProposal = Terms & Pick<CommercialProposal, "id" | "status">;
 
+// PostgreSQL numeric(12,2): maximum 9,999,999,999.99 BRL.
+const MAX_BILLING_CENTS = 999_999_999_999;
+
 function cents(value: number | null, label: string): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
     throw new Error(`Valor inválido: ${label}.`);
   }
   const rounded = Math.round(value * 100);
-  if (!Number.isSafeInteger(rounded) || rounded / 100 !== value) {
+  if (
+    !Number.isSafeInteger(rounded) ||
+    rounded / 100 !== value ||
+    rounded > MAX_BILLING_CENTS
+  ) {
     throw new Error(`Precisão monetária inválida: ${label}.`);
   }
   return rounded;
 }
 
-/** Read-only candidate for the V1 monthly subscription draft, not an invoice or signed document. */
-export function prepareMonthlyDraftAmounts(contract: DraftContract, proposal: AcceptedProposal) {
-  if (contract.status !== "DRAFT" || contract.signature_status !== "NOT_SENT") {
-    throw new Error("Somente rascunhos ainda não enviados.");
-  }
+function validateMonthlyAmounts(contract: DraftContract, proposal: AcceptedProposal) {
   if (
     proposal.status !== "ACCEPTED" ||
     !proposal.id ||
@@ -63,9 +66,31 @@ export function prepareMonthlyDraftAmounts(contract: DraftContract, proposal: Ac
   ) {
     throw new Error("Os valores do contrato divergem da proposta aceita.");
   }
+  if (monthlyCents === 0) throw new Error("Mensalidade precisa ser positiva.");
   const firstPaymentCents = setupCents + monthlyCents;
-  if (!Number.isSafeInteger(firstPaymentCents)) {
+  if (!Number.isSafeInteger(firstPaymentCents) || firstPaymentCents > MAX_BILLING_CENTS) {
     throw new Error("Primeiro pagamento fora do intervalo suportado.");
   }
   return { setupCents, monthlyCents, firstPaymentCents, currency: "BRL" as const };
+}
+
+/** Internal preview, not an invoice or authorization. */
+export function prepareMonthlyDraftAmounts(contract: DraftContract, proposal: AcceptedProposal) {
+  if (contract.status !== "DRAFT" || contract.signature_status !== "NOT_SENT") {
+    throw new Error("Somente rascunhos ainda não enviados.");
+  }
+  return validateMonthlyAmounts(contract, proposal);
+}
+
+/** Pure reference for future server-side validation; never activates or creates a charge. */
+export function prepareSignedMonthlyBilling(contract: DraftContract, proposal: AcceptedProposal) {
+  if (contract.status !== "DRAFT" || contract.signature_status !== "SIGNED") {
+    throw new Error("Somente contratos assinados e ainda não ativados.");
+  }
+  const amounts = validateMonthlyAmounts(contract, proposal);
+  return {
+    ...amounts,
+    firstInvoiceCents: amounts.firstPaymentCents,
+    renewalInvoiceCents: amounts.monthlyCents,
+  };
 }
