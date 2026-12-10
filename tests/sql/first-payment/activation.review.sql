@@ -6,7 +6,7 @@ BEGIN
   IF current_database() <> 'neroxa_first_payment_fixture' THEN
     RAISE EXCEPTION 'This candidate may only run in the isolated fixture database';
   END IF;
-END
+END;
 $fixture_guard$;
 
 CREATE OR REPLACE FUNCTION public.activate_neroxa_contract_and_subscription(p_contract_id uuid)
