@@ -7,7 +7,10 @@ type ContractRow = Pick<
 type ClientName = { trade_name: string | null; legal_name: string | null };
 
 function normalize(value: string) {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("pt-BR");
 }
 
 export function scopeContracts<T extends ContractRow>(
