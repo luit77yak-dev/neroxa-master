@@ -28,20 +28,24 @@ describe("monthly contract draft amounts", () => {
     [0.1, 0.2, 30],
   ])("adds %s and %s in integer cents", (setup, monthly, total) => {
     const values = { setup_value: setup, recurring_value: monthly };
-    expect(prepareMonthlyDraftAmounts({ ...contract, ...values }, { ...proposal, ...values })).toEqual(
-      {
-        setupCents: Math.round(setup * 100),
-        monthlyCents: Math.round(monthly * 100),
-        firstPaymentCents: total,
-        currency: "BRL",
-      },
-    );
+    expect(
+      prepareMonthlyDraftAmounts({ ...contract, ...values }, { ...proposal, ...values }),
+    ).toEqual({
+      setupCents: Math.round(setup * 100),
+      monthlyCents: Math.round(monthly * 100),
+      firstPaymentCents: total,
+      currency: "BRL",
+    });
   });
 
   it("rejects an unaccepted proposal or mismatched ownership and linkage", () => {
     expect(() => prepareMonthlyDraftAmounts(contract, { ...proposal, status: "SENT" })).toThrow();
-    expect(() => prepareMonthlyDraftAmounts({ ...contract, client_id: "org-b" }, proposal)).toThrow();
-    expect(() => prepareMonthlyDraftAmounts({ ...contract, proposal_id: "other" }, proposal)).toThrow();
+    expect(() =>
+      prepareMonthlyDraftAmounts({ ...contract, client_id: "org-b" }, proposal),
+    ).toThrow();
+    expect(() =>
+      prepareMonthlyDraftAmounts({ ...contract, proposal_id: "other" }, proposal),
+    ).toThrow();
     expect(() => prepareMonthlyDraftAmounts({ ...contract, plan_id: "other" }, proposal)).toThrow();
   });
 
@@ -67,9 +71,7 @@ describe("monthly contract draft amounts", () => {
     expect(() =>
       prepareMonthlyDraftAmounts({ ...contract, signature_status: "SIGNED" }, proposal),
     ).toThrow();
-    expect(() =>
-      prepareMonthlyDraftAmounts({ ...contract, status: "ACTIVE" }, proposal),
-    ).toThrow();
+    expect(() => prepareMonthlyDraftAmounts({ ...contract, status: "ACTIVE" }, proposal)).toThrow();
   });
 
   it.each([null, NaN, Infinity, -1, 1.001])("rejects invalid money: %s", (amount) => {
