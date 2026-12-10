@@ -124,7 +124,8 @@ export function createContractCheckout(deps: Dependencies) {
         .map((item) => ({ ...item, quantity: 1, currency_id: "BRL" }));
 
       // One attempt only. A timeout may hide a successful provider creation.
-      const response = await deps.fetchPreference("https://api.mercadopago.com/checkout/preferences", {
+      const endpoint = "https://api.mercadopago.com/checkout/preferences";
+      const response = await deps.fetchPreference(endpoint, {
         method: "POST",
         redirect: "error",
         headers: {
