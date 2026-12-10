@@ -40,11 +40,10 @@ describe("V1 internal contract preview", () => {
 
   it("escapes dynamic text and disallows active content", () => {
     const injected = '<script>alert("x")</script>';
-    const html = renderContractV1Draft(
-      { ...contract, title: injected },
-      proposal,
-      { ...client, legal_name: "<img src=x onerror=alert(1)>" },
-    );
+    const html = renderContractV1Draft({ ...contract, title: injected }, proposal, {
+      ...client,
+      legal_name: "<img src=x onerror=alert(1)>",
+    });
     expect(html).not.toContain("<script>");
     expect(html).not.toContain("<img");
     expect(html).toContain("&lt;script&gt;");
