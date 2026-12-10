@@ -11,14 +11,14 @@ O anexo comercial e a área de assinaturas foram adaptados para evidenciar pend�
 
 ## Campos que precisam de origem confiável
 
-| Grupo | Dados | Origem prevista |
-| --- | --- | --- |
-| Partes | Identificação civil/empresarial, CPF/CNPJ, endereço, e-mail, telefone, representantes e cargos quando aplicável | Cadastro validado das partes, não valores fictícios |
-| Pedido | Sistema, plano, unidade(s), endereço de acesso, responsável operacional | Proposta aceita e escopo congelado |
-| Valores | Implantação, mensalidade, primeiro pagamento, adicionais discriminados | Proposta aceita e condições comerciais registradas |
-| Calendário | Meio de pagamento, vencimentos, prazo de implantação | Pedido comercial aprovado |
-| Operação | Recursos, limites, integrações, exclusões, domínio, custos externos, suporte, horário, backup, retenção e privacidade | Anexos A/B validados; nenhuma função futura presumida |
-| Aceite | Local/data, signatários, testemunhas quando utilizadas | Dados/evidências da assinatura efetiva |
+| Grupo      | Dados                                                                                                                 | Origem prevista                                       |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Partes     | Identificação civil/empresarial, CPF/CNPJ, endereço, e-mail, telefone, representantes e cargos quando aplicável       | Cadastro validado das partes, não valores fictícios   |
+| Pedido     | Sistema, plano, unidade(s), endereço de acesso, responsável operacional                                               | Proposta aceita e escopo congelado                    |
+| Valores    | Implantação, mensalidade, primeiro pagamento, adicionais discriminados                                                | Proposta aceita e condições comerciais registradas    |
+| Calendário | Meio de pagamento, vencimentos, prazo de implantação                                                                  | Pedido comercial aprovado                             |
+| Operação   | Recursos, limites, integrações, exclusões, domínio, custos externos, suporte, horário, backup, retenção e privacidade | Anexos A/B validados; nenhuma função futura presumida |
+| Aceite     | Local/data, signatários, testemunhas quando utilizadas                                                                | Dados/evidências da assinatura efetiva                |
 
 Não preencher campos desconhecidos com dados de demonstração; a minuta continuará marcada como interna. A identidade e o escopo não devem ser obtidos de consultas mutáveis no momento de conferir uma assinatura anterior.
 
