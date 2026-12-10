@@ -95,7 +95,10 @@ describe("signed monthly billing reference", () => {
     [0.1, 0.2, 30, 20],
   ])("keeps setup out of renewals: %s + %s", (setup, monthly, first, renewal) => {
     const values = { setup_value: setup, recurring_value: monthly };
-    const result = prepareSignedMonthlyBilling({ ...signed, ...values }, { ...proposal, ...values });
+    const result = prepareSignedMonthlyBilling(
+      { ...signed, ...values },
+      { ...proposal, ...values },
+    );
     expect(result.firstInvoiceCents).toBe(first);
     expect(result.renewalInvoiceCents).toBe(renewal);
   });
@@ -130,7 +133,10 @@ describe("signed monthly billing reference", () => {
 
   it("accepts the maximum representable total", () => {
     const values = { setup_value: 9_999_999_999.98, recurring_value: 0.01 };
-    const result = prepareSignedMonthlyBilling({ ...signed, ...values }, { ...proposal, ...values });
+    const result = prepareSignedMonthlyBilling(
+      { ...signed, ...values },
+      { ...proposal, ...values },
+    );
     expect(result.firstInvoiceCents).toBe(999_999_999_999);
   });
 });
