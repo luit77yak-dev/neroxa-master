@@ -36,10 +36,11 @@ function sql<T>(statement: string, vars: Record<string, string> = {}): T {
 }
 
 function newInvoice() {
+  const id = sql<string>("SELECT to_jsonb(fixture_reconciliation.make_invoice(249.90,149.90));");
   return sql<{ id: string; org: string }>(
-    "WITH b AS (SELECT fixture_reconciliation.make_invoice(249.90,149.90) AS id) " +
-      "SELECT jsonb_build_object('id',id,'org',(SELECT organization_id " +
-      "FROM public.neroxa_billing_records WHERE id=b.id)) FROM b;",
+    "SELECT jsonb_build_object('id',id,'org',organization_id) " +
+      "FROM public.neroxa_billing_records WHERE id=:'id';",
+    { id },
   );
 }
 
