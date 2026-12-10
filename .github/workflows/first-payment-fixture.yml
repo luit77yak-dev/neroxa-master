@@ -48,3 +48,5 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/reconciliation.review.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/reconciliation.assertions.sql
           python3 tests/sql/first-payment/reconciliation_concurrency.py
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/checkout-intent.review.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/checkout-intent.assertions.sql
