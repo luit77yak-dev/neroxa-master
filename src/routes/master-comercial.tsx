@@ -767,7 +767,9 @@ function MasterCommercialPage() {
               </label>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <label className="block min-w-0">
-                  <span className="text-xs font-medium text-muted-foreground">Status do contrato</span>
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Status do contrato
+                  </span>
                   <select
                     className="mt-1 h-10 w-full rounded-lg border border-border bg-background px-2 text-sm"
                     value={contractStatusFilter}
@@ -960,7 +962,9 @@ function MasterCommercialPage() {
                         contract.signature_status === "NOT_SENT" && (
                           <ContractV1Preview
                             contract={contract}
-                            proposal={scopedProposals.find((item) => item.id === contract.proposal_id)}
+                            proposal={scopedProposals.find(
+                              (item) => item.id === contract.proposal_id,
+                            )}
                             client={client}
                           />
                         )}
