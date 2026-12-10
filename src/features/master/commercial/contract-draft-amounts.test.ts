@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { prepareMonthlyDraftAmounts } from "./contract-draft-amounts";
+import { prepareMonthlyDraftAmounts, prepareSignedMonthlyBilling } from "./contract-draft-amounts";
 
 const terms = {
   client_id: "org-a",
@@ -81,5 +81,64 @@ describe("monthly contract draft amounts", () => {
         { ...proposal, recurring_value: amount },
       ),
     ).toThrow();
+  });
+});
+
+describe("signed monthly billing reference", () => {
+  const signed = { ...contract, signature_status: "SIGNED" as const };
+
+  it.each([
+    [149.9, 79.9, 22980, 7990],
+    [249.9, 149.9, 39980, 14990],
+    [499.9, 249.9, 74980, 24990],
+    [0, 79.9, 7990, 7990],
+    [0.1, 0.2, 30, 20],
+  ])("keeps setup out of renewals: %s + %s", (setup, monthly, first, renewal) => {
+    const values = { setup_value: setup, recurring_value: monthly };
+    const result = prepareSignedMonthlyBilling(
+      { ...signed, ...values },
+      { ...proposal, ...values },
+    );
+    expect(result.firstInvoiceCents).toBe(first);
+    expect(result.renewalInvoiceCents).toBe(renewal);
+  });
+
+  it("rejects unsigned and already activated contracts", () => {
+    expect(() => prepareSignedMonthlyBilling(contract, proposal)).toThrow();
+    expect(() => prepareSignedMonthlyBilling({ ...signed, status: "ACTIVE" }, proposal)).toThrow();
+  });
+
+  it("rejects a changed accepted amount", () => {
+    expect(() =>
+      prepareSignedMonthlyBilling({ ...signed, setup_value: 200 }, proposal),
+    ).toThrow();
+  });
+
+  it.each([0, NaN, Infinity, -1, 1.001, 10_000_000_000])(
+    "rejects invalid monthly amounts: %s",
+    (recurring_value) => {
+      expect(() =>
+        prepareSignedMonthlyBilling(
+          { ...signed, recurring_value },
+          { ...proposal, recurring_value },
+        ),
+      ).toThrow();
+    },
+  );
+
+  it("rejects a total exceeding the billing column even if both parts fit", () => {
+    const values = { setup_value: 9_999_999_999.99, recurring_value: 0.01 };
+    expect(() =>
+      prepareSignedMonthlyBilling({ ...signed, ...values }, { ...proposal, ...values }),
+    ).toThrow();
+  });
+
+  it("accepts the maximum representable total", () => {
+    const values = { setup_value: 9_999_999_999.98, recurring_value: 0.01 };
+    const result = prepareSignedMonthlyBilling(
+      { ...signed, ...values },
+      { ...proposal, ...values },
+    );
+    expect(result.firstInvoiceCents).toBe(999_999_999_999);
   });
 });
