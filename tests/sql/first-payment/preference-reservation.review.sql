@@ -32,7 +32,7 @@ BEGIN
   i := fixture_reconciliation.issue_initial_intent(p_invoice,p_org,p_now);
   SELECT * INTO STRICT t FROM fixture_reconciliation.intents WHERE id=i;
   SELECT * INTO STRICT c FROM public.neroxa_contracts WHERE id=t.contract_id;
-  SELECT * INTO r FROM fixture_reconciliation.preferences WHERE intent_id=i;
+  SELECT * INTO r FROM fixture_reconciliation.preferences WHERE intent_id=i FOR UPDATE;
   IF FOUND THEN
     IF r.state='READY' THEN
       RETURN jsonb_build_object('state','READY','checkoutUrl',r.checkout_url,
