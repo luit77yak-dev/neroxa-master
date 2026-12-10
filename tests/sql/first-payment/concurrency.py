@@ -46,7 +46,10 @@ def race(first_id, second_id, expected_error):
     try:
         send(a, "BEGIN; SET LOCAL neroxa.fixture.role='SUPER_ADMIN';")
         send(a, f"SELECT public.activate_neroxa_contract_and_subscription('{first_id}');")
-        wait_for("fixture_race_a", "state='idle in transaction'")
+        wait_for(
+            "fixture_race_a",
+            "state='idle in transaction' AND query LIKE '%activate_neroxa_contract%'",
+        )
         send(b, "BEGIN; SET LOCAL neroxa.fixture.role='SUPER_ADMIN';")
         send(b, "SET LOCAL statement_timeout='20s';")
         send(b, f"SELECT public.activate_neroxa_contract_and_subscription('{second_id}');")
@@ -56,8 +59,6 @@ def race(first_id, second_id, expected_error):
         out_a, err_a = a.communicate(timeout=10)
         if a.returncode != 0:
             raise RuntimeError(err_a)
-        send(b, "COMMIT;")
-        send(b, "\\q")
         out_b, err_b = b.communicate(timeout=25)
         if b.returncode == 0 or expected_error not in err_b:
             raise RuntimeError(f"Unexpected concurrent result: {out_b} {err_b}")
