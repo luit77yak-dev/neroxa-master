@@ -30,7 +30,7 @@ type Dependencies = {
   allowedCheckoutHosts: readonly string[];
   now: () => number;
   fetchPreference: typeof fetch;
-  authenticate: (request: Request) => Promise<{ organizationId: string } | null>;
+  authenticate: (request: Request, invoiceId: string) => Promise<{ organizationId: string } | null>;
   // Atomically authorize invoice ownership and reserve ONE provider creation.
   // Pending/uncertain reservations must never grant another claim automatically.
   reserve: (invoiceId: string, organizationId: string) => Promise<Reservation>;
@@ -77,10 +77,10 @@ export function createContractCheckout(deps: Dependencies) {
 
     let reference: string | null = null;
     try {
-      const actor = await deps.authenticate(request);
-      if (!actor?.organizationId) return reply(401, "UNAUTHORIZED");
       const parsed = inputSchema.safeParse(await request.json().catch(() => null));
       if (!parsed.success) return reply(400, "INVALID_REQUEST");
+      const actor = await deps.authenticate(request, parsed.data.invoiceId);
+      if (!actor?.organizationId) return reply(401, "UNAUTHORIZED");
 
       const reservation = await deps.reserve(parsed.data.invoiceId, actor.organizationId);
       const now = deps.now();
