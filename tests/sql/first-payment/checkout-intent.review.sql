@@ -77,7 +77,7 @@ BEGIN
        OR t.amount IS DISTINCT FROM b.amount
        OR t.currency IS DISTINCT FROM c.currency
        OR t.environment IS DISTINCT FROM 'TEST'
-       OR t.collector IS DISTINCT FROM 'fixture-collector'
+       OR t.collector IS DISTINCT FROM '987'
        OR p_fixture_now < t.issued_at OR p_fixture_now >= t.expires_at THEN
       RAISE EXCEPTION 'existing intent requires review';
     END IF;
@@ -88,7 +88,7 @@ BEGIN
     invoice_id,organization_id,subscription_id,contract_id,amount,currency,
     environment,collector,reference,issued_at,expires_at
   ) VALUES(
-    b.id,b.organization_id,s.id,c.id,b.amount,c.currency,'TEST','fixture-collector',
+    b.id,b.organization_id,s.id,c.id,b.amount,c.currency,'TEST','987',
     'neroxa_contract_v1:' || gen_random_uuid()::text,p_fixture_now,p_fixture_now + interval '2 hours'
   ) RETURNING id INTO result;
   RETURN result;
