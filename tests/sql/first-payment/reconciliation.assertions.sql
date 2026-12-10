@@ -5,7 +5,7 @@ CREATE FUNCTION fixture_reconciliation.pay(i uuid, payment text, amount numeric 
   status text DEFAULT 'APPROVED', approved timestamptz DEFAULT '2026-12-10 13:00:00+00')
 RETURNS text LANGUAGE sql AS $$
   SELECT fixture_reconciliation.reconcile_initial($1,$2,t.reference,$3,$4,
-    $5,'fixture-collector',$6,$7)
+    $5,t.collector,$6,$7)
   FROM fixture_reconciliation.intents t WHERE t.id=$1
 $$;
 REVOKE ALL ON FUNCTION fixture_reconciliation.pay(uuid,text,numeric,text,text,text,timestamptz) FROM PUBLIC;
