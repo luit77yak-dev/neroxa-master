@@ -4,9 +4,9 @@ CREATE FUNCTION fixture_reconciliation.pay(i uuid, payment text, amount numeric 
   currency text DEFAULT 'BRL', environment text DEFAULT 'TEST',
   status text DEFAULT 'APPROVED', approved timestamptz DEFAULT '2026-12-10 13:00:00+00')
 RETURNS text LANGUAGE sql AS $$
-  SELECT fixture_reconciliation.reconcile_initial(i,payment,reference,amount,currency,
-    environment,'fixture-collector',status,approved)
-  FROM fixture_reconciliation.intents WHERE id=i
+  SELECT fixture_reconciliation.reconcile_initial($1,$2,t.reference,$3,$4,
+    $5,'fixture-collector',$6,$7)
+  FROM fixture_reconciliation.intents t WHERE t.id=$1
 $$;
 REVOKE ALL ON FUNCTION fixture_reconciliation.pay(uuid,text,numeric,text,text,text,timestamptz) FROM PUBLIC;
 
