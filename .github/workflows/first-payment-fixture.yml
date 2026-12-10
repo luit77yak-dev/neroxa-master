@@ -1,0 +1,69 @@
+name: First Payment - Isolated PostgreSQL
+
+on:
+  push:
+    branches:
+      - feat/neroxa-contracts-v1
+
+permissions:
+  contents: read
+
+jobs:
+  first-payment-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: neroxa_first_payment_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fixture -d neroxa_first_payment_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Test synthetic database
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: fixture
+          PGPASSWORD: fixture-only
+          PGDATABASE: neroxa_first_payment_fixture
+        run: |
+          psql --version
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/activation.review.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/assertions.sql
+          python3 tests/sql/first-payment/concurrency.py
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/reconciliation.review.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/reconciliation.assertions.sql
+          python3 tests/sql/first-payment/reconciliation_concurrency.py
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/checkout-intent.review.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/checkout-intent.assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/preference-reservation.review.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/preference-reservation.assertions.sql
+          python3 tests/sql/first-payment/preference_reservation_concurrency.py
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/permission-boundary.review.sql
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Exercise HTTP adapters against local PostgreSQL
+        env:
+          NEROXA_FIXTURE_HTTP: "1"
+        run: npx vitest run tests/sql/first-payment/handler.integration.test.ts
