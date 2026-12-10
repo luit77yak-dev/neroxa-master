@@ -44,3 +44,4 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/fixture.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/activation.review.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/assertions.sql
+          python3 tests/sql/first-payment/concurrency.py
