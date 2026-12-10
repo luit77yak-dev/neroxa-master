@@ -89,7 +89,7 @@ BEGIN
     environment,collector,reference,issued_at,expires_at
   ) VALUES(
     b.id,b.organization_id,s.id,c.id,b.amount,c.currency,'TEST','fixture-collector',
-    gen_random_uuid()::text,p_fixture_now,p_fixture_now + interval '2 hours'
+    'neroxa_contract_v1:' || gen_random_uuid()::text,p_fixture_now,p_fixture_now + interval '2 hours'
   ) RETURNING id INTO result;
   RETURN result;
 END;
