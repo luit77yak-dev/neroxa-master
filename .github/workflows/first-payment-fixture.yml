@@ -50,3 +50,6 @@ jobs:
           python3 tests/sql/first-payment/reconciliation_concurrency.py
           psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/checkout-intent.review.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/checkout-intent.assertions.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/preference-reservation.review.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/first-payment/preference-reservation.assertions.sql
+          python3 tests/sql/first-payment/preference_reservation_concurrency.py
