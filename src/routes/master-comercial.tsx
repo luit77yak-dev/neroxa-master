@@ -1,3 +1,4 @@
+import { CUSTOM_FOOD_PLAN_SLUG } from "@/features/master/commercial/proposal-pricing";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -94,6 +95,8 @@ function MasterCommercialPage() {
     title: "",
     notes: "",
     validUntil: "",
+    customRecurring: "",
+    customSetup: "",
   });
   const [creatingProposal, setCreatingProposal] = useState(false);
   const [shareLink, setShareLink] = useState<string | null>(null);
@@ -155,8 +158,20 @@ function MasterCommercialPage() {
         title: proposalForm.title,
         notes: proposalForm.notes || null,
         validUntil: proposalForm.validUntil || null,
+        customPricing: plans.some(
+          (p) => p.id === proposalForm.planId && p.slug === CUSTOM_FOOD_PLAN_SLUG,
+        )
+          ? { recurring: proposalForm.customRecurring, setup: proposalForm.customSetup }
+          : undefined,
       });
-      setProposalForm((current) => ({ ...current, title: "", notes: "", validUntil: "" }));
+      setProposalForm((current) => ({
+        ...current,
+        title: "",
+        notes: "",
+        validUntil: "",
+        customRecurring: "",
+        customSetup: "",
+      }));
       setShowNewProposal(false);
       await load();
     } catch (cause) {
@@ -359,7 +374,8 @@ function MasterCommercialPage() {
                 </p>
                 <h2 className="mt-1 text-base font-semibold">Criar proposta</h2>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Selecione o cliente e o plano. Os valores serão copiados automaticamente do plano.
+                  Selecione o cliente e o plano. Os planos oficiais mantêm seus preços. O plano
+                  Personalizado exige valores negociados.
                 </p>
               </div>
               <Button variant="ghost" size="icon" onClick={() => setShowNewProposal(false)}>
@@ -374,7 +390,14 @@ function MasterCommercialPage() {
                 <select
                   className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 text-sm"
                   value={proposalForm.clientId}
-                  onChange={(e) => setProposalForm((v) => ({ ...v, clientId: e.target.value }))}
+                  onChange={(e) =>
+                    setProposalForm((v) => ({
+                      ...v,
+                      clientId: e.target.value,
+                      customRecurring: "",
+                      customSetup: "",
+                    }))
+                  }
                 >
                   <option value="">Selecione um cliente</option>
                   {clients.map((client) => (
@@ -391,7 +414,14 @@ function MasterCommercialPage() {
                 <select
                   className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 text-sm"
                   value={proposalForm.planId}
-                  onChange={(e) => setProposalForm((v) => ({ ...v, planId: e.target.value }))}
+                  onChange={(e) =>
+                    setProposalForm((v) => ({
+                      ...v,
+                      planId: e.target.value,
+                      customRecurring: "",
+                      customSetup: "",
+                    }))
+                  }
                 >
                   <option value="">Selecione um plano</option>
                   {plans.map((plan) => (
@@ -401,6 +431,43 @@ function MasterCommercialPage() {
                   ))}
                 </select>
               </label>
+              {plans.some(
+                (p) => p.id === proposalForm.planId && p.slug === CUSTOM_FOOD_PLAN_SLUG,
+              ) && (
+                <div className="space-y-3 rounded-lg border border-border p-3 sm:col-span-2">
+                  <p className="text-sm font-medium">Condições exclusivas do cliente</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="text-sm">
+                      Mensalidade (R$)
+                      <input
+                        className="mt-1 h-10 w-full rounded-lg border border-border bg-muted/50 px-3"
+                        inputMode="decimal"
+                        value={proposalForm.customRecurring}
+                        onChange={(e) =>
+                          setProposalForm((v) => ({ ...v, customRecurring: e.target.value }))
+                        }
+                        placeholder="Ex.: 99,90"
+                      />
+                    </label>
+                    <label className="text-sm">
+                      Implantação (R$)
+                      <input
+                        className="mt-1 h-10 w-full rounded-lg border border-border bg-muted/50 px-3"
+                        inputMode="decimal"
+                        value={proposalForm.customSetup}
+                        onChange={(e) =>
+                          setProposalForm((v) => ({ ...v, customSetup: e.target.value }))
+                        }
+                        placeholder="Ex.: 149,90"
+                      />
+                    </label>
+                    <p className="text-xs text-muted-foreground sm:col-span-2">
+                      Valores obrigatórios e exclusivos da proposta. Não alteram o catálogo nem
+                      autorizam cobrança.
+                    </p>
+                  </div>
+                </div>
+              )}
               <label>
                 <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
                   Título

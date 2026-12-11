@@ -1,3 +1,4 @@
+import { resolveCustomPricing, type CustomProposalPricing } from "./proposal-pricing";
 import { supabase } from "@/integrations/supabase/client";
 import { recordNeroxaAudit } from "@/features/master/clients/services";
 import type {
@@ -83,6 +84,7 @@ export async function createProposal(input: {
   title: string;
   notes?: string | null;
   validUntil?: string | null;
+  customPricing?: CustomProposalPricing;
 }) {
   const { data: client, error: clientError } = await supabase
     .from("neroxa_organizations" as never)
@@ -98,7 +100,7 @@ export async function createProposal(input: {
   const { data: plan, error: planError } = await supabase
     .from("neroxa_plans" as never)
     .select(
-      "id,name,active,system_id,commercial_model,billing_period,price_monthly,setup_price,maintenance_price",
+      "id,name,slug,active,system_id,commercial_model,billing_period,price_monthly,setup_price,maintenance_price",
     )
     .eq("id", input.planId)
     .maybeSingle();
@@ -107,6 +109,7 @@ export async function createProposal(input: {
   const planRow = plan as {
     id: string;
     name: string;
+    slug: string;
     active: boolean;
     system_id: string | null;
     commercial_model: "SUBSCRIPTION" | "PERMANENT";
@@ -117,8 +120,7 @@ export async function createProposal(input: {
   };
   if (!planRow.active) throw new Error("O plano selecionado está inativo.");
 
-  const recurringValue =
-    planRow.commercial_model === "SUBSCRIPTION" ? Number(planRow.price_monthly ?? 0) : null;
+  const { recurringValue, setupValue } = resolveCustomPricing(planRow, input.customPricing);
   const { data, error } = await supabase
     .from("neroxa_proposals" as never)
     .insert({
@@ -128,7 +130,7 @@ export async function createProposal(input: {
       commercial_model: planRow.commercial_model,
       billing_period: planRow.billing_period,
       recurring_value: recurringValue,
-      setup_value: Number(planRow.setup_price ?? 0),
+      setup_value: setupValue,
       maintenance_value:
         planRow.maintenance_price == null ? null : Number(planRow.maintenance_price),
       currency: "BRL",
@@ -153,7 +155,10 @@ export async function createProposal(input: {
       commercialModel: planRow.commercial_model,
       billingPeriod: planRow.billing_period,
       recurringValue,
-      setupValue: Number(planRow.setup_price ?? 0),
+      setupValue,
+      customPricing: Boolean(input.customPricing),
+      catalogRecurringValue: planRow.price_monthly,
+      catalogSetupValue: planRow.setup_price,
       maintenanceValue: planRow.maintenance_price,
     },
   });
