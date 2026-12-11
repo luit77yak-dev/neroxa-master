@@ -1,3 +1,8 @@
+import {
+  reviewScope,
+  mayUseLegacyAction,
+  type ScopePayload,
+} from "@/features/master/commercial/contract-scope";
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { CheckCircle2, FileCheck2, Loader2, ShieldCheck, XCircle } from "lucide-react";
@@ -5,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
 
-type PublicContract = {
+type PublicContract = ScopePayload & {
   id: string;
   contract_number: string | null;
   title: string;
@@ -73,7 +78,7 @@ function SignContractPage() {
   }, [token]);
 
   const sign = async () => {
-    if (!token) return;
+    if (!token || !contract || !mayUseLegacyAction(contract)) return;
     setSaving(true);
     setMessage(null);
     const { error } = await supabase.rpc(
@@ -117,7 +122,9 @@ function SignContractPage() {
     );
   }
 
-  const waitingCustomer = contract.signature_status === "PENDING_CUSTOMER";
+  const scopeReview = reviewScope(contract);
+  const waitingCustomer =
+    mayUseLegacyAction(contract) && contract.signature_status === "PENDING_CUSTOMER";
   const signed = contract.signature_status === "SIGNED";
 
   return (
@@ -169,6 +176,25 @@ function SignContractPage() {
                 vinculada a este contrato.
               </p>
             </section>
+            {scopeReview.kind === "custom" && (
+              <section className="mt-6 rounded-xl border border-border p-4 text-sm">
+                <h2 className="font-semibold">Escopo negociado · versão {scopeReview.version}</h2>
+                <ul className="mt-3 list-disc space-y-1 pl-5">
+                  {scopeReview.labels.map((label, i) => (
+                    <li key={scopeReview.keys[i]}>{label}</li>
+                  ))}
+                </ul>
+                <p className="mt-3 text-xs text-muted-foreground">
+                  Prévia de homologação. Aceite e assinatura personalizados ainda indisponíveis. A
+                  seleção não concede acesso aos módulos nem autoriza cobrança.
+                </p>
+              </section>
+            )}
+            {scopeReview.kind === "invalid" && (
+              <p role="alert" className="mt-6 rounded-xl border border-border p-4 text-sm">
+                Escopo não reconhecido. O aceite ou assinatura está bloqueado até revisão da Neroxa.
+              </p>
+            )}
             <section>
               <h2 className="font-semibold">2. Valores e condições</h2>
               <p className="mt-1 text-muted-foreground">
