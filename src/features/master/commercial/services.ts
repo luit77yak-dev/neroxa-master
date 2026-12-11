@@ -1,3 +1,4 @@
+import { resolveProposalScope, type ScopeKey } from "./proposal-scope";
 import { resolveCustomPricing, type CustomProposalPricing } from "./proposal-pricing";
 import { supabase } from "@/integrations/supabase/client";
 import { recordNeroxaAudit } from "@/features/master/clients/services";
@@ -85,6 +86,7 @@ export async function createProposal(input: {
   notes?: string | null;
   validUntil?: string | null;
   customPricing?: CustomProposalPricing;
+  customScope?: ScopeKey[];
 }) {
   const { data: client, error: clientError } = await supabase
     .from("neroxa_organizations" as never)
@@ -121,6 +123,7 @@ export async function createProposal(input: {
   if (!planRow.active) throw new Error("O plano selecionado está inativo.");
 
   const { recurringValue, setupValue } = resolveCustomPricing(planRow, input.customPricing);
+  const scope = resolveProposalScope(planRow.slug, input.customScope);
   const { data, error } = await supabase
     .from("neroxa_proposals" as never)
     .insert({
@@ -131,6 +134,7 @@ export async function createProposal(input: {
       billing_period: planRow.billing_period,
       recurring_value: recurringValue,
       setup_value: setupValue,
+      ...(scope ? { custom_scope: scope } : {}),
       maintenance_value:
         planRow.maintenance_price == null ? null : Number(planRow.maintenance_price),
       currency: "BRL",
@@ -157,6 +161,7 @@ export async function createProposal(input: {
       recurringValue,
       setupValue,
       customPricing: Boolean(input.customPricing),
+      ...(scope ? { customScope: scope } : {}),
       catalogRecurringValue: planRow.price_monthly,
       catalogSetupValue: planRow.setup_price,
       maintenanceValue: planRow.maintenance_price,

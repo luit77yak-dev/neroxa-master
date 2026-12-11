@@ -1,3 +1,4 @@
+import { SCOPE_MODULES, type ScopeKey } from "@/features/master/commercial/proposal-scope";
 import { CUSTOM_FOOD_PLAN_SLUG } from "@/features/master/commercial/proposal-pricing";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -97,6 +98,7 @@ function MasterCommercialPage() {
     validUntil: "",
     customRecurring: "",
     customSetup: "",
+    customScope: [] as ScopeKey[],
   });
   const [creatingProposal, setCreatingProposal] = useState(false);
   const [shareLink, setShareLink] = useState<string | null>(null);
@@ -163,6 +165,11 @@ function MasterCommercialPage() {
         )
           ? { recurring: proposalForm.customRecurring, setup: proposalForm.customSetup }
           : undefined,
+        customScope: plans.some(
+          (p) => p.id === proposalForm.planId && p.slug === CUSTOM_FOOD_PLAN_SLUG,
+        )
+          ? proposalForm.customScope
+          : undefined,
       });
       setProposalForm((current) => ({
         ...current,
@@ -171,6 +178,7 @@ function MasterCommercialPage() {
         validUntil: "",
         customRecurring: "",
         customSetup: "",
+        customScope: [],
       }));
       setShowNewProposal(false);
       await load();
@@ -396,6 +404,7 @@ function MasterCommercialPage() {
                       clientId: e.target.value,
                       customRecurring: "",
                       customSetup: "",
+                      customScope: [],
                     }))
                   }
                 >
@@ -420,6 +429,7 @@ function MasterCommercialPage() {
                       planId: e.target.value,
                       customRecurring: "",
                       customSetup: "",
+                      customScope: [],
                     }))
                   }
                 >
@@ -465,6 +475,34 @@ function MasterCommercialPage() {
                       Valores obrigatórios e exclusivos da proposta. Não alteram o catálogo nem
                       autorizam cobrança.
                     </p>
+                    <fieldset className="space-y-2 sm:col-span-2">
+                      <legend className="text-sm font-medium">
+                        Escopo negociado (entregas previstas)
+                      </legend>
+                      {SCOPE_MODULES.map((m) => (
+                        <label key={m.key} className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={proposalForm.customScope.includes(m.key)}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setProposalForm((v) => ({
+                                ...v,
+                                customScope: checked
+                                  ? [...v.customScope, m.key]
+                                  : v.customScope.filter((k) => k !== m.key),
+                              }));
+                            }}
+                          />
+                          {m.label}
+                        </label>
+                      ))}
+                      <p className="text-xs text-muted-foreground">
+                        WhatsApp, áudio e importação automática de marketplaces não estão
+                        disponíveis para negociação nesta versão. O escopo não concede acesso;
+                        proposta permanece em rascunho até homologação.
+                      </p>
+                    </fieldset>
                   </div>
                 </div>
               )}
