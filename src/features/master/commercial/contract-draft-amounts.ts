@@ -13,7 +13,8 @@ type Terms = Pick<
   | "maintenance_value"
   | "currency"
 >;
-type DraftContract = Terms & ScopePayload &
+type DraftContract = Terms &
+  ScopePayload &
   Pick<CommercialContract, "proposal_id" | "status" | "signature_status">;
 type AcceptedProposal = Terms & ScopePayload & Pick<CommercialProposal, "id" | "status">;
 
