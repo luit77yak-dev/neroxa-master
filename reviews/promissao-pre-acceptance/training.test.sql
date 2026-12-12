@@ -17,12 +17,15 @@ BEGIN
  SELECT x.claims INTO STRICT claims FROM training_claims x;
  BEGIN PERFORM public.neroxa_custom_commercial_dispatch_v1(claims||'{"sub":"10000000-0000-4000-8000-000000000003","session_id":"20000000-0000-4000-8000-000000000003"}','training_snapshot',c,'{}'); RAISE EXCEPTION 'foreign user entered' USING ERRCODE='P0002'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.neroxa_custom_commercial_dispatch_v1(claims||'{"exp":1}','training_snapshot',c,'{}'); RAISE EXCEPTION 'expired JWT entered' USING ERRCODE='P0002'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
- b:=jsonb_build_object('request_id',gen_random_uuid(),'product','meio-a-meio','quantity',2);
+ b:=jsonb_build_object('request_id',gen_random_uuid(),'items','[{"product":"meio-a-meio","quantity":2},{"product":"calabresa","quantity":1}]'::jsonb);
  a:=public.neroxa_custom_commercial_dispatch_v1(claims,'training_create',c,b);
- IF a IS DISTINCT FROM public.neroxa_custom_commercial_dispatch_v1(claims,'training_create',c,b) OR jsonb_array_length(a->'orders')<>1 OR a->'orders'->0->>'unit_cents'<>'4200' OR a->'billing'<>'false'::jsonb
+ IF a IS DISTINCT FROM public.neroxa_custom_commercial_dispatch_v1(claims,'training_create',c,b) OR jsonb_array_length(a->'orders')<>1 OR a->'orders'->0->'items' IS DISTINCT FROM '[{"product":"meio-a-meio","quantity":2,"unit_cents":4200},{"product":"calabresa","quantity":1,"unit_cents":4000}]'::jsonb OR a->'billing'<>'false'::jsonb
  THEN RAISE EXCEPTION 'training creation/replay mismatch'; END IF;
  oid:=(a->'orders'->0->>'id')::uuid;
- BEGIN PERFORM public.neroxa_custom_commercial_dispatch_v1(claims,'training_create',c,b||'{"quantity":3}'); RAISE EXCEPTION 'changed replay accepted' USING ERRCODE='P0002'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ IF a->'assist_enabled' IS DISTINCT FROM 'true'::jsonb THEN RAISE EXCEPTION 'assist scope missing'; END IF;
+ BEGIN PERFORM public.neroxa_custom_commercial_dispatch_v1(claims,'training_create',c,jsonb_build_object('request_id',gen_random_uuid(),'items','[{"product":"calabresa","quantity":1},{"product":"unknown","quantity":1}]'::jsonb)); RAISE EXCEPTION 'invalid cart accepted' USING ERRCODE='P0002'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN PERFORM public.neroxa_custom_commercial_dispatch_v1(claims,'training_create',c,jsonb_build_object('request_id',gen_random_uuid(),'items','[{"product":"frango","quantity":1,"unit_cents":1}]'::jsonb)); RAISE EXCEPTION 'caller supplied price accepted' USING ERRCODE='P0002'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ BEGIN PERFORM public.neroxa_custom_commercial_dispatch_v1(claims,'training_create',c,jsonb_set(b,'{items,0,quantity}','3')); RAISE EXCEPTION 'changed replay accepted' USING ERRCODE='P0002'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM public.neroxa_custom_commercial_dispatch_v1(claims,'training_create',c,b||'{"payment":"PIX"}'); RAISE EXCEPTION 'payment accepted' USING ERRCODE='P0002'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
  BEGIN PERFORM public.neroxa_custom_commercial_dispatch_v1(claims,'training_advance',c,jsonb_build_object('order_id',oid,'expected_status','RECEIVED','next_status','READY')); RAISE EXCEPTION 'invalid transition accepted' USING ERRCODE='P0002'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  s:='RECEIVED';

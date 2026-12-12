@@ -17,8 +17,17 @@ export const commercialActionSchema = z.discriminatedUnion("action", [
       ...base,
       action: z.literal("training_create"),
       requestId: z.string().uuid(),
-      product: z.enum(["calabresa", "frango", "meio-a-meio"]),
-      quantity: z.number().int().min(1).max(10),
+      items: z
+        .array(
+          z
+            .object({
+              product: z.enum(["calabresa", "frango", "meio-a-meio"]),
+              quantity: z.number().int().min(1).max(10),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(20),
     })
     .strict(),
   z
@@ -93,7 +102,7 @@ export function verifiedCommercialClaims(
 
 export function commercialPayload(input: z.infer<typeof commercialActionSchema>) {
   if (input.action === "training_create") {
-    return { request_id: input.requestId, product: input.product, quantity: input.quantity };
+    return { request_id: input.requestId, items: input.items };
   }
   if (input.action === "training_advance") {
     return {

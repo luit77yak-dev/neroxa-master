@@ -4,21 +4,23 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
 import { callCustomCommercial } from "./custom-commercial-client";
+import { parseTrainingAssist, trainingProducts, type TrainingItem } from "./training-assist";
 
 const product = z.enum(["calabresa", "frango", "meio-a-meio"]);
 const status = z.enum(["RECEIVED", "CONFIRMED", "PREPARING", "READY", "CANCELLED"]);
 const order = z.object({
   id: z.string().uuid(),
   number: z.number().int(),
-  product,
-  quantity: z.number().int(),
-  unit_cents: z.number().int(),
+  items: z.array(
+    z.object({ product, quantity: z.number().int(), unit_cents: z.number().int() }),
+  ),
   status,
 });
 const snapshot = z.object({
   mode: z.literal("TRAINING_ONLY"),
   contract_id: z.string().uuid(),
   billing: z.literal(false),
+  assist_enabled: z.boolean(),
   expires_at: z.string(),
   orders: z.array(order),
 });
@@ -29,11 +31,8 @@ const labels: Record<z.infer<typeof status>, string> = {
   READY: "Pronto",
   CANCELLED: "Cancelado",
 };
-const products: Record<z.infer<typeof product>, string> = {
-  calabresa: "Pizza de calabresa",
-  frango: "Pizza de frango",
-  "meio-a-meio": "Pizza meio a meio",
-};
+const money = (cents: number) =>
+  (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 type Command = Parameters<typeof callCustomCommercial>[0];
 
 export function TrainingEntry({ id }: { id: string }) {
@@ -42,6 +41,10 @@ export function TrainingEntry({ id }: { id: string }) {
   const [password, setPassword] = useState("");
   const [item, setItem] = useState<z.infer<typeof product>>("calabresa");
   const [quantity, setQuantity] = useState(1);
+  const [cart, setCart] = useState<TrainingItem[]>([]);
+  const [assist, setAssist] = useState("");
+  const [suggestion, setSuggestion] = useState<TrainingItem[] | null>(null);
+  const [assistError, setAssistError] = useState(false);
   const [view, setView] = useState<"central" | "kitchen" | "tv">("central");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -54,6 +57,9 @@ export function TrainingEntry({ id }: { id: string }) {
       if (event === "SIGNED_OUT" || event === "USER_UPDATED") {
         generation.current++;
         pending.current = null;
+        setCart([]);
+        setAssist("");
+        setSuggestion(null);
         setData(null);
         setMessage("Sessão encerrada. Consulte novamente.");
       }
@@ -78,7 +84,12 @@ export function TrainingEntry({ id }: { id: string }) {
       const result = snapshot.parse(await callCustomCommercial(command));
       if (result.contract_id !== id || attempt !== generation.current) throw new Error();
       setData(result);
-      if (command.action === "training_create") pending.current = null;
+      if (command.action === "training_create") {
+        pending.current = null;
+        setCart([]);
+        setAssist("");
+        setSuggestion(null);
+      }
     } catch {
       if (attempt === generation.current) {
         setData(null);
@@ -92,13 +103,12 @@ export function TrainingEntry({ id }: { id: string }) {
   };
 
   const create = () => {
-    if (running.current) return;
+    if (running.current || (!pending.current && !cart.length)) return;
     pending.current ??= {
       id,
       action: "training_create",
       requestId: crypto.randomUUID(),
-      product: item,
-      quantity,
+      items: cart,
     };
     void run(pending.current);
   };
@@ -191,7 +201,7 @@ export function TrainingEntry({ id }: { id: string }) {
                       >
                         {product.options.map((key) => (
                           <option key={key} value={key}>
-                            {products[key]}
+                            {trainingProducts[key].name}
                           </option>
                         ))}
                       </select>
@@ -208,9 +218,95 @@ export function TrainingEntry({ id }: { id: string }) {
                         ))}
                       </select>
                     </label>
+                    <Button
+                      variant="outline"
+                      disabled={cart.length >= 20}
+                      onClick={() => setCart((old) => [...old, { product: item, quantity }])}
+                    >
+                      Adicionar ao carrinho
+                    </Button>
+                    {data.assist_enabled && (
+                      <section className="space-y-2 rounded-lg border p-3">
+                        <h2 className="font-semibold">NEROXA Assist · treinamento</h2>
+                        <label className="block text-sm">
+                          Digite um pedido fictício, sem dados pessoais
+                          <textarea
+                            maxLength={500}
+                            value={assist}
+                            onChange={(event) => {
+                              setAssist(event.target.value);
+                              setSuggestion(null);
+                              setAssistError(false);
+                            }}
+                            className="mt-1 min-h-20 w-full rounded-lg border bg-background p-2"
+                            placeholder="Duas pizzas de calabresa e uma pizza de frango"
+                          />
+                        </label>
+                        <Button
+                          variant="outline"
+                          onClick={() => {
+                            const result = parseTrainingAssist(assist);
+                            setSuggestion(result);
+                            setAssistError(!result);
+                          }}
+                        >
+                          Interpretar
+                        </Button>
+                        {assistError && (
+                          <p role="alert">Confira o texto e os produtos de treinamento.</p>
+                        )}
+                        {suggestion && (
+                          <>
+                            <ul>
+                              {suggestion.map((line, i) => (
+                                <li key={i}>
+                                  {line.quantity} × {trainingProducts[line.product].name}
+                                </li>
+                              ))}
+                            </ul>
+                            <Button
+                              disabled={cart.length + suggestion.length > 20}
+                              onClick={() => {
+                                setCart((old) => [...old, ...suggestion]);
+                                setSuggestion(null);
+                                setAssist("");
+                              }}
+                            >
+                              Conferir e adicionar ao carrinho
+                            </Button>
+                          </>
+                        )}
+                      </section>
+                    )}
+                    <ul className="space-y-2">
+                      {cart.map((line, i) => (
+                        <li key={i} className="flex items-center justify-between gap-2">
+                          <span>
+                            {line.quantity} × {trainingProducts[line.product].name}
+                          </span>
+                          <Button
+                            variant="outline"
+                            onClick={() => setCart((old) => old.filter((_, n) => n !== i))}
+                          >
+                            Remover
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="font-semibold">
+                      Total fictício:{" "}
+                      {money(
+                        cart.reduce(
+                          (sum, line) => sum + trainingProducts[line.product].cents * line.quantity,
+                          0,
+                        ),
+                      )}
+                    </p>
                   </>
                 )}
-                <Button onClick={create}>Registrar pedido fictício</Button>
+                <Button disabled={!pending.current && !cart.length} onClick={create}>
+                  Registrar pedido fictício
+                </Button>
               </fieldset>
             )}
             <section aria-label="Pedidos de treinamento" className="grid gap-3 sm:grid-cols-2">
@@ -229,9 +325,11 @@ export function TrainingEntry({ id }: { id: string }) {
                     </h2>
                     {view !== "tv" && (
                       <>
-                        <p>
-                          {o.quantity} × {products[o.product]}
-                        </p>
+                        {o.items.map((line, i) => (
+                          <p key={i}>
+                            {line.quantity} × {trainingProducts[line.product].name}
+                          </p>
+                        ))}
                         {o.status === "RECEIVED" ||
                         o.status === "CONFIRMED" ||
                         o.status === "PREPARING" ? (

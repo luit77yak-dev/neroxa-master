@@ -14,9 +14,7 @@ CREATE TABLE neroxa_preacceptance.training_orders(
  contract_id uuid NOT NULL REFERENCES neroxa_preacceptance.training_windows(contract_id) ON DELETE RESTRICT,
  request_id uuid NOT NULL,
  number integer NOT NULL CHECK(number BETWEEN 1 AND 100),
- product text NOT NULL CHECK(product IN ('calabresa','frango','meio-a-meio')),
- quantity integer NOT NULL CHECK(quantity BETWEEN 1 AND 10),
- unit_cents integer NOT NULL CHECK(unit_cents>0),
+ items jsonb NOT NULL CHECK(jsonb_typeof(items)='array' AND jsonb_array_length(items) BETWEEN 1 AND 20),
  status text NOT NULL DEFAULT 'RECEIVED' CHECK(status IN ('RECEIVED','CONFIRMED','PREPARING','READY','CANCELLED')),
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -89,26 +87,35 @@ END $context$;
 
 CREATE FUNCTION neroxa_preacceptance.training_dispatch(cid uuid,action text,payload jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $training$
-DECLARE iid uuid:=neroxa_preacceptance.training_context(cid); o neroxa_preacceptance.training_orders; rid uuid; product_id text; qty integer; cents integer; num integer; next_status text; rows jsonb;
+DECLARE iid uuid:=neroxa_preacceptance.training_context(cid); o neroxa_preacceptance.training_orders; rid uuid; product_id text; qty integer; cents integer; num integer; next_status text; rows jsonb; raw_items jsonb; item jsonb; prepared jsonb:='[]'::jsonb;
 BEGIN
  IF jsonb_typeof(payload) IS DISTINCT FROM 'object' OR octet_length(payload::text)>2048 THEN RAISE EXCEPTION 'TRAINING_INVALID_INPUT' USING ERRCODE='22023'; END IF;
  IF action='training_create' THEN
-  IF payload-ARRAY['request_id','product','quantity']<>'{}'::jsonb
+  IF payload-ARRAY['request_id','items']<>'{}'::jsonb
   OR coalesce(payload->>'request_id','') !~ '^[0-9a-fA-F-]{36}$'
-  OR jsonb_typeof(payload->'quantity') IS DISTINCT FROM 'number' OR coalesce(payload->>'quantity','') !~ '^([1-9]|10)$'
+  OR jsonb_typeof(payload->'items') IS DISTINCT FROM 'array'
   THEN RAISE EXCEPTION 'TRAINING_INVALID_INPUT' USING ERRCODE='22023'; END IF;
-  rid:=(payload->>'request_id')::uuid; product_id:=payload->>'product'; qty:=(payload->>'quantity')::integer;
-  cents:=CASE product_id WHEN 'calabresa' THEN 4000 WHEN 'frango' THEN 4200 WHEN 'meio-a-meio' THEN 4200 ELSE NULL END;
-  IF cents IS NULL THEN RAISE EXCEPTION 'TRAINING_INVALID_PRODUCT' USING ERRCODE='22023'; END IF;
-  -- bound_signed_document locks the contract first, serializing operations.
+  raw_items:=payload->'items';
+  IF jsonb_array_length(raw_items) NOT BETWEEN 1 AND 20 THEN RAISE EXCEPTION 'TRAINING_INVALID_INPUT' USING ERRCODE='22023'; END IF;
+  rid:=(payload->>'request_id')::uuid;
+  FOR item IN SELECT value FROM jsonb_array_elements(raw_items) LOOP
+   IF jsonb_typeof(item) IS DISTINCT FROM 'object' OR item-ARRAY['product','quantity']<>'{}'::jsonb
+   OR jsonb_typeof(item->'quantity') IS DISTINCT FROM 'number' OR coalesce(item->>'quantity','') !~ '^([1-9]|10)$'
+   THEN RAISE EXCEPTION 'TRAINING_INVALID_INPUT' USING ERRCODE='22023'; END IF;
+   product_id:=item->>'product'; qty:=(item->>'quantity')::integer;
+   cents:=CASE product_id WHEN 'calabresa' THEN 4000 WHEN 'frango' THEN 4200 WHEN 'meio-a-meio' THEN 4200 ELSE NULL END;
+   IF cents IS NULL THEN RAISE EXCEPTION 'TRAINING_INVALID_PRODUCT' USING ERRCODE='22023'; END IF;
+   prepared:=prepared||jsonb_build_array(jsonb_build_object('product',product_id,'quantity',qty,'unit_cents',cents));
+  END LOOP;
+  -- All items are validated first; one receipt and one order for the full cart.
   SELECT * INTO o FROM neroxa_preacceptance.training_orders t WHERE t.contract_id=cid AND t.request_id=rid;
   IF FOUND THEN
-   IF o.product IS DISTINCT FROM product_id OR o.quantity IS DISTINCT FROM qty THEN RAISE EXCEPTION 'TRAINING_REQUEST_CONFLICT' USING ERRCODE='22023'; END IF;
+   IF o.items IS DISTINCT FROM prepared THEN RAISE EXCEPTION 'TRAINING_REQUEST_CONFLICT' USING ERRCODE='22023'; END IF;
   ELSE
    SELECT coalesce(max(t.number),0)+1 INTO num FROM neroxa_preacceptance.training_orders t WHERE t.contract_id=cid;
    IF num>100 THEN RAISE EXCEPTION 'TRAINING_LIMIT' USING ERRCODE='22023'; END IF;
-   INSERT INTO neroxa_preacceptance.training_orders(contract_id,request_id,number,product,quantity,unit_cents)
-   VALUES(cid,rid,num,product_id,qty,cents);
+   INSERT INTO neroxa_preacceptance.training_orders(contract_id,request_id,number,items)
+   VALUES(cid,rid,num,prepared);
   END IF;
  ELSIF action='training_advance' THEN
   IF payload-ARRAY['order_id','expected_status','next_status']<>'{}'::jsonb OR coalesce(payload->>'order_id','') !~ '^[0-9a-fA-F-]{36}$'
@@ -127,10 +134,10 @@ BEGIN
   SELECT coalesce(jsonb_agg(jsonb_build_object('number',t.number,'status',t.status) ORDER BY t.number),'[]'::jsonb) INTO rows
   FROM neroxa_preacceptance.training_orders t WHERE t.contract_id=cid AND t.status IN ('CONFIRMED','PREPARING','READY');
  ELSE
-  SELECT coalesce(jsonb_agg(jsonb_build_object('id',t.id,'number',t.number,'product',t.product,'quantity',t.quantity,'unit_cents',t.unit_cents,'status',t.status) ORDER BY t.number),'[]'::jsonb) INTO rows
+  SELECT coalesce(jsonb_agg(jsonb_build_object('id',t.id,'number',t.number,'items',t.items,'status',t.status) ORDER BY t.number),'[]'::jsonb) INTO rows
   FROM neroxa_preacceptance.training_orders t WHERE t.contract_id=cid;
  END IF;
- RETURN jsonb_build_object('mode','TRAINING_ONLY','contract_id',cid,'instance_id',iid,'orders',rows,'billing',false,'expires_at',(SELECT expires_at FROM neroxa_preacceptance.training_windows WHERE contract_id=cid));
+ RETURN jsonb_build_object('mode','TRAINING_ONLY','contract_id',cid,'instance_id',iid,'orders',rows,'billing',false,'assist_enabled',(SELECT (terms->'scope')?'assist_textual' FROM neroxa_preacceptance.reservations WHERE contract_id=cid),'expires_at',(SELECT expires_at FROM neroxa_preacceptance.training_windows WHERE contract_id=cid));
 END $training$;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA neroxa_preacceptance FROM PUBLIC,anon,authenticated,service_role;
 -- No live order, checkout, stock, customer, payment, membership or domain operation.

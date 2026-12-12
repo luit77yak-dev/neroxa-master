@@ -5,6 +5,8 @@ on:
     paths:
       - ".github/workflows/promissao-commercial-package.yml"
       - "reviews/promissao-commercial-package/**"
+      - "reviews/promissao-pre-acceptance/training.review.sql"
+      - "reviews/promissao-pre-acceptance/transport.review.sql"
 permissions:
   contents: read
 concurrency:
