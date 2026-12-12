@@ -20,7 +20,7 @@ assert len(registration)==1
 tables=sorted(set(re.findall(r'^CREATE TABLE neroxa_preacceptance\.(\w+)',install,re.M)))
 functions=sorted(set(re.findall(r'^CREATE (?:OR REPLACE )?FUNCTION neroxa_preacceptance\.(\w+)\(',install,re.M)))
 triggers=re.findall(r'^CREATE TRIGGER (\w+)[\s\S]*?\bON (public|neroxa_preacceptance)\.(\w+)',install,re.M)
-assert len(tables)==13 and len(functions)==43 and len(triggers)==17
+assert len(tables)==14 and len(functions)==44 and len(triggers)==17
 assert len(set(triggers))==17
 assert all(re.fullmatch(r'[a-z_][a-z_0-9]*',n) for n in tables+functions+[t[0] for t in triggers]+[t[2] for t in triggers])
 arr=lambda xs:'ARRAY['+','.join("'"+x+"'" for x in xs)+']::text[]'

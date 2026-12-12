@@ -9,3 +9,7 @@ Ainda falta a admissão operacional pré-aceite: o Food exige assinatura ACTIVE 
 ## Consolidação da candidata de registro autenticado
 
 A montagem inclui o complemento de registro autenticado já ensaiado separadamente, com tabela de autorização vazia, RLS e RPC sem execução por PUBLIC, anon, authenticated ou service_role. A reversão inclui o novo RPC e exige ausência de histórico e correspondência do corpo da função. A CI do pacote deve validar instalação fechada, rollback e reversão após commit sintético. O manifesto anterior e seu ensaio local não autorizam este novo artefato. Não liberar transporte, assinatura, admissão ou faturamento.
+
+## Autorização bilateral específica — HOLD
+
+A tabela privada de autorizações vincula o pacote integral emitido, os dois usuários distintos, os nomes e a função do responsável, a referência da revisão e o vencimento. O dispatcher verifica MFA AAL2, identidade ativa, correspondência integral, ordem da assinatura e revogação. O servidor exige adicionalmente `NEROXA_CONTRACT_SIGNATURES_ENABLED=true`; nenhum valor de produção foi configurado. Sem autorização, assinatura negada. A tabela nasce vazia, sem acesso direto, integra a reversão fechada e não contém dados reais. Não emitir autorização até validar a identificação, instrumento final, poderes de representação e MFA dos usuários. A assinatura não inicia a mensalidade. Os testes existentes serão reexecutados porque o dispatcher e o artefato SQL mudaram.

@@ -6,6 +6,7 @@ import {
   commercialActionSchema,
   commercialPayload,
   instrumentRegistrationSchema,
+  signatureReviewSchema,
   validateInstrumentRegistration,
   verifiedRegistrationReceipt,
   verifiedCommercialClaims,
@@ -26,10 +27,11 @@ export const customCommercialAction = createServerFn({ method: "POST" })
     const verified = await context.supabase.auth.getUser(token);
     if (verified.error || !verified.data.user) throw new Error("Sessão comercial inválida.");
     const claims = verifiedCommercialClaims(context.claims, context.userId, verified.data.user.id);
-    // The structured packet is not yet an approved complete legal instrument.
-    // Do not record real signatures before the complete instrument is bound to it.
+    const signingEnabled = process.env["NEROXA_CONTRACT_SIGNATURES_ENABLED"] === "true";
     if (data.action === "customer_sign" || data.action === "provider_sign") {
-      throw new Error("Assinatura indisponível: documento contratual em revisão.");
+      if (!signingEnabled || claims.aal !== "aal2") {
+        throw new Error("Assinatura indisponível ou autenticação multifator necessária.");
+      }
     }
     if (
       (data.action === "review_operational" || data.action === "accept_operational") &&
@@ -54,8 +56,9 @@ export const customCommercialAction = createServerFn({ method: "POST" })
     if (error || result == null)
       throw new Error("Operação comercial não autorizada ou indisponível.");
     if (data.action === "review_contract" || data.action === "review_provider_contract") {
-      // Real signing stays closed until a separately approved, scoped release.
-      return { document: result as Json, signingAvailable: false } as Json;
+      const review = signatureReviewSchema.parse(result);
+      const signingAvailable = signingEnabled && claims.aal === "aal2" && review.signingAvailable;
+      return { document: review.document as Json, signingAvailable } as Json;
     }
     return result as Json;
   });

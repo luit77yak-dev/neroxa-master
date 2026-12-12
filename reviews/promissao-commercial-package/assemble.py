@@ -85,6 +85,7 @@ BEGIN
  OR EXISTS(SELECT 1 FROM neroxa_preacceptance.training_orders)
  OR EXISTS(SELECT 1 FROM neroxa_preacceptance.instrument_registration_approvals)
  OR EXISTS(SELECT 1 FROM neroxa_preacceptance.contract_instruments)
+ OR EXISTS(SELECT 1 FROM neroxa_preacceptance.signature_authorizations)
  THEN RAISE EXCEPTION 'COMMERCIAL_INSTALL_NOT_CLOSED'; END IF;
  IF EXISTS(SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl WHERE p.oid=to_regprocedure('public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)') AND acl.grantee=0 AND acl.privilege_type='EXECUTE')
  THEN RAISE EXCEPTION 'REGISTRATION_PUBLIC_EXECUTE'; END IF;
@@ -93,6 +94,7 @@ BEGIN
   OR has_function_privilege(r,'public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)','EXECUTE')
   OR has_function_privilege(r,'public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)','EXECUTE')
   OR has_table_privilege(r,'neroxa_preacceptance.instrument_registration_approvals','SELECT,INSERT,UPDATE,DELETE')
+  OR has_table_privilege(r,'neroxa_preacceptance.signature_authorizations','SELECT,INSERT,UPDATE,DELETE')
   OR EXISTS(SELECT 1 FROM pg_proc p WHERE p.pronamespace='neroxa_preacceptance'::regnamespace AND has_function_privilege(r,p.oid,'EXECUTE'))
   THEN RAISE EXCEPTION 'COMMERCIAL_INSTALL_ACL_DRIFT: %',r; END IF;
  END LOOP;
