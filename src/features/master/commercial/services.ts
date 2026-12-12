@@ -258,13 +258,19 @@ export async function createContractFromProposal(proposalId: string) {
       })
     : null;
   const scopeFields = snapshot
-    ? { custom_scope: [...snapshot.custom_scope], custom_scope_version: snapshot.custom_scope_version }
+    ? {
+        custom_scope: [...snapshot.custom_scope],
+        custom_scope_version: snapshot.custom_scope_version,
+      }
     : {};
 
   function existingId(value: unknown) {
     const contract = value as Record<string, unknown> & { id: string };
     if (snapshot) {
-      const stored = reviewScope(contract);
+      const stored = reviewScope({
+        custom_scope: contract.custom_scope,
+        custom_scope_version: contract.custom_scope_version,
+      });
       if (
         stored.kind !== "custom" ||
         JSON.stringify(stored.keys) !== JSON.stringify(snapshot.custom_scope) ||
