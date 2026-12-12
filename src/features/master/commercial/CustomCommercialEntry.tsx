@@ -303,11 +303,15 @@ function CustomReview({
                 <div className="min-w-0 rounded-xl border border-border p-4">
                   <p className="text-xs font-medium text-muted-foreground">Implantação única</p>
                   <p className="mt-2 break-words text-2xl font-semibold">{money(terms.setup)}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">Sem recorrência da implantação</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Sem recorrência da implantação
+                  </p>
                 </div>
                 <div className="min-w-0 rounded-xl border border-border p-4">
                   <p className="text-xs font-medium text-muted-foreground">Mensalidade</p>
-                  <p className="mt-2 break-words text-2xl font-semibold">{money(terms.recurring)}</p>
+                  <p className="mt-2 break-words text-2xl font-semibold">
+                    {money(terms.recurring)}
+                  </p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     Somente após aceite operacional documentado
                   </p>
@@ -332,8 +336,8 @@ function CustomReview({
                 ))}
               </ul>
               <p className="mt-3 text-xs leading-5 text-muted-foreground">
-                WhatsApp automático, interpretação de áudio e importação automática de
-                marketplaces não integram esta versão. A seleção de módulos não libera acesso.
+                WhatsApp automático, interpretação de áudio e importação automática de marketplaces
+                não integram esta versão. A seleção de módulos não libera acesso.
               </p>
             </section>
 
