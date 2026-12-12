@@ -75,7 +75,9 @@ export function TrainingEntry({ id }: { id: string }) {
       running.current = true;
       try {
         if (surface === "tv") {
-          const result = tvSnapshot.parse(await callCustomCommercial({ id, action: "training_tv" }));
+          const result = tvSnapshot.parse(
+            await callCustomCommercial({ id, action: "training_tv" }),
+          );
           if (attempt !== generation.current || result.contract_id !== id) throw new Error();
           setTv(result);
         } else {
@@ -260,11 +262,7 @@ export function TrainingEntry({ id }: { id: string }) {
                   {key === "central" ? "Central" : key === "kitchen" ? "Cozinha" : "TV"}
                 </Button>
               ))}
-              <Button
-                variant="outline"
-                disabled={busy}
-                onClick={() => void refresh(view)}
-              >
+              <Button variant="outline" disabled={busy} onClick={() => void refresh(view)}>
                 Atualizar
               </Button>
             </div>
