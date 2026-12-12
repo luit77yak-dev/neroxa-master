@@ -39,9 +39,9 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$PG_CONTAINER"
-          python3 reviews/promissao-commercial-package/baseline.py |
-            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_package -v ON_ERROR_STOP=1 > "$RUNNER_TEMP/commercial-baseline.log"
-          cat "$RUNNER_TEMP/commercial-closed/commercial.closed.review.sql" reviews/promissao-commercial-package/closed.test.sql |
+          python3 reviews/promissao-commercial-package/baseline.py > "$RUNNER_TEMP/commercial-baseline.sql"
+          # Keep the synthetic catalog snapshot and the review/rollback in one session.
+          cat "$RUNNER_TEMP/commercial-baseline.sql" "$RUNNER_TEMP/commercial-closed/commercial.closed.review.sql" reviews/promissao-commercial-package/closed.test.sql |
             docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_package -v ON_ERROR_STOP=1 |
             tee "$RUNNER_TEMP/commercial-package.log"
           grep -Fx PROMISSAO_COMMERCIAL_CLOSED_PACKAGE_PASS "$RUNNER_TEMP/commercial-package.log"
