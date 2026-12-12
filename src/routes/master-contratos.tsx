@@ -1,6 +1,7 @@
 import { mayUseLegacyAction, reviewScope } from "@/features/master/commercial/contract-scope";
 import { callCustomCommercial } from "@/features/master/commercial/custom-commercial-client";
 import { InstrumentRegistration } from "@/features/master/commercial/InstrumentRegistration";
+import { ContractV1Preview } from "@/features/master/commercial/ContractV1Preview";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -33,6 +34,7 @@ import {
 import {
   CONTRACT_STATUS_LABELS,
   type CommercialContract,
+  type CommercialProposal,
 } from "@/features/master/commercial/types";
 import {
   loadCommercialOverview,
@@ -68,6 +70,7 @@ function MasterContractsPage() {
     import("@/features/master/clients/services").NeroxaPlatformRole | null
   >(null);
   const [contracts, setContracts] = useState<CommercialContract[]>([]);
+  const [proposals, setProposals] = useState<CommercialProposal[]>([]);
   const [clients, setClients] = useState<
     import("@/features/master/commercial/types").CommercialClient[]
   >([]);
@@ -102,6 +105,7 @@ function MasterContractsPage() {
         getNeroxaLegalProfile(),
       ]);
       setContracts(overview.contracts);
+      setProposals(overview.proposals);
       setClients(overview.clients);
       setLegalProfile(profile);
     } catch (cause) {
@@ -446,6 +450,17 @@ function MasterContractsPage() {
 
                     {selectedId === contract.id &&
                       canSend &&
+                      canPerform(role, "manageCommercial") && (
+                        <ContractV1Preview
+                          key={contract.id + ":" + contract.version}
+                          contract={contract}
+                          proposal={proposals.find((item) => item.id === contract.proposal_id)}
+                          client={client}
+                        />
+                      )}
+
+                    {selectedId === contract.id &&
+                      canSend &&
                       canPerform(role, "manageCommercial") &&
                       reviewScope(contract).kind === "custom" && (
                         <InstrumentRegistration
@@ -568,7 +583,14 @@ function MasterContractsPage() {
                       </div>
                     )}
 
-                    {selectedId === contract.id && (
+                    {selectedId === contract.id && reviewScope(contract).kind !== "legacy" && (
+                      <p className="mt-4 text-sm text-muted-foreground">
+                        O resumo genérico não representa o instrumento deste contrato personalizado.
+                        Consulte a versão integral pelo fluxo de revisão autorizado.
+                      </p>
+                    )}
+
+                    {selectedId === contract.id && reviewScope(contract).kind === "legacy" && (
                       <div className="mt-4 border-t border-border/70 pt-4">
                         <div
                           id="contract-print-document"
