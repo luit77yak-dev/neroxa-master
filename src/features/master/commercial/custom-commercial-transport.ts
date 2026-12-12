@@ -143,3 +143,25 @@ export function commercialPayload(input: z.infer<typeof commercialActionSchema>)
   }
   return { expected: document, name: input.name, confirmed: input.confirmed };
 }
+
+export async function verifyContractInstrument(
+  instrument: { body: string; sha256: string; version: number },
+  contractVersion: number,
+) {
+  if (instrument.version !== contractVersion) {
+    throw new Error("Versão do instrumento contratual inválida.");
+  }
+  if (!globalThis.crypto?.subtle) {
+    throw new Error("Não foi possível verificar a integridade do documento.");
+  }
+  const digest = await globalThis.crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(instrument.body),
+  );
+  const actual = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  if (actual !== instrument.sha256) {
+    throw new Error("Integridade do instrumento contratual inválida.");
+  }
+}

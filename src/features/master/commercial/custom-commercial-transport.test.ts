@@ -3,6 +3,7 @@ import {
   commercialActionSchema,
   commercialPayload,
   verifiedCommercialClaims,
+  verifyContractInstrument,
 } from "./custom-commercial-transport";
 
 const id = "10000000-0000-4000-8000-000000000002";
@@ -78,5 +79,24 @@ describe("custom commercial transport", () => {
     ).toEqual(claims);
     expect(() => verifiedCommercialClaims(claims, id, null, 1000)).toThrow();
     expect(() => verifiedCommercialClaims(claims, id, id, 2000)).toThrow();
+  });
+});
+
+describe("contract instrument integrity", () => {
+  const instrument = {
+    body: "abc",
+    sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    version: 1,
+  };
+
+  it("accepts the exact UTF-8 body and version", async () => {
+    await expect(verifyContractInstrument(instrument, 1)).resolves.toBeUndefined();
+  });
+
+  it("rejects a changed document or mismatched version", async () => {
+    await expect(verifyContractInstrument({ ...instrument, body: "abc\n" }, 1)).rejects.toThrow(
+      "Integridade",
+    );
+    await expect(verifyContractInstrument(instrument, 2)).rejects.toThrow("Versão");
   });
 });

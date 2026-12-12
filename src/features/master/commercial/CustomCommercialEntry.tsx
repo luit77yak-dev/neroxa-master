@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
 import { reviewScope } from "./contract-scope";
 import { callCustomCommercial } from "./custom-commercial-client";
+import { verifyContractInstrument } from "./custom-commercial-transport";
 import { OperationalReview } from "./OperationalReview";
 import { TrainingEntry } from "./TrainingEntry";
 
@@ -114,8 +115,8 @@ function CustomReview({
           : "review_contract";
     const result = await callCustomCommercial({ id, action });
     const nextPacket = kind === "contract" ? packetSchema.parse(result) : null;
-    if (nextPacket && nextPacket.instrument.version !== nextPacket.version) {
-      throw new Error("Versão do instrumento contratual inválida.");
+    if (nextPacket) {
+      await verifyContractInstrument(nextPacket.instrument, nextPacket.version);
     }
     const nextTerms = nextPacket?.proposal ?? termsSchema.parse(result);
     const scope = reviewScope({
@@ -258,7 +259,7 @@ function CustomReview({
                 <h3 className="font-semibold">Instrumento contratual integral</h3>
                 <div className="whitespace-pre-wrap break-words">{packet.instrument.body}</div>
                 <p className="break-all text-xs text-muted-foreground">
-                  Identificador do documento: {packet.instrument.sha256}
+                  SHA-256 conferido: {packet.instrument.sha256}
                 </p>
                 <p role="status">
                   Assinatura definitiva indisponível até a revisão do instrumento contratual
