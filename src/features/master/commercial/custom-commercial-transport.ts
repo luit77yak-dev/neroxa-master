@@ -246,12 +246,15 @@ export function prepareSignatureAction(input: {
     name: input.name,
     confirmed: true,
   };
-  const action = input.provider
-    ? { ...base, action: "provider_sign", signerRole: input.signerRole }
-    : { ...base, action: "customer_sign" };
-  return commercialActionSchema.parse(action);
+  if (input.provider) {
+    const action = { ...base, action: "provider_sign", signerRole: input.signerRole };
+    return commercialActionSchema.parse(action);
+  }
+  return commercialActionSchema.parse({ ...base, action: "customer_sign" });
 }
 
+const signatureReceiptSchema = z.object({ ok: z.literal(true) }).strict();
+
 export function verifySignatureReceipt(raw: unknown) {
-  return z.object({ ok: z.literal(true) }).strict().parse(raw);
+  return signatureReceiptSchema.parse(raw);
 }
