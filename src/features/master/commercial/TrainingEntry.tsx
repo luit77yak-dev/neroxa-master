@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -7,6 +7,7 @@ import { callCustomCommercial } from "./custom-commercial-client";
 import { trainingProducts } from "./training-assist";
 import { TrainingFood } from "./training-food-vendor/training-food";
 import type { Call } from "./training-food-vendor/training-food-adapter";
+import { readPending, savePending, clearPending } from "./training-recovery";
 
 const product = z.enum(["calabresa", "frango", "meio-a-meio"]);
 const status = z.enum(["RECEIVED", "CONFIRMED", "PREPARING", "READY", "CANCELLED"]);
@@ -24,6 +25,9 @@ const snapshot = z.object({
   expires_at: z.string(),
   orders: z.array(order),
 });
+const tvSnapshot = snapshot.omit({ orders: true }).extend({
+  orders: z.array(z.object({ number: z.number().int(), status }).strict()),
+});
 const labels: Record<z.infer<typeof status>, string> = {
   RECEIVED: "Recebido",
   CONFIRMED: "Confirmado",
@@ -40,6 +44,10 @@ export function TrainingEntry({ id }: { id: string }) {
   const [view, setView] = useState<"central" | "kitchen" | "tv">("central");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [tv, setTv] = useState<z.infer<typeof tvSnapshot> | null>(null);
+  const [recoverable, setRecoverable] = useState(false);
+  const [cartEpoch, setCartEpoch] = useState(0);
+  const admitted = data !== null;
   const running = useRef(false);
   const generation = useRef(0);
 
@@ -48,14 +56,69 @@ export function TrainingEntry({ id }: { id: string }) {
       if (event === "SIGNED_OUT" || event === "USER_UPDATED") {
         generation.current++;
         setData(null);
+        setTv(null);
+        setRecoverable(false);
         setMessage("Sessão encerrada. Consulte novamente.");
       }
     });
+    const sessionGeneration = generation;
     return () => {
-      generation.current++;
+      sessionGeneration.current++;
       auth.subscription.unsubscribe();
     };
   }, []);
+
+  const refresh = useCallback(
+    async (surface: "central" | "kitchen" | "tv") => {
+      if (running.current) return;
+      const attempt = generation.current;
+      running.current = true;
+      try {
+        if (surface === "tv") {
+          const result = tvSnapshot.parse(await callCustomCommercial({ id, action: "training_tv" }));
+          if (attempt !== generation.current || result.contract_id !== id) throw new Error();
+          setTv(result);
+        } else {
+          const result = snapshot.parse(
+            await callCustomCommercial({ id, action: "training_snapshot" }),
+          );
+          if (attempt !== generation.current || result.contract_id !== id) throw new Error();
+          setData(result);
+          setRecoverable(!!readPending(sessionStorage, id));
+        }
+      } catch {
+        if (attempt === generation.current) {
+          setData(null);
+          setTv(null);
+          setMessage("Treinamento indisponível. Consulte novamente para recuperar a sessão.");
+        }
+      } finally {
+        running.current = false;
+      }
+    },
+    [id],
+  );
+
+  useEffect(() => {
+    // The server authenticates every read; a stored login alone grants no access.
+    void refresh("central");
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!admitted) return;
+    void refresh(view);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refresh(view);
+    }, 3000);
+    const resume = () => {
+      if (document.visibilityState === "visible") void refresh(view);
+    };
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [admitted, view, refresh]);
 
   const run = async (command: Command, login = false) => {
     if (running.current) return;
@@ -71,9 +134,11 @@ export function TrainingEntry({ id }: { id: string }) {
       const result = snapshot.parse(await callCustomCommercial(command));
       if (result.contract_id !== id || attempt !== generation.current) throw new Error();
       setData(result);
+      setRecoverable(!!readPending(sessionStorage, id));
     } catch {
       if (attempt === generation.current) {
         setData(null);
+        setTv(null);
         setMessage("Treinamento indisponível. Confira a sessão e consulte novamente.");
       }
     } finally {
@@ -89,17 +154,42 @@ export function TrainingEntry({ id }: { id: string }) {
     running.current = true;
     setBusy(true);
     try {
+      if (command.action === "training_create") {
+        savePending(sessionStorage, command);
+        setRecoverable(true);
+      } else if (readPending(sessionStorage, id)) {
+        throw new Error("Confira o registro pendente.");
+      }
       const response = await callCustomCommercial(command);
       if (attempt !== generation.current) throw new Error("Sessão encerrada.");
       if (command.action === "training_create") {
         const result = snapshot.parse(response);
         if (result.contract_id !== id) throw new Error("Pedido de outro treinamento.");
+        clearPending(sessionStorage, id, command.requestId);
+        setRecoverable(false);
         return result;
       }
       return response;
     } finally {
       running.current = false;
       setBusy(false);
+    }
+  };
+
+  const recover = async () => {
+    if (running.current || !data) return;
+    try {
+      const command = readPending(sessionStorage, id);
+      if (!command) {
+        setRecoverable(false);
+        return;
+      }
+      const result = snapshot.parse(await callTrainingFood(command));
+      setData(result);
+      setCartEpoch((old) => old + 1);
+      setMessage("Registro de treinamento conferido.");
+    } catch {
+      setMessage("Registro não confirmado. Confira a sessão e tente a mesma solicitação.");
     }
   };
 
@@ -162,7 +252,10 @@ export function TrainingEntry({ id }: { id: string }) {
                   key={key}
                   variant={view === key ? "default" : "outline"}
                   disabled={busy}
-                  onClick={() => setView(key)}
+                  onClick={() => {
+                    setTv(null);
+                    setView(key);
+                  }}
                 >
                   {key === "central" ? "Central" : key === "kitchen" ? "Cozinha" : "TV"}
                 </Button>
@@ -170,78 +263,92 @@ export function TrainingEntry({ id }: { id: string }) {
               <Button
                 variant="outline"
                 disabled={busy}
-                onClick={() => void run({ id, action: "training_snapshot" })}
+                onClick={() => void refresh(view)}
               >
                 Atualizar
               </Button>
             </div>
-            <div hidden={view !== "central"}>
+            {recoverable && view === "central" && (
+              <section className="space-y-2 rounded-lg border p-3">
+                <p>Há um pedido de treinamento aguardando conferência.</p>
+                <Button disabled={busy} onClick={() => void recover()}>
+                  Recuperar mesmo pedido
+                </Button>
+              </section>
+            )}
+            <div hidden={view !== "central" || recoverable}>
               <TrainingFood
+                key={cartEpoch}
                 id={id}
                 assistEnabled={data.assist_enabled}
                 call={callTrainingFood}
                 onRegistered={(result) => setData(snapshot.parse(result))}
               />
             </div>
-            <section aria-label="Pedidos de treinamento" className="grid gap-3 sm:grid-cols-2">
-              {data.orders
-                .filter((o) =>
-                  view === "central"
-                    ? true
-                    : view === "kitchen"
-                      ? ["CONFIRMED", "PREPARING", "READY"].includes(o.status)
-                      : ["CONFIRMED", "PREPARING", "READY"].includes(o.status),
-                )
-                .map((o) => (
-                  <article key={o.id} className="space-y-2 rounded-lg border p-3">
-                    <h2 className="text-xl font-semibold">
-                      #{o.number} · {labels[o.status]}
-                    </h2>
-                    {view !== "tv" && (
-                      <>
-                        {o.items.map((line, i) => (
-                          <p key={i}>
-                            {line.quantity} × {trainingProducts[line.product].name}
-                          </p>
-                        ))}
-                        {o.status === "RECEIVED" ||
-                        o.status === "CONFIRMED" ||
-                        o.status === "PREPARING" ? (
-                          <Button
-                            disabled={busy}
-                            onClick={() => {
-                              if (
-                                o.status !== "RECEIVED" &&
-                                o.status !== "CONFIRMED" &&
-                                o.status !== "PREPARING"
-                              )
-                                return;
-                              void run({
-                                id,
-                                action: "training_advance",
-                                orderId: o.id,
-                                expectedStatus: o.status,
-                                nextStatus:
-                                  o.status === "RECEIVED"
-                                    ? "CONFIRMED"
-                                    : o.status === "CONFIRMED"
-                                      ? "PREPARING"
-                                      : "READY",
-                              });
-                            }}
-                          >
-                            {o.status === "RECEIVED"
-                              ? "Confirmar"
-                              : o.status === "CONFIRMED"
-                                ? "Iniciar preparo"
-                                : "Marcar pronto"}
-                          </Button>
-                        ) : null}
-                      </>
-                    )}
+            {view === "tv" ? (
+              <section aria-label="TV de treinamento" className="grid gap-3 sm:grid-cols-2">
+                {!tv && <p>Consultando painel de treinamento…</p>}
+                {tv?.orders.map((o) => (
+                  <article key={o.number} className="rounded-lg border p-6">
+                    <h2 className="text-3xl font-semibold">#{o.number}</h2>
+                    <p className="text-xl">{labels[o.status]}</p>
                   </article>
                 ))}
-            </section>
+              </section>
+            ) : (
+              <section aria-label="Pedidos de treinamento" className="grid gap-3 sm:grid-cols-2">
+                {data.orders
+                  .filter(
+                    (o) =>
+                      view === "central" || ["CONFIRMED", "PREPARING", "READY"].includes(o.status),
+                  )
+                  .map((o) => (
+                    <article key={o.id} className="space-y-2 rounded-lg border p-3">
+                      <h2 className="text-xl font-semibold">
+                        #{o.number} · {labels[o.status]}
+                      </h2>
+                      {o.items.map((line, i) => (
+                        <p key={i}>
+                          {line.quantity} × {trainingProducts[line.product].name}
+                        </p>
+                      ))}
+                      {o.status === "RECEIVED" ||
+                      o.status === "CONFIRMED" ||
+                      o.status === "PREPARING" ? (
+                        <Button
+                          disabled={busy}
+                          onClick={() => {
+                            if (
+                              o.status !== "RECEIVED" &&
+                              o.status !== "CONFIRMED" &&
+                              o.status !== "PREPARING"
+                            )
+                              return;
+                            void run({
+                              id,
+                              action: "training_advance",
+                              orderId: o.id,
+                              expectedStatus: o.status,
+                              nextStatus:
+                                o.status === "RECEIVED"
+                                  ? "CONFIRMED"
+                                  : o.status === "CONFIRMED"
+                                    ? "PREPARING"
+                                    : "READY",
+                            });
+                          }}
+                        >
+                          {o.status === "RECEIVED"
+                            ? "Confirmar"
+                            : o.status === "CONFIRMED"
+                              ? "Iniciar preparo"
+                              : "Marcar pronto"}
+                        </Button>
+                      ) : null}
+                    </article>
+                  ))}
+              </section>
+            )}
           </>
         )}
         {message && <p role="status">{message}</p>}

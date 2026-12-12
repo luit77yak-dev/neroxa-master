@@ -1,0 +1,5 @@
+# Atualização e recuperação de treinamento
+
+A rota autenticada do Master consulta a sessão no carregamento e atualiza os pedidos a cada três segundos enquanto visível. TV usa projeção dedicada, somente número e estado, sem renderizar os itens. Trata-se de uma visão autenticada do proprietário, não de TV pública ou identidade independente. O carrinho original segue intocado. Antes do registro, a solicitação fictícia é gravada em sessionStorage por contrato; em caso de resposta incerta, o operador pode reenviar explicitamente a mesma chave e os mesmos itens, inclusive após recarga na mesma aba. A confirmação validada remove o registro pendente. Não armazena credenciais, texto do Assist nem dados de cliente. Não promete recuperação entre abas ou dispositivos. A autenticação, validade e revogação continuam verificadas no SQL a cada chamada.
+
+Esta candidata ainda exige validação em navegador com transporte real, treinamento de Anderson, catálogo e implantação autorizada. Sem alteração produtiva.
