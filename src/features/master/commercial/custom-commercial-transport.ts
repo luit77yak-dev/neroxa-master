@@ -9,6 +9,15 @@ export const commercialActionSchema = z.discriminatedUnion("action", [
   z.object({ ...base, action: z.literal("issue_contract") }).strict(),
   z.object({ ...base, action: z.literal("review_contract") }).strict(),
   z.object({ ...base, action: z.literal("review_provider_contract") }).strict(),
+  z.object({ ...base, action: z.literal("review_operational") }).strict(),
+  z
+    .object({
+      ...base,
+      action: z.literal("accept_operational"),
+      expected,
+      confirmed: z.literal(true),
+    })
+    .strict(),
   z
     .object({
       ...base,
@@ -70,6 +79,9 @@ export function commercialPayload(input: z.infer<typeof commercialActionSchema>)
   }
   if (input.action === "decide_proposal") {
     return { expected: document, decision: input.decision, confirmed: input.confirmed };
+  }
+  if (input.action === "accept_operational") {
+    return { expected: document, confirmed: input.confirmed };
   }
   if (input.action === "provider_sign") {
     return {

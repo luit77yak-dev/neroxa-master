@@ -48,6 +48,30 @@ describe("custom commercial transport", () => {
     });
   });
 
+  it("accepts only explicit operational confirmation, never evidence issuance or billing", () => {
+    expect(
+      commercialActionSchema.safeParse({
+        id,
+        action: "accept_operational",
+        expected: "{}",
+        confirmed: false,
+      }).success,
+    ).toBe(false);
+    expect(
+      commercialActionSchema.safeParse({ id, action: "record_qualification_report" }).success,
+    ).toBe(false);
+    const action = commercialActionSchema.parse({
+      id,
+      action: "accept_operational",
+      expected: '{"contract_version":1}',
+      confirmed: true,
+    });
+    expect(commercialPayload(action)).toEqual({
+      expected: { contract_version: 1 },
+      confirmed: true,
+    });
+  });
+
   it("binds verified claims to the authenticated user and strips extra metadata", () => {
     expect(
       verifiedCommercialClaims({ ...claims, user_metadata: { role: "ADMIN" } }, id, id, 1000),

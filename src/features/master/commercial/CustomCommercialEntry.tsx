@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
 import { reviewScope } from "./contract-scope";
 import { callCustomCommercial } from "./custom-commercial-client";
+import { OperationalReview } from "./OperationalReview";
 
 const termsSchema = z.object({
   id: z.string().uuid(),
@@ -51,15 +52,26 @@ export function CustomCommercialEntry({
   kind: "proposal" | "contract";
   legacy: ReactNode;
 }) {
-  const [query, setQuery] = useState<{ id: string | null; provider: boolean } | null>(null);
+  const [query, setQuery] = useState<{
+    id: string | null;
+    provider: boolean;
+    operational: boolean;
+  } | null>(null);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setQuery({ id: params.get("customId"), provider: params.get("review") === "provider" });
+    setQuery({
+      id: params.get("customId"),
+      provider: params.get("review") === "provider",
+      operational: params.get("review") === "operational",
+    });
   }, []);
   if (!query) return <main className="p-6 text-sm">Carregando...</main>;
   if (query.id === null) return legacy;
   if (!z.string().uuid().safeParse(query.id).success) {
     return <main className="p-6">Link comercial inválido.</main>;
+  }
+  if (kind === "contract" && query.operational) {
+    return <OperationalReview key={query.id} id={query.id} />;
   }
   return <CustomReview key={query.id} id={query.id} kind={kind} provider={query.provider} />;
 }

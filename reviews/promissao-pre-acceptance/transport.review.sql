@@ -38,6 +38,9 @@ BEGIN
    WHEN 'provider_sign' THEN
     PERFORM neroxa_preacceptance.provider_sign(p_id,p_payload->'expected',p_payload->>'name',p_payload->>'signerRole',p_payload->'confirmed'='true'::jsonb);
     result:=jsonb_build_object('ok',true);
+   WHEN 'review_operational' THEN result:=neroxa_preacceptance.operational_document(p_id);
+   WHEN 'accept_operational' THEN
+    result:=neroxa_preacceptance.confirm_operational_document(p_id,p_payload->'expected',p_payload->'confirmed'='true'::jsonb);
    ELSE RAISE EXCEPTION 'COMMERCIAL_ACTION_NOT_ALLOWED' USING ERRCODE='42501';
   END CASE;
   PERFORM set_config('request.jwt.claims',coalesce(prior,''),true);

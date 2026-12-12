@@ -28,6 +28,12 @@ export const customCommercialAction = createServerFn({ method: "POST" })
     if (data.action === "customer_sign" || data.action === "provider_sign") {
       throw new Error("Assinatura indisponível: documento contratual em revisão.");
     }
+    if (
+      (data.action === "review_operational" || data.action === "accept_operational") &&
+      process.env["NEROXA_OPERATIONAL_ACCEPTANCE_ENABLED"] !== "true"
+    ) {
+      throw new Error("Homologação operacional ainda indisponível.");
+    }
     const payload = commercialPayload(data);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: result, error } = await supabaseAdmin.rpc(
