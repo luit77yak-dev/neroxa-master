@@ -11,9 +11,9 @@ const id = "10000000-0000-4000-8000-000000000002";
 async function input() {
   const bytes = new TextEncoder().encode(body);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
-  const sha256 = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join(
-    "",
-  );
+  const sha256 = Array.from(new Uint8Array(digest), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
   return { id, version: 1, body, sha256, confirmed: true as const };
 }
 

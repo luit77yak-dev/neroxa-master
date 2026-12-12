@@ -18,7 +18,9 @@ export async function callCustomCommercial(input: z.infer<typeof commercialActio
   });
 }
 
-export async function callInstrumentRegistration(input: z.infer<typeof instrumentRegistrationSchema>) {
+export async function callInstrumentRegistration(
+  input: z.infer<typeof instrumentRegistrationSchema>,
+) {
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session) throw new Error("Entre com sua conta para continuar.");
   return registerReviewedInstrument({
