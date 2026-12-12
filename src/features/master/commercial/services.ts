@@ -286,7 +286,9 @@ export async function createContractFromProposal(proposalId: string) {
         contract.setup_value !== snapshot.setup_value ||
         contract.maintenance_value !== snapshot.maintenance_value
       ) {
-        throw new Error("Contrato existente diverge da proposta personalizada; revisão necessária.");
+        throw new Error(
+          "Contrato existente diverge da proposta personalizada; revisão necessária.",
+        );
       }
     }
     return contract.id;
