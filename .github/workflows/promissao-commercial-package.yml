@@ -7,6 +7,8 @@ on:
       - "reviews/promissao-commercial-package/**"
       - "reviews/promissao-pre-acceptance/training.review.sql"
       - "reviews/promissao-pre-acceptance/transport.review.sql"
+      - "reviews/promissao-pre-acceptance/signature.review.sql"
+      - "reviews/promissao-pre-acceptance/operational-review.review.sql"
 permissions:
   contents: read
 concurrency:

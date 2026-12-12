@@ -93,8 +93,9 @@ END $$;
 CREATE TRIGGER promissao_instrument_immutable BEFORE UPDATE OR DELETE ON neroxa_preacceptance.contract_instruments
  FOR EACH ROW EXECUTE FUNCTION neroxa_preacceptance.prevent_instrument_change();
 
+-- Canonical timestamp rendering, independent of connection/session TimeZone.
 CREATE FUNCTION neroxa_preacceptance.contract_document(cid uuid) RETURNS jsonb
-LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' SET timezone='UTC' AS $$
 DECLARE c public.neroxa_contracts; p jsonb; i neroxa_preacceptance.contract_instruments;
 BEGIN
  SELECT * INTO STRICT c FROM public.neroxa_contracts WHERE id=cid FOR SHARE;

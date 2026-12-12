@@ -72,8 +72,9 @@ BEGIN
  RETURN h;
 END $report$;
 
+-- Exact acceptance snapshot must survive requests handled by different sessions.
 CREATE FUNCTION neroxa_preacceptance.operational_document(cid uuid) RETURNS jsonb
-LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $op$
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' SET timezone='UTC' AS $op$
 DECLARE doc jsonb; r neroxa_preacceptance.reservations; n neroxa_preacceptance.native_preparations; q neroxa_preacceptance.qualification_reports; u uuid;
 BEGIN
  doc:=neroxa_preacceptance.bound_signed_document(cid);

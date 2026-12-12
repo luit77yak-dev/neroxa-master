@@ -17,12 +17,20 @@ def db(statement,fail=False):
 def claims(actor=2):
     assert actor in (1,2,3)
     return dict(sub=f'10000000-0000-4000-8000-00000000000{actor}',session_id=f'20000000-0000-4000-8000-00000000000{actor}',role='authenticated',aud='authenticated',iss='https://iefaoaqzltvpfabyeelj.supabase.co/auth/v1',aal='aal2',exp=int(time.time())+3600)
-def dispatch(p,actor=2,fail=False):
-    assert p['id']==cid and p['action'] in ('training_snapshot','training_tv','training_quote','training_create','training_advance')
-    return db("BEGIN; SET LOCAL ROLE service_role; SELECT public.neroxa_custom_commercial_dispatch_v1("+lit(json.dumps(claims(actor)))+"::jsonb,"+lit(p['action'])+","+lit(cid)+"::uuid,"+lit(json.dumps(p['payload']))+"::jsonb); COMMIT;",fail)
+def dispatch(p,actor=2,fail=False,zone='UTC'):
+    assert p['id']==cid and p['action'] in ('training_snapshot','training_tv','training_quote','training_create','training_advance','review_contract')
+    assert zone in ('UTC','America/Sao_Paulo','Asia/Tokyo')
+    return db("BEGIN; SET LOCAL TIME ZONE "+lit(zone)+"; SET LOCAL ROLE service_role; SELECT public.neroxa_custom_commercial_dispatch_v1("+lit(json.dumps(claims(actor)))+"::jsonb,"+lit(p['action'])+","+lit(cid)+"::uuid,"+lit(json.dumps(p['payload']))+"::jsonb); COMMIT;",fail)
 snap={'id':cid,'action':'training_snapshot','payload':{}}
-assert dispatch(snap)['orders']==[]
+# The fixture is signed in America/Sao_Paulo; read in three fresh connections.
+packet={'id':cid,'action':'review_contract','payload':{}}
+canonical=dispatch(packet,zone='UTC')
+assert canonical['issued_at'].endswith('+00:00')
+for zone in ('UTC','America/Sao_Paulo','Asia/Tokyo'):
+    assert dispatch(packet,zone=zone)==canonical
+    assert dispatch(snap,zone=zone)['orders']==[]
 assert dispatch(snap,3,True) is None
+print('PROMISSAO_CROSS_SESSION_PACKET_PASS',flush=True)
 files={'/'+p.relative_to(bundle).as_posix():p for p in bundle.rglob('*') if p.is_file()}
 index=[p for p in files.values() if p.name=='index.html']
 assert len(index)==1
