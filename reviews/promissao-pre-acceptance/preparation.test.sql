@@ -82,6 +82,7 @@ SELECT set_config('request.jwt.claims',jsonb_build_object(
  'sub','10000000-0000-4000-8000-000000000001','session_id','20000000-0000-4000-8000-000000000001',
  'role','authenticated','aud','authenticated','iss','https://iefaoaqzltvpfabyeelj.supabase.co/auth/v1',
  'aal','aal2','exp',floor(extract(epoch FROM clock_timestamp())+3600)::bigint)::text,true);
+SAVEPOINT revoke_rehearsal;
 DO $revoke_test$
 DECLARE c uuid:='70000000-0000-4000-8000-000000000004';
 BEGIN
@@ -89,5 +90,6 @@ BEGIN
  BEGIN PERFORM neroxa_preacceptance.review_closed_environment(c); RAISE EXCEPTION 'revoked preparation reviewed' USING ERRCODE='P0002'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'RESERVATION_NOT_AVAILABLE' THEN RAISE; END IF; END;
  IF EXISTS(SELECT 1 FROM public.neroxa_subscriptions) OR EXISTS(SELECT 1 FROM public.neroxa_billing_records) THEN RAISE EXCEPTION 'revocation charged'; END IF;
 END $revoke_test$;
-ROLLBACK;
+ROLLBACK TO SAVEPOINT revoke_rehearsal;
 \echo PROMISSAO_CLOSED_PREPARATION_REVIEW_PASS
+-- Final rollback in conversion.test.sql.
