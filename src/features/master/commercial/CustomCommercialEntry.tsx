@@ -14,6 +14,7 @@ import {
 import { OperationalReview } from "./OperationalReview";
 import { TrainingEntry } from "./TrainingEntry";
 import { prepareRegisteredContractCopy } from "./registered-contract-copy";
+import { CommercialMfa, commercialMfaSession } from "./CommercialMfa";
 
 const termsSchema = z.object({
   id: z.string().uuid(),
@@ -110,6 +111,7 @@ function CustomReview({
   const [signingAvailable, setSigningAvailable] = useState(false);
   const [signerName, setSignerName] = useState("");
   const [signerRole, setSignerRole] = useState("");
+  const [mfa, setMfa] = useState<{ userId: string; factorId: string | null } | null>(null);
 
   const load = async () => {
     setDocument(null);
@@ -156,6 +158,24 @@ function CustomReview({
       if (login) {
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw new Error("Não foi possível entrar. Confira seus dados.");
+      }
+      if (kind === "contract") {
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError || !sessionData.session) {
+          throw new Error("Entre com sua conta para continuar.");
+        }
+        const userId = sessionData.session.user.id;
+        const { data: assurance, error: assuranceError } =
+          await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (assuranceError) throw assuranceError;
+        if (assurance.currentLevel !== "aal2") {
+          const { data: factors, error: factorError } = await supabase.auth.mfa.listFactors();
+          if (factorError) throw factorError;
+          await commercialMfaSession(userId);
+          const factor = factors.totp.find((item) => item.status === "verified");
+          setMfa({ userId, factorId: factor?.id ?? null });
+          return;
+        }
       }
       await load();
     } catch (cause) {
@@ -273,7 +293,20 @@ function CustomReview({
             A mensalidade começa somente após o aceite operacional documentado.
           </p>
         </header>
-        {!terms && (
+        {mfa && (
+          <CommercialMfa
+            key={mfa.userId}
+            userId={mfa.userId}
+            factorId={mfa.factorId}
+            onVerified={async () => {
+              await commercialMfaSession(mfa.userId);
+              setMfa(null);
+              await open(false);
+            }}
+            onCancel={() => setMfa(null)}
+          />
+        )}
+        {!terms && !mfa && (
           <div className="space-y-3">
             <Button disabled={busy} onClick={() => void open(false)}>
               Consultar com minha sessão
