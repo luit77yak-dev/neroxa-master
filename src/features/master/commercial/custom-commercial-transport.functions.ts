@@ -22,11 +22,7 @@ export const customCommercialAction = createServerFn({ method: "POST" })
     if (!token) throw new Error("Sessão comercial inválida.");
     const verified = await context.supabase.auth.getUser(token);
     if (verified.error || !verified.data.user) throw new Error("Sessão comercial inválida.");
-    const claims = verifiedCommercialClaims(
-      context.claims,
-      context.userId,
-      verified.data.user.id,
-    );
+    const claims = verifiedCommercialClaims(context.claims, context.userId, verified.data.user.id);
     const payload = commercialPayload(data);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: result, error } = await supabaseAdmin.rpc(
@@ -38,6 +34,7 @@ export const customCommercialAction = createServerFn({ method: "POST" })
         p_payload: payload,
       } as never,
     );
-    if (error || result == null) throw new Error("Operação comercial não autorizada ou indisponível.");
+    if (error || result == null)
+      throw new Error("Operação comercial não autorizada ou indisponível.");
     return result as Json;
   });

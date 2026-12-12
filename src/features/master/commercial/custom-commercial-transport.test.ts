@@ -18,9 +18,9 @@ const claims = {
 
 describe("custom commercial transport", () => {
   it("rejects identity injection and unavailable actions", () => {
-    expect(commercialActionSchema.safeParse({ id, action: "review_contract", claims }).success).toBe(
-      false,
-    );
+    expect(
+      commercialActionSchema.safeParse({ id, action: "review_contract", claims }).success,
+    ).toBe(false);
     expect(commercialActionSchema.safeParse({ id, action: "start_billing" }).success).toBe(false);
   });
 
@@ -49,8 +49,9 @@ describe("custom commercial transport", () => {
   });
 
   it("binds verified claims to the authenticated user and strips extra metadata", () => {
-    expect(verifiedCommercialClaims({ ...claims, user_metadata: { role: "ADMIN" } }, id, id, 1000))
-      .toEqual(claims);
+    expect(
+      verifiedCommercialClaims({ ...claims, user_metadata: { role: "ADMIN" } }, id, id, 1000),
+    ).toEqual(claims);
     expect(() => verifiedCommercialClaims(claims, id, null, 1000)).toThrow();
     expect(() => verifiedCommercialClaims(claims, id, id, 2000)).toThrow();
   });

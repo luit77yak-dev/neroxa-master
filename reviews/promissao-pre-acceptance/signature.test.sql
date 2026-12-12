@@ -58,24 +58,24 @@ BEGIN
 END $$;
 -- Run after signature assertions in the same disposable transaction.
 -- Simulate PostgREST verified-claims context. No real JWTs or accounts.
-CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $
+CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
  SELECT (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid
-$;
-CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $
+$$;
+CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
  SELECT nullif(current_setting('request.jwt.claims',true),'')::jsonb
-$;
+$$;
 CREATE TEMP TABLE bridge_fixture AS SELECT
  jsonb_build_object('sub','10000000-0000-4000-8000-000000000002','session_id','20000000-0000-4000-8000-000000000002','role','authenticated','aud','authenticated','iss','https://iefaoaqzltvpfabyeelj.supabase.co/auth/v1','aal','aal2','exp',floor(extract(epoch FROM clock_timestamp())+3600)::bigint) AS claims;
 GRANT SELECT ON bridge_fixture TO service_role;
-DO $ BEGIN
+DO $$ BEGIN
  IF has_function_privilege('authenticated','public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)','EXECUTE')
  OR has_function_privilege('anon','public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)','EXECUTE')
  OR NOT has_function_privilege('service_role','public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)','EXECUTE')
  THEN RAISE EXCEPTION 'transport ACL mismatch'; END IF;
-END $;
+END $$;
 SET LOCAL ROLE service_role;
 SELECT set_config('request.jwt.claims','{"role":"service_role"}',true);
-DO $
+DO $$
 DECLARE c uuid:='70000000-0000-4000-8000-000000000004'; claims jsonb; doc jsonb; result jsonb;
 BEGIN
  SELECT b.claims INTO STRICT claims FROM bridge_fixture b;
@@ -96,7 +96,7 @@ BEGIN
   RAISE EXCEPTION 'billing exposed' USING ERRCODE='P0002';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  IF current_setting('request.jwt.claims',true) IS DISTINCT FROM '{"role":"service_role"}' THEN RAISE EXCEPTION 'claims leaked'; END IF;
-END $;
+END $$;
 RESET ROLE;
 \echo PROMISSAO_COMMERCIAL_TRANSPORT_REVIEW_PASS
 
