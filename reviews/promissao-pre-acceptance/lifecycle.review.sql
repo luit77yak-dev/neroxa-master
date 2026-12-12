@@ -12,14 +12,14 @@ CREATE TABLE neroxa_preacceptance.reservations(
  expires_at timestamptz NOT NULL,
  prepared_by uuid NOT NULL,
  prepared_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- state text NOT NULL DEFAULT 'RESERVED' CHECK(state IN ('RESERVED','READY_FOR_ACCEPTANCE','ACCEPTED','BILLING_STARTED','REVOKED')),
+ state text NOT NULL DEFAULT 'RESERVED' CHECK(state IN ('RESERVED','READY_FOR_ACCEPTANCE','ACCEPTED','STARTING_BILLING','BILLING_STARTED','REVOKED')),
  evidence_sha256 text CHECK(evidence_sha256 ~ '^[a-f0-9]{64}$'),
  ready_at timestamptz,
  accepted_by uuid,
  accepted_at timestamptz,
  subscription_id uuid UNIQUE REFERENCES public.neroxa_subscriptions(id) ON DELETE RESTRICT,
  CHECK((accepted_at IS NULL)=(accepted_by IS NULL)),
- CHECK(state NOT IN ('ACCEPTED','BILLING_STARTED') OR (accepted_at IS NOT NULL AND evidence_sha256 IS NOT NULL)),
+ CHECK(state NOT IN ('ACCEPTED','STARTING_BILLING','BILLING_STARTED') OR (accepted_at IS NOT NULL AND evidence_sha256 IS NOT NULL)),
  CHECK((state='BILLING_STARTED')=(subscription_id IS NOT NULL))
 );
 ALTER TABLE neroxa_preacceptance.reservations ENABLE ROW LEVEL SECURITY;
@@ -146,8 +146,8 @@ DECLARE r neroxa_preacceptance.reservations;
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.neroxa_plans WHERE id=NEW.plan_id AND slug='food-personalizado') THEN RETURN NEW; END IF;
  SELECT * INTO r FROM neroxa_preacceptance.reservations WHERE contract_id=NEW.contract_id FOR UPDATE;
- IF NOT FOUND OR r.state NOT IN ('ACCEPTED','BILLING_STARTED') OR r.client_id IS DISTINCT FROM NEW.organization_id OR r.plan_id IS DISTINCT FROM NEW.plan_id OR NEW.price IS DISTINCT FROM (r.terms->>'recurring')::numeric THEN RAISE EXCEPTION 'PREACCEPTANCE_BILLING_BLOCKED' USING ERRCODE='42501'; END IF;
- IF TG_OP='INSERT' AND (r.state<>'ACCEPTED' OR NEW.status<>'TRIAL' OR r.expires_at<=clock_timestamp() OR NEW.current_period_start IS DISTINCT FROM (r.accepted_at AT TIME ZONE 'America/Sao_Paulo')::date) THEN RAISE EXCEPTION 'PREACCEPTANCE_BILLING_BLOCKED' USING ERRCODE='42501'; END IF;
+ IF NOT FOUND OR r.state NOT IN ('STARTING_BILLING','BILLING_STARTED') OR r.client_id IS DISTINCT FROM NEW.organization_id OR r.plan_id IS DISTINCT FROM NEW.plan_id OR NEW.price IS DISTINCT FROM (r.terms->>'recurring')::numeric THEN RAISE EXCEPTION 'PREACCEPTANCE_BILLING_BLOCKED' USING ERRCODE='42501'; END IF;
+ IF TG_OP='INSERT' AND (r.state<>'STARTING_BILLING' OR NEW.status<>'TRIAL' OR r.expires_at<=clock_timestamp() OR NEW.current_period_start IS DISTINCT FROM (r.accepted_at AT TIME ZONE 'America/Sao_Paulo')::date) THEN RAISE EXCEPTION 'PREACCEPTANCE_BILLING_BLOCKED' USING ERRCODE='42501'; END IF;
  RETURN NEW;
 END $$;
 CREATE TRIGGER promissao_preacceptance_subscription_guard BEFORE INSERT ON public.neroxa_subscriptions FOR EACH ROW EXECUTE FUNCTION neroxa_preacceptance.guard_subscription();
@@ -158,8 +158,8 @@ BEGIN
  SELECT s.contract_id INTO c FROM public.neroxa_subscriptions s JOIN public.neroxa_plans p ON p.id=s.plan_id WHERE s.id=NEW.subscription_id AND p.slug='food-personalizado';
  IF NOT FOUND THEN RETURN NEW; END IF;
  SELECT * INTO r FROM neroxa_preacceptance.reservations WHERE contract_id=c FOR UPDATE;
- IF NOT FOUND OR r.state NOT IN ('ACCEPTED','BILLING_STARTED') OR NEW.organization_id IS DISTINCT FROM r.client_id THEN RAISE EXCEPTION 'PREACCEPTANCE_BILLING_BLOCKED' USING ERRCODE='42501'; END IF;
- IF r.state='ACCEPTED' AND (NEW.status<>'PENDING' OR NEW.paid_at IS NOT NULL OR NEW.amount IS DISTINCT FROM (r.terms->>'recurring')::numeric OR NEW.due_date IS DISTINCT FROM (r.accepted_at AT TIME ZONE 'America/Sao_Paulo')::date OR NEW.reference_month IS DISTINCT FROM date_trunc('month',r.accepted_at AT TIME ZONE 'America/Sao_Paulo')::date) THEN RAISE EXCEPTION 'FIRST_BILLING_MISMATCH'; END IF;
+ IF NOT FOUND OR r.state NOT IN ('STARTING_BILLING','BILLING_STARTED') OR NEW.organization_id IS DISTINCT FROM r.client_id THEN RAISE EXCEPTION 'PREACCEPTANCE_BILLING_BLOCKED' USING ERRCODE='42501'; END IF;
+ IF r.state='STARTING_BILLING' AND (NEW.status<>'PENDING' OR NEW.paid_at IS NOT NULL OR NEW.amount IS DISTINCT FROM (r.terms->>'recurring')::numeric OR NEW.due_date IS DISTINCT FROM (r.accepted_at AT TIME ZONE 'America/Sao_Paulo')::date OR NEW.reference_month IS DISTINCT FROM date_trunc('month',r.accepted_at AT TIME ZONE 'America/Sao_Paulo')::date) THEN RAISE EXCEPTION 'FIRST_BILLING_MISMATCH'; END IF;
  RETURN NEW;
 END $$;
 CREATE TRIGGER promissao_preacceptance_billing_guard BEFORE INSERT ON public.neroxa_billing_records FOR EACH ROW EXECUTE FUNCTION neroxa_preacceptance.guard_billing();
@@ -175,6 +175,8 @@ BEGIN
  -- Existing official activation bills current_date. Never silently shift cycle.
  IF current_date IS DISTINCT FROM (r.accepted_at AT TIME ZONE 'America/Sao_Paulo')::date OR current_date IS DISTINCT FROM (clock_timestamp() AT TIME ZONE 'America/Sao_Paulo')::date THEN RAISE EXCEPTION 'ACCEPTANCE_DATE_RECONCILIATION_REQUIRED'; END IF;
  IF EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE contract_id=cid) THEN RAISE EXCEPTION 'EXISTING_SUBSCRIPTION_REVIEW_REQUIRED'; END IF;
+ -- This transient state is set only inside the private, atomic operation.
+ UPDATE neroxa_preacceptance.reservations SET state='STARTING_BILLING' WHERE contract_id=cid;
  sid:=public.activate_neroxa_contract_and_subscription(cid);
  IF sid IS NULL OR NOT EXISTS(SELECT 1 FROM public.neroxa_subscriptions s WHERE s.id=sid AND s.contract_id=cid AND s.status='TRIAL' AND s.price=(t->>'recurring')::numeric)
  OR (SELECT count(*) FROM public.neroxa_billing_records WHERE subscription_id=sid)<>1
