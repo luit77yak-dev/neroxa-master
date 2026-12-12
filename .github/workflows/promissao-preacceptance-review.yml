@@ -47,9 +47,11 @@ jobs:
             docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_review -v ON_ERROR_STOP=1 |
             tee "$RUNNER_TEMP/promissao-catalog.log"
           grep -Fx PROMISSAO_CATALOG_ISOLATION_REVIEW_PASS "$RUNNER_TEMP/promissao-catalog.log"
-          cat signature.fixture.sql signature.review.sql transport.review.sql signature.test.sql |
-            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_review -v ON_ERROR_STOP=1 |
+          docker exec "$PG_CONTAINER" createdb -U postgres promissao_chain
+          { sed '/^CREATE ROLE \(anon\|authenticated\|service_role\) NOLOGIN;$/d' baseline.fixture.sql; cat official.fixture.sql triggers.fixture.sql lifecycle.review.sql signature.fixture.sql signature.review.sql transport.review.sql preparation.review.sql signature.test.sql preparation.test.sql; } |
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_chain -v ON_ERROR_STOP=1 |
             tee "$RUNNER_TEMP/promissao-signature.log"
           grep -Fx PROMISSAO_CUSTOM_SIGNATURE_REVIEW_PASS "$RUNNER_TEMP/promissao-signature.log"
           grep -Fx PROMISSAO_COMMERCIAL_TRANSPORT_REVIEW_PASS "$RUNNER_TEMP/promissao-signature.log"
+          grep -Fx PROMISSAO_CLOSED_PREPARATION_REVIEW_PASS "$RUNNER_TEMP/promissao-signature.log"
           echo 'PRODUCTION_DB=NO; DEPLOY=NO; ADMISSION=CLOSED; BILLING=NO'

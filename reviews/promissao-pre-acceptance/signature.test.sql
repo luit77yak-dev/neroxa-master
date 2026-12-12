@@ -63,7 +63,7 @@ BEGIN
  OR NOT EXISTS(SELECT 1 FROM public.neroxa_contracts WHERE id=c AND status='DRAFT' AND signature_status='SIGNED')
  OR (neroxa_preacceptance.signed_terms(c)->>'recurring')::numeric<>99.90
  OR EXISTS(SELECT 1 FROM public.neroxa_subscriptions WHERE contract_id=c)
- OR (SELECT count(*) FROM public.neroxa_billing_records)<>2
+ OR EXISTS(SELECT 1 FROM public.neroxa_billing_records)
  OR (SELECT count(*) FROM neroxa_preacceptance.proposal_decisions)<>1
  OR (SELECT count(*) FROM public.neroxa_audit_logs WHERE resource_id=c)<>3
  OR has_schema_privilege('authenticated','neroxa_preacceptance','USAGE')
@@ -114,5 +114,5 @@ END $$;
 RESET ROLE;
 \echo PROMISSAO_COMMERCIAL_TRANSPORT_REVIEW_PASS
 
-ROLLBACK;
 \echo PROMISSAO_CUSTOM_SIGNATURE_REVIEW_PASS
+-- Transaction continues into preparation.test.sql, which rolls back.
