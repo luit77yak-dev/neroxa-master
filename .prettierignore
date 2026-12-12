@@ -6,3 +6,11 @@ pnpm-lock.yaml
 package-lock.json
 bun.lock
 routeTree.gen.ts
+
+# Exact digest-pinned imported Food training source; integrity verified by Vitest.
+src/features/master/commercial/training-food-vendor/promissao-assist-model.ts
+src/features/master/commercial/training-food-vendor/promissao-cart-model.ts
+src/features/master/commercial/training-food-vendor/promissao-half-model.ts
+src/features/master/commercial/training-food-vendor/training-food-adapter.ts
+src/features/master/commercial/training-food-vendor/training-food.tsx
+src/features/master/commercial/training-food-vendor/promissao-training-cart.tsx

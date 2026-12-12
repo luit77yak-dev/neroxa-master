@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
 import { callCustomCommercial } from "./custom-commercial-client";
-import { parseTrainingAssist, trainingProducts, type TrainingItem } from "./training-assist";
+import { trainingProducts } from "./training-assist";
+import { TrainingFood } from "./training-food-vendor/training-food";
+import type { Call } from "./training-food-vendor/training-food-adapter";
 
 const product = z.enum(["calabresa", "frango", "meio-a-meio"]);
 const status = z.enum(["RECEIVED", "CONFIRMED", "PREPARING", "READY", "CANCELLED"]);
@@ -29,24 +31,15 @@ const labels: Record<z.infer<typeof status>, string> = {
   READY: "Pronto",
   CANCELLED: "Cancelado",
 };
-const money = (cents: number) =>
-  (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 type Command = Parameters<typeof callCustomCommercial>[0];
 
 export function TrainingEntry({ id }: { id: string }) {
   const [data, setData] = useState<z.infer<typeof snapshot> | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [item, setItem] = useState<z.infer<typeof product>>("calabresa");
-  const [quantity, setQuantity] = useState(1);
-  const [cart, setCart] = useState<TrainingItem[]>([]);
-  const [assist, setAssist] = useState("");
-  const [suggestion, setSuggestion] = useState<TrainingItem[] | null>(null);
-  const [assistError, setAssistError] = useState(false);
   const [view, setView] = useState<"central" | "kitchen" | "tv">("central");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const pending = useRef<Extract<Command, { action: "training_create" }> | null>(null);
   const running = useRef(false);
   const generation = useRef(0);
 
@@ -54,10 +47,6 @@ export function TrainingEntry({ id }: { id: string }) {
     const { data: auth } = supabase.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT" || event === "USER_UPDATED") {
         generation.current++;
-        pending.current = null;
-        setCart([]);
-        setAssist("");
-        setSuggestion(null);
         setData(null);
         setMessage("Sessão encerrada. Consulte novamente.");
       }
@@ -82,12 +71,6 @@ export function TrainingEntry({ id }: { id: string }) {
       const result = snapshot.parse(await callCustomCommercial(command));
       if (result.contract_id !== id || attempt !== generation.current) throw new Error();
       setData(result);
-      if (command.action === "training_create") {
-        pending.current = null;
-        setCart([]);
-        setAssist("");
-        setSuggestion(null);
-      }
     } catch {
       if (attempt === generation.current) {
         setData(null);
@@ -100,15 +83,24 @@ export function TrainingEntry({ id }: { id: string }) {
     }
   };
 
-  const create = () => {
-    if (running.current || (!pending.current && !cart.length)) return;
-    pending.current ??= {
-      id,
-      action: "training_create",
-      requestId: crypto.randomUUID(),
-      items: cart,
-    };
-    void run(pending.current);
+  const callTrainingFood: Call = async (command) => {
+    if (!data || command.id !== id || running.current) throw new Error("Sessão indisponível.");
+    const attempt = generation.current;
+    running.current = true;
+    setBusy(true);
+    try {
+      const response = await callCustomCommercial(command);
+      if (attempt !== generation.current) throw new Error("Sessão encerrada.");
+      if (command.action === "training_create") {
+        const result = snapshot.parse(response);
+        if (result.contract_id !== id) throw new Error("Pedido de outro treinamento.");
+        return result;
+      }
+      return response;
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
   };
 
   return (
@@ -183,130 +175,14 @@ export function TrainingEntry({ id }: { id: string }) {
                 Atualizar
               </Button>
             </div>
-            {view === "central" && (
-              <fieldset disabled={busy} className="space-y-3 rounded-lg border p-3">
-                <legend>Pedido de treinamento</legend>
-                {pending.current ? (
-                  <p>Há um registro pendente de conferência. Reenvie a mesma solicitação.</p>
-                ) : (
-                  <>
-                    <label className="block">
-                      Produto
-                      <select
-                        value={item}
-                        onChange={(event) => setItem(product.parse(event.target.value))}
-                        className="mt-1 block w-full rounded-lg border bg-background p-2"
-                      >
-                        {product.options.map((key) => (
-                          <option key={key} value={key}>
-                            {trainingProducts[key].name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="block">
-                      Quantidade
-                      <select
-                        value={quantity}
-                        onChange={(event) => setQuantity(Number(event.target.value))}
-                        className="ml-2 rounded-lg border bg-background p-2"
-                      >
-                        {Array.from({ length: 10 }, (_, index) => index + 1).map((n) => (
-                          <option key={n}>{n}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <Button
-                      variant="outline"
-                      disabled={cart.length >= 20}
-                      onClick={() => setCart((old) => [...old, { product: item, quantity }])}
-                    >
-                      Adicionar ao carrinho
-                    </Button>
-                    {data.assist_enabled && (
-                      <section className="space-y-2 rounded-lg border p-3">
-                        <h2 className="font-semibold">NEROXA Assist · treinamento</h2>
-                        <label className="block text-sm">
-                          Digite um pedido fictício, sem dados pessoais
-                          <textarea
-                            maxLength={500}
-                            value={assist}
-                            onChange={(event) => {
-                              setAssist(event.target.value);
-                              setSuggestion(null);
-                              setAssistError(false);
-                            }}
-                            className="mt-1 min-h-20 w-full rounded-lg border bg-background p-2"
-                            placeholder="Duas pizzas de calabresa e uma pizza de frango"
-                          />
-                        </label>
-                        <Button
-                          variant="outline"
-                          onClick={() => {
-                            const result = parseTrainingAssist(assist);
-                            setSuggestion(result);
-                            setAssistError(!result);
-                          }}
-                        >
-                          Interpretar
-                        </Button>
-                        {assistError && (
-                          <p role="alert">Confira o texto e os produtos de treinamento.</p>
-                        )}
-                        {suggestion && (
-                          <>
-                            <ul>
-                              {suggestion.map((line, i) => (
-                                <li key={i}>
-                                  {line.quantity} × {trainingProducts[line.product].name}
-                                </li>
-                              ))}
-                            </ul>
-                            <Button
-                              disabled={cart.length + suggestion.length > 20}
-                              onClick={() => {
-                                setCart((old) => [...old, ...suggestion]);
-                                setSuggestion(null);
-                                setAssist("");
-                              }}
-                            >
-                              Conferir e adicionar ao carrinho
-                            </Button>
-                          </>
-                        )}
-                      </section>
-                    )}
-                    <ul className="space-y-2">
-                      {cart.map((line, i) => (
-                        <li key={i} className="flex items-center justify-between gap-2">
-                          <span>
-                            {line.quantity} × {trainingProducts[line.product].name}
-                          </span>
-                          <Button
-                            variant="outline"
-                            onClick={() => setCart((old) => old.filter((_, n) => n !== i))}
-                          >
-                            Remover
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
-                    <p className="font-semibold">
-                      Total fictício:{" "}
-                      {money(
-                        cart.reduce(
-                          (sum, line) => sum + trainingProducts[line.product].cents * line.quantity,
-                          0,
-                        ),
-                      )}
-                    </p>
-                  </>
-                )}
-                <Button disabled={!pending.current && !cart.length} onClick={create}>
-                  Registrar pedido fictício
-                </Button>
-              </fieldset>
-            )}
+            <div hidden={view !== "central"}>
+              <TrainingFood
+                id={id}
+                assistEnabled={data.assist_enabled}
+                call={callTrainingFood}
+                onRegistered={(result) => setData(snapshot.parse(result))}
+              />
+            </div>
             <section aria-label="Pedidos de treinamento" className="grid gap-3 sm:grid-cols-2">
               {data.orders
                 .filter((o) =>
