@@ -43,7 +43,9 @@ export function CommercialMfa({ userId, factorId, onVerified, onCancel }: Props)
       setFactor(data.id);
       setEnrollment({ qr: data.totp.qr_code, secret: data.totp.secret });
     } catch {
-      setMessage("Não foi possível configurar o autenticador. Confira sua conta e tente novamente.");
+      setMessage(
+        "Não foi possível configurar o autenticador. Confira sua conta e tente novamente.",
+      );
     } finally {
       setBusy(false);
     }
