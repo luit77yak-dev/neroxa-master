@@ -53,6 +53,10 @@ export const customCommercialAction = createServerFn({ method: "POST" })
     );
     if (error || result == null)
       throw new Error("Operação comercial não autorizada ou indisponível.");
+    if (data.action === "review_contract" || data.action === "review_provider_contract") {
+      // Real signing stays closed until a separately approved, scoped release.
+      return { document: result as Json, signingAvailable: false } as Json;
+    }
     return result as Json;
   });
 

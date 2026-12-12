@@ -220,3 +220,38 @@ export function verifiedRegistrationReceipt(
   }
   return receipt;
 }
+
+export const signatureReviewSchema = z
+  .object({
+    document: z.record(z.string(), z.unknown()),
+    signingAvailable: z.boolean(),
+  })
+  .strict();
+
+export function prepareSignatureAction(input: {
+  id: string;
+  expected: string;
+  provider: boolean;
+  signingAvailable: boolean;
+  confirmed: boolean;
+  name: string;
+  signerRole: string;
+}) {
+  if (!input.signingAvailable || !input.confirmed) {
+    throw new Error("Assinatura indisponível ou não confirmada.");
+  }
+  const base = {
+    id: input.id,
+    expected: input.expected,
+    name: input.name,
+    confirmed: true,
+  };
+  const action = input.provider
+    ? { ...base, action: "provider_sign", signerRole: input.signerRole }
+    : { ...base, action: "customer_sign" };
+  return commercialActionSchema.parse(action);
+}
+
+export function verifySignatureReceipt(raw: unknown) {
+  return z.object({ ok: z.literal(true) }).strict().parse(raw);
+}

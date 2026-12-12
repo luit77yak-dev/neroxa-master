@@ -5,7 +5,12 @@ import { Card } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
 import { reviewScope } from "./contract-scope";
 import { callCustomCommercial } from "./custom-commercial-client";
-import { verifyContractInstrument } from "./custom-commercial-transport";
+import {
+  prepareSignatureAction,
+  signatureReviewSchema,
+  verifyContractInstrument,
+  verifySignatureReceipt,
+} from "./custom-commercial-transport";
 import { OperationalReview } from "./OperationalReview";
 import { TrainingEntry } from "./TrainingEntry";
 
@@ -101,12 +106,19 @@ function CustomReview({
   const [packet, setPacket] = useState<Packet | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [done, setDone] = useState(false);
+  const [signingAvailable, setSigningAvailable] = useState(false);
+  const [signerName, setSignerName] = useState("");
+  const [signerRole, setSignerRole] = useState("");
 
   const load = async () => {
     setDocument(null);
     setTerms(null);
     setPacket(null);
     setConfirmed(false);
+    setSigningAvailable(false);
+    setSignerName("");
+    setSignerRole("");
+    setDone(false);
     const action =
       kind === "proposal"
         ? "review_proposal"
@@ -114,7 +126,8 @@ function CustomReview({
           ? "review_provider_contract"
           : "review_contract";
     const result = await callCustomCommercial({ id, action });
-    const nextPacket = kind === "contract" ? packetSchema.parse(result) : null;
+    const review = kind === "contract" ? signatureReviewSchema.parse(result) : null;
+    const nextPacket = review ? packetSchema.parse(review.document) : null;
     if (nextPacket) {
       await verifyContractInstrument(nextPacket.instrument, nextPacket.version);
     }
@@ -129,7 +142,8 @@ function CustomReview({
     ) {
       throw new Error("Documento comercial inválido.");
     }
-    setDocument(JSON.stringify(result));
+    setDocument(JSON.stringify(review ? review.document : result));
+    setSigningAvailable(review?.signingAvailable === true);
     setTerms(nextTerms);
     setPacket(nextPacket);
   };
@@ -171,6 +185,42 @@ function CustomReview({
       setMessage("Não foi possível registrar a resposta. Consulte novamente o documento.");
       setDocument(null);
       setConfirmed(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sign = async () => {
+    if (kind !== "contract" || !document || !packet || busy || done) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      await verifyContractInstrument(packet.instrument, packet.version);
+      const action = prepareSignatureAction({
+        id,
+        expected: document,
+        provider,
+        signingAvailable,
+        confirmed,
+        name: signerName,
+        signerRole,
+      });
+      verifySignatureReceipt(await callCustomCommercial(action));
+      setDone(true);
+      setDocument(null);
+      setConfirmed(false);
+      setSignerName("");
+      setSignerRole("");
+      setMessage("Sua assinatura foi registrada. Isso não inicia a mensalidade.");
+    } catch {
+      setDocument(null);
+      setPacket(null);
+      setTerms(null);
+      setSigningAvailable(false);
+      setConfirmed(false);
+      setSignerName("");
+      setSignerRole("");
+      setMessage("Assinatura não confirmada. Consulte novamente o documento antes de tentar.");
     } finally {
       setBusy(false);
     }
@@ -262,9 +312,69 @@ function CustomReview({
                   SHA-256 conferido: {packet.instrument.sha256}
                 </p>
                 <p role="status">
-                  Assinatura definitiva indisponível até a revisão do instrumento contratual
-                  completo. A consulta não registra assinatura.
+                  {signingAvailable
+                    ? "A assinatura não substitui o aceite operacional."
+                    : "Assinatura indisponível até a autorização específica. A consulta não assina."}
                 </p>
+                {!done && (
+                  <fieldset
+                    disabled={busy || !signingAvailable}
+                    className="min-w-0 space-y-3 border-t pt-3"
+                  >
+                    <h3 className="font-semibold">
+                      {provider ? "Assinatura da NEROXA" : "Assinatura do contratante"}
+                    </h3>
+                    <label className="block space-y-1">
+                      <span>Nome completo do responsável</span>
+                      <input
+                        autoComplete="name"
+                        value={signerName}
+                        maxLength={300}
+                        onChange={(event) => {
+                          setSignerName(event.target.value);
+                          setConfirmed(false);
+                        }}
+                        className="h-11 w-full rounded-lg border bg-background px-3"
+                      />
+                    </label>
+                    {provider && (
+                      <label className="block space-y-1">
+                        <span>Função do responsável</span>
+                        <input
+                          value={signerRole}
+                          maxLength={100}
+                          onChange={(event) => {
+                            setSignerRole(event.target.value);
+                            setConfirmed(false);
+                          }}
+                          className="h-11 w-full rounded-lg border bg-background px-3"
+                        />
+                      </label>
+                    )}
+                    <label className="flex items-start gap-2">
+                      <input
+                        type="checkbox"
+                        checked={confirmed}
+                        onChange={(event) => setConfirmed(event.target.checked)}
+                      />
+                      <span>Li o instrumento integral e concordo com esta versão do contrato.</span>
+                    </label>
+                    <Button
+                      type="button"
+                      disabled={
+                        busy ||
+                        !signingAvailable ||
+                        !confirmed ||
+                        !document ||
+                        signerName.trim().length < 3 ||
+                        (provider && signerRole.trim().length < 2)
+                      }
+                      onClick={() => void sign()}
+                    >
+                      {busy ? "Conferindo..." : "Assinar contrato"}
+                    </Button>
+                  </fieldset>
+                )}
               </section>
             )}
             {kind === "proposal" && !done && (
