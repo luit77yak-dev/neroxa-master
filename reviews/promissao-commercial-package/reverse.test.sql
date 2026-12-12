@@ -10,6 +10,7 @@ BEGIN
  OR (SELECT count(*) FROM public.neroxa_system_domains)<>1
  OR NOT EXISTS(SELECT 1 FROM public.neroxa_system_domains WHERE domain='food.neroxa.ia.br')
  OR to_regnamespace('neroxa_preacceptance') IS NOT NULL
+ OR to_regprocedure('public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)') IS NOT NULL
  THEN RAISE EXCEPTION 'POST_COMMIT_REVERSAL_MISMATCH'; END IF;
 END $verify$;
 \echo PROMISSAO_POST_COMMIT_REVERSAL_PASS

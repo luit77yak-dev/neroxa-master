@@ -12,6 +12,11 @@ BEGIN
  OR EXISTS(SELECT 1 FROM public.neroxa_provisioning_jobs)
  OR EXISTS(SELECT 1 FROM neroxa_preacceptance.training_windows)
  OR EXISTS(SELECT 1 FROM neroxa_preacceptance.training_orders)
+ OR EXISTS(SELECT 1 FROM neroxa_preacceptance.instrument_registration_approvals)
+ OR NOT EXISTS(SELECT 1 FROM pg_class WHERE oid='neroxa_preacceptance.instrument_registration_approvals'::regclass AND relrowsecurity)
+ OR has_function_privilege('authenticated','public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)','EXECUTE')
+ OR has_function_privilege('anon','public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)','EXECUTE')
+ OR has_function_privilege('service_role','public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)','EXECUTE')
  OR has_function_privilege('service_role','neroxa_preacceptance.training_dispatch(uuid,text,jsonb)','EXECUTE')
  OR has_function_privilege('authenticated','neroxa_preacceptance.open_training(uuid,uuid,uuid,timestamptz)','EXECUTE')
  OR (SELECT count(*) FROM public.neroxa_system_domains)<>1
@@ -32,6 +37,7 @@ DO $rollback_check$
 BEGIN
  IF to_regnamespace('neroxa_preacceptance') IS NOT NULL
  OR to_regprocedure('public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)') IS NOT NULL
+ OR to_regprocedure('public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)') IS NOT NULL
  OR EXISTS(SELECT 1 FROM public.neroxa_plans WHERE slug='food-personalizado')
  OR EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name IN ('neroxa_proposals','neroxa_contracts') AND column_name IN ('custom_scope','custom_scope_version'))
  OR EXISTS(SELECT 1 FROM public.neroxa_subscriptions)

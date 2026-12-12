@@ -15,10 +15,12 @@ original=exact(old)
 candidate=exact(install)
 assert original.group(1)!=candidate.group(1)
 digest=lambda s:hashlib.md5(s.encode(),usedforsecurity=False).hexdigest()
+registration=re.findall(r'CREATE FUNCTION public\.neroxa_register_reviewed_instrument_v1\([\s\S]*?AS \$register\$([\s\S]*?)\$register\$;',install)
+assert len(registration)==1
 tables=sorted(set(re.findall(r'^CREATE TABLE neroxa_preacceptance\.(\w+)',install,re.M)))
 functions=sorted(set(re.findall(r'^CREATE (?:OR REPLACE )?FUNCTION neroxa_preacceptance\.(\w+)\(',install,re.M)))
 triggers=re.findall(r'^CREATE TRIGGER (\w+)[\s\S]*?\bON (public|neroxa_preacceptance)\.(\w+)',install,re.M)
-assert len(tables)==12 and len(functions)==43 and len(triggers)==17
+assert len(tables)==13 and len(functions)==43 and len(triggers)==17
 assert len(set(triggers))==17
 assert all(re.fullmatch(r'[a-z_][a-z_0-9]*',n) for n in tables+functions+[t[0] for t in triggers]+[t[2] for t in triggers])
 arr=lambda xs:'ARRAY['+','.join("'"+x+"'" for x in xs)+']::text[]'
@@ -33,6 +35,10 @@ DECLARE t text; present boolean; pid uuid; f record;
 BEGIN
  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('private.neroxa_food_guard_instance_activation_v1()')) IS DISTINCT FROM '"""+digest(candidate.group(1))+"""'
  OR to_regprocedure('public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)') IS NULL
+ OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)')) IS DISTINCT FROM '"""+digest(registration[0])+"""'
+ OR has_function_privilege('authenticated','public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)','EXECUTE')
+ OR has_function_privilege('anon','public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)','EXECUTE')
+ OR has_function_privilege('service_role','public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)','EXECUTE')
  OR has_function_privilege('service_role','public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)','EXECUTE')
  OR (SELECT array_agg(c.relname::text ORDER BY c.relname::text) FROM pg_class c WHERE c.relnamespace='neroxa_preacceptance'::regnamespace AND c.relkind IN ('r','p')) IS DISTINCT FROM """+arr(tables)+"""
  OR (SELECT array_agg(p.proname::text ORDER BY p.proname::text) FROM pg_proc p WHERE p.pronamespace='neroxa_preacceptance'::regnamespace) IS DISTINCT FROM """+arr(functions)+"""
@@ -63,6 +69,7 @@ END $guard$;
 """
 s+='\n'.join('DROP TRIGGER '+n+' ON '+schema+'.'+table+' RESTRICT;' for n,schema,table in triggers)+'\n'
 s+=original.group(0)+'\n'
+s+="DROP FUNCTION public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text) RESTRICT;\n"
 s+="DROP FUNCTION public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb) RESTRICT;\n"
 s+="""DO $functions$
 DECLARE signatures text;
@@ -81,6 +88,7 @@ DO $readback$
 BEGIN
  IF to_regnamespace('neroxa_preacceptance') IS NOT NULL
  OR to_regprocedure('public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)') IS NOT NULL
+ OR to_regprocedure('public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)') IS NOT NULL
  OR EXISTS(SELECT 1 FROM public.neroxa_plans WHERE slug='food-personalizado')
  OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('private.neroxa_food_guard_instance_activation_v1()')) IS DISTINCT FROM '"""+digest(original.group(1))+"""'
  THEN RAISE EXCEPTION 'REVERSAL_READBACK_FAILED'; END IF;

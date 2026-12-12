@@ -42,6 +42,7 @@ DECLARE f record;
 BEGIN
  IF to_regnamespace('neroxa_preacceptance') IS NOT NULL
  OR to_regprocedure('public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)') IS NOT NULL
+ OR to_regprocedure('public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)') IS NOT NULL
  OR EXISTS(SELECT 1 FROM public.neroxa_plans WHERE slug='food-personalizado')
  OR EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name IN ('neroxa_proposals','neroxa_contracts') AND column_name IN ('custom_scope','custom_scope_version'))
  THEN RAISE EXCEPTION 'COMMERCIAL_PREIMAGE_ALREADY_CHANGED'; END IF;
@@ -63,11 +64,12 @@ scope=anchor+fixture.split(anchor,1)[1]
 assert scope.count("CREATE TRIGGER ")==3 and "Synthetic" not in scope
 # Both phases are assembled in dependency order. No captured official function
 # is copied from the fixtures: only the previously reviewed scope extension.
-names=["lifecycle.review.sql","catalog.review.sql","signature.review.sql","preparation.review.sql","native-preparation.review.sql","conversion.review.sql","operational-review.review.sql","training.review.sql","transport.review.sql"]
+names=["lifecycle.review.sql","catalog.review.sql","signature.review.sql","preparation.review.sql","native-preparation.review.sql","conversion.review.sql","operational-review.review.sql","training.review.sql","transport.review.sql","instrument-registration.review.sql"]
 chunks=[read(names[0]),scope]+[read(n) for n in names[1:]]
 closed="""
 -- The assembled package is not an authorization to enable any service endpoint.
 REVOKE ALL ON FUNCTION public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON SCHEMA neroxa_preacceptance FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON ALL TABLES IN SCHEMA neroxa_preacceptance FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA neroxa_preacceptance FROM PUBLIC,anon,authenticated,service_role;
@@ -81,10 +83,16 @@ BEGIN
  OR EXISTS(SELECT 1 FROM neroxa_preacceptance.native_conversions)
  OR EXISTS(SELECT 1 FROM neroxa_preacceptance.training_windows)
  OR EXISTS(SELECT 1 FROM neroxa_preacceptance.training_orders)
+ OR EXISTS(SELECT 1 FROM neroxa_preacceptance.instrument_registration_approvals)
+ OR EXISTS(SELECT 1 FROM neroxa_preacceptance.contract_instruments)
  THEN RAISE EXCEPTION 'COMMERCIAL_INSTALL_NOT_CLOSED'; END IF;
+ IF EXISTS(SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl WHERE p.oid=to_regprocedure('public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)') AND acl.grantee=0 AND acl.privilege_type='EXECUTE')
+ THEN RAISE EXCEPTION 'REGISTRATION_PUBLIC_EXECUTE'; END IF;
  FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
   IF has_schema_privilege(r,'neroxa_preacceptance','USAGE')
   OR has_function_privilege(r,'public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)','EXECUTE')
+  OR has_function_privilege(r,'public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)','EXECUTE')
+  OR has_table_privilege(r,'neroxa_preacceptance.instrument_registration_approvals','SELECT,INSERT,UPDATE,DELETE')
   OR EXISTS(SELECT 1 FROM pg_proc p WHERE p.pronamespace='neroxa_preacceptance'::regnamespace AND has_function_privilege(r,p.oid,'EXECUTE'))
   THEN RAISE EXCEPTION 'COMMERCIAL_INSTALL_ACL_DRIFT: %',r; END IF;
  END LOOP;
