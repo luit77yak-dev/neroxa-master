@@ -5,6 +5,8 @@ on:
     paths:
       - ".github/workflows/promissao-training-browser.yml"
       - "reviews/promissao-training-browser/**"
+      - "package.json"
+      - "package-lock.json"
 permissions:
   contents: read
 concurrency:
@@ -44,7 +46,7 @@ jobs:
       - name: Build actual Master component with closed test transport
         run: |
           set -euo pipefail
-          npm install
+          npm ci
           python3 reviews/promissao-training-browser/harness.py "$GITHUB_WORKSPACE"
           node .training-browser-lab/build.mjs "$RUNNER_TEMP/training-browser"
           python3 -m venv "$RUNNER_TEMP/training-venv"

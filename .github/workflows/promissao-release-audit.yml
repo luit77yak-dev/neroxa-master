@@ -4,6 +4,8 @@ on:
     branches: [feat/food-personalizado-v1]
     paths:
       - ".github/workflows/promissao-release-audit.yml"
+      - "package.json"
+      - "package-lock.json"
   workflow_dispatch:
 permissions:
   contents: read
