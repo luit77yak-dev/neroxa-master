@@ -589,7 +589,7 @@ function MasterContractsPage() {
                     )}
 
                     {selectedId === contract.id && (
-                      <section className="mt-4 space-y-3 rounded-xl border border-border p-4 text-sm">
+                      <section className="mt-4 space-y-3 rounded-xl border p-4 text-sm">
                         <h3 className="font-semibold">Registros de assinatura</h3>
                         <div className="grid gap-3 sm:grid-cols-2">
                           <div className="min-w-0 rounded-lg bg-muted/40 p-3">
@@ -789,9 +789,10 @@ function MasterContractsPage() {
                             <section>
                               <h3 className="font-semibold">5. Status e versão</h3>
                               <p className="mt-1 text-muted-foreground">
-                                Versão {contract.version}. Assinatura:{" "}
-                                {displayedSignature}. Status operacional:{" "}
-                                {CONTRACT_STATUS_LABELS[contract.status]}.
+                                Versão {contract.version}. Assinatura: {displayedSignature}.
+                              </p>
+                              <p className="mt-1 text-muted-foreground">
+                                Status operacional: {CONTRACT_STATUS_LABELS[contract.status]}.
                               </p>
                             </section>
                           </div>
