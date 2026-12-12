@@ -102,16 +102,16 @@ BEGIN
  IF public.neroxa_custom_commercial_dispatch_v1(cl,'provider_sign',c,jsonb_build_object('expected',r->'document','name','Synthetic Admin','signerRole','Responsible','confirmed',true)) IS DISTINCT FROM '{"ok":true}'::jsonb THEN RAISE EXCEPTION 'provider signature failed'; END IF;
 END $provider$;
 RESET ROLE;
-DO $ BEGIN
+DO $$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.neroxa_contracts WHERE id='70000000-0000-4000-8000-000000000004' AND status='DRAFT' AND signature_status='SIGNED')
  OR (SELECT count(*) FROM public.neroxa_contract_signatures WHERE contract_id='70000000-0000-4000-8000-000000000004')<>2
  OR EXISTS(SELECT 1 FROM public.neroxa_subscriptions)
  OR EXISTS(SELECT 1 FROM public.neroxa_billing_records) THEN RAISE EXCEPTION 'scoped signature side effect'; END IF;
-END $;
+END $$;
 ROLLBACK TO SAVEPOINT scoped_signature_lab;
 RELEASE SAVEPOINT scoped_signature_lab;
 SELECT set_config('fixture.actor','10000000-0000-4000-8000-000000000002',true),set_config('fixture.session','20000000-0000-4000-8000-000000000002',true);
-DO $
+DO $$
 DECLARE c uuid:='70000000-0000-4000-8000-000000000004'; doc jsonb:=neroxa_preacceptance.review_contract(c);
 BEGIN
  BEGIN PERFORM neroxa_preacceptance.customer_sign(c,doc,'Synthetic Owner',false); RAISE EXCEPTION 'implicit signature passed' USING ERRCODE='P0002'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'CUSTOMER_SIGNATURE_CONFIRMATION_REQUIRED' THEN RAISE; END IF; END;
