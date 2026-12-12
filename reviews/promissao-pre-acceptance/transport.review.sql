@@ -41,6 +41,10 @@ BEGIN
    WHEN 'review_operational' THEN result:=neroxa_preacceptance.operational_document(p_id);
    WHEN 'accept_operational' THEN
     result:=neroxa_preacceptance.confirm_operational_document(p_id,p_payload->'expected',p_payload->'confirmed'='true'::jsonb);
+   WHEN 'training_snapshot' THEN result:=neroxa_preacceptance.training_dispatch(p_id,p_action,p_payload);
+   WHEN 'training_tv' THEN result:=neroxa_preacceptance.training_dispatch(p_id,p_action,p_payload);
+   WHEN 'training_create' THEN result:=neroxa_preacceptance.training_dispatch(p_id,p_action,p_payload);
+   WHEN 'training_advance' THEN result:=neroxa_preacceptance.training_dispatch(p_id,p_action,p_payload);
    ELSE RAISE EXCEPTION 'COMMERCIAL_ACTION_NOT_ALLOWED' USING ERRCODE='42501';
   END CASE;
   PERFORM set_config('request.jwt.claims',coalesce(prior,''),true);

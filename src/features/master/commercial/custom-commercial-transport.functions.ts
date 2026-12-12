@@ -34,6 +34,12 @@ export const customCommercialAction = createServerFn({ method: "POST" })
     ) {
       throw new Error("Homologação operacional ainda indisponível.");
     }
+    if (
+      data.action.startsWith("training_") &&
+      process.env["NEROXA_TRAINING_ENABLED"] !== "true"
+    ) {
+      throw new Error("Treinamento ainda indisponível.");
+    }
     const payload = commercialPayload(data);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: result, error } = await supabaseAdmin.rpc(

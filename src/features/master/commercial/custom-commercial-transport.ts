@@ -10,6 +10,26 @@ export const commercialActionSchema = z.discriminatedUnion("action", [
   z.object({ ...base, action: z.literal("review_contract") }).strict(),
   z.object({ ...base, action: z.literal("review_provider_contract") }).strict(),
   z.object({ ...base, action: z.literal("review_operational") }).strict(),
+  z.object({ ...base, action: z.literal("training_snapshot") }).strict(),
+  z.object({ ...base, action: z.literal("training_tv") }).strict(),
+  z
+    .object({
+      ...base,
+      action: z.literal("training_create"),
+      requestId: z.string().uuid(),
+      product: z.enum(["calabresa", "frango", "meio-a-meio"]),
+      quantity: z.number().int().min(1).max(10),
+    })
+    .strict(),
+  z
+    .object({
+      ...base,
+      action: z.literal("training_advance"),
+      orderId: z.string().uuid(),
+      expectedStatus: z.enum(["RECEIVED", "CONFIRMED", "PREPARING"]),
+      nextStatus: z.enum(["CONFIRMED", "PREPARING", "READY", "CANCELLED"]),
+    })
+    .strict(),
   z
     .object({
       ...base,
@@ -72,6 +92,16 @@ export function verifiedCommercialClaims(
 }
 
 export function commercialPayload(input: z.infer<typeof commercialActionSchema>) {
+  if (input.action === "training_create") {
+    return { request_id: input.requestId, product: input.product, quantity: input.quantity };
+  }
+  if (input.action === "training_advance") {
+    return {
+      order_id: input.orderId,
+      expected_status: input.expectedStatus,
+      next_status: input.nextStatus,
+    };
+  }
   if (!("expected" in input)) return {};
   const document: unknown = JSON.parse(input.expected);
   if (typeof document !== "object" || document === null || Array.isArray(document)) {

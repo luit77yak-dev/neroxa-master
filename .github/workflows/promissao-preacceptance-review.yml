@@ -48,7 +48,7 @@ jobs:
             tee "$RUNNER_TEMP/promissao-catalog.log"
           grep -Fx PROMISSAO_CATALOG_ISOLATION_REVIEW_PASS "$RUNNER_TEMP/promissao-catalog.log"
           docker exec "$PG_CONTAINER" createdb -U postgres promissao_chain
-          { sed '/^CREATE ROLE \(anon\|authenticated\|service_role\) NOLOGIN;$/d' baseline.fixture.sql; cat official.fixture.sql triggers.fixture.sql lifecycle.review.sql signature.fixture.sql signature.review.sql transport.review.sql preparation.review.sql native-preparation.fixture.sql native-preparation.review.sql signature.test.sql preparation.test.sql conversion.review.sql operational-review.review.sql conversion.test.sql; } |
+          { sed '/^CREATE ROLE \(anon\|authenticated\|service_role\) NOLOGIN;$/d' baseline.fixture.sql; cat official.fixture.sql triggers.fixture.sql lifecycle.review.sql signature.fixture.sql signature.review.sql transport.review.sql preparation.review.sql native-preparation.fixture.sql native-preparation.review.sql signature.test.sql preparation.test.sql conversion.review.sql operational-review.review.sql training.review.sql training.test.sql conversion.test.sql; } |
             docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_chain -v ON_ERROR_STOP=1 |
             tee "$RUNNER_TEMP/promissao-signature.log"
           grep -Fx PROMISSAO_CUSTOM_SIGNATURE_REVIEW_PASS "$RUNNER_TEMP/promissao-signature.log"
@@ -56,4 +56,5 @@ jobs:
           grep -Fx PROMISSAO_CLOSED_PREPARATION_REVIEW_PASS "$RUNNER_TEMP/promissao-signature.log"
           grep -Fx PROMISSAO_NATIVE_ALLOCATION_REVIEW_PASS "$RUNNER_TEMP/promissao-signature.log"
           grep -Fx PROMISSAO_NATIVE_CONVERSION_REVIEW_PASS "$RUNNER_TEMP/promissao-signature.log"
+          grep -Fx PROMISSAO_ISOLATED_TRAINING_PASS "$RUNNER_TEMP/promissao-signature.log"
           echo 'PRODUCTION_DB=NO; DEPLOY=NO; ADMISSION=CLOSED; BILLING=NO'

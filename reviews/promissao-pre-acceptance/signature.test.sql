@@ -1,7 +1,7 @@
 -- Focused disposable tests; no real signature, payment or acceptance.
 SELECT set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true),set_config('fixture.session','20000000-0000-4000-8000-000000000001',true);
 INSERT INTO public.neroxa_proposals(id,client_id,plan_id,system_id,status,commercial_model,billing_period,recurring_value,setup_value,currency,version,custom_scope,custom_scope_version,title,notes,valid_until)
-VALUES('60000000-0000-4000-8000-000000000004','30000000-0000-4000-8000-000000000001','50000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000001','DRAFT','SUBSCRIPTION','MONTHLY',99.90,149.90,'BRL',1,'["central"]',1,'Synthetic proposal','Synthetic terms',current_date+1);
+VALUES('60000000-0000-4000-8000-000000000004','30000000-0000-4000-8000-000000000001','50000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000001','DRAFT','SUBSCRIPTION','MONTHLY',99.90,149.90,'BRL',1,'["catalogo","central","cozinha","pdv","tv"]',1,'Synthetic proposal','Synthetic terms',current_date+1);
 UPDATE public.neroxa_proposals SET status='SENT' WHERE id='60000000-0000-4000-8000-000000000004';
 DO $$ BEGIN
  BEGIN UPDATE public.neroxa_proposals SET status='ACCEPTED' WHERE id='60000000-0000-4000-8000-000000000004'; RAISE EXCEPTION 'direct proposal accepted' USING ERRCODE='P0002'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;

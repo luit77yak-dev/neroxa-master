@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { reviewScope } from "./contract-scope";
 import { callCustomCommercial } from "./custom-commercial-client";
 import { OperationalReview } from "./OperationalReview";
+import { TrainingEntry } from "./TrainingEntry";
 
 const termsSchema = z.object({
   id: z.string().uuid(),
@@ -56,6 +57,7 @@ export function CustomCommercialEntry({
     id: string | null;
     provider: boolean;
     operational: boolean;
+    training: boolean;
   } | null>(null);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -63,12 +65,16 @@ export function CustomCommercialEntry({
       id: params.get("customId"),
       provider: params.get("review") === "provider",
       operational: params.get("review") === "operational",
+      training: params.get("review") === "training",
     });
   }, []);
   if (!query) return <main className="p-6 text-sm">Carregando...</main>;
   if (query.id === null) return legacy;
   if (!z.string().uuid().safeParse(query.id).success) {
     return <main className="p-6">Link comercial inválido.</main>;
+  }
+  if (kind === "contract" && query.training) {
+    return <TrainingEntry key={query.id} id={query.id} />;
   }
   if (kind === "contract" && query.operational) {
     return <OperationalReview key={query.id} id={query.id} />;
