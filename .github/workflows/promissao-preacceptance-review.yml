@@ -47,4 +47,8 @@ jobs:
             docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_review -v ON_ERROR_STOP=1 |
             tee "$RUNNER_TEMP/promissao-catalog.log"
           grep -Fx PROMISSAO_CATALOG_ISOLATION_REVIEW_PASS "$RUNNER_TEMP/promissao-catalog.log"
+          cat signature.fixture.sql signature.review.sql signature.test.sql |
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_review -v ON_ERROR_STOP=1 |
+            tee "$RUNNER_TEMP/promissao-signature.log"
+          grep -Fx PROMISSAO_CUSTOM_SIGNATURE_REVIEW_PASS "$RUNNER_TEMP/promissao-signature.log"
           echo 'PRODUCTION_DB=NO; DEPLOY=NO; ADMISSION=CLOSED; BILLING=NO'
