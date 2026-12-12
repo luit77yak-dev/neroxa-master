@@ -13,6 +13,7 @@ import {
 } from "./custom-commercial-transport";
 import { OperationalReview } from "./OperationalReview";
 import { TrainingEntry } from "./TrainingEntry";
+import { prepareRegisteredContractCopy } from "./registered-contract-copy";
 
 const termsSchema = z.object({
   id: z.string().uuid(),
@@ -226,6 +227,33 @@ function CustomReview({
     }
   };
 
+  const exportInstrument = async (format: "text" | "print") => {
+    if (!packet || busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const copy = await prepareRegisteredContractCopy(packet);
+      const blob = new Blob([format === "text" ? copy.text : copy.html], {
+        type: format === "text" ? "text/plain;charset=utf-8" : "text/html;charset=utf-8",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = window.document.createElement("a");
+      link.href = url;
+      if (format === "text") {
+        link.download = copy.filename + ".txt";
+      } else {
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+      }
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setMessage("Não foi possível preparar a cópia íntegra do instrumento.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const scope = reviewScope({
     custom_scope: terms?.scope,
     custom_scope_version: terms?.scope_version,
@@ -371,7 +399,29 @@ function CustomReview({
                 <p>Documento: {packet.provider_tax_id}</p>
                 <p>Prazo inicial: {packet.term_months ?? "Não informado"}</p>
                 <h3 className="font-semibold">Instrumento contratual integral</h3>
-                <div className="whitespace-pre-wrap break-words">{packet.instrument.body}</div>
+                <div className="whitespace-pre-wrap break-words rounded-lg bg-muted/40 p-4 leading-7">
+                  {packet.instrument.body}
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void exportInstrument("text")}
+                  >
+                    Baixar texto registrado
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void exportInstrument("print")}
+                  >
+                    Abrir para imprimir / PDF
+                  </Button>
+                </div>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  Cópia para conferência. Use Imprimir na nova aba para salvar o PDF. A cópia não
+                  certifica assinaturas; o hash identifica apenas o texto registrado.
+                </p>
                 <p className="break-all text-xs text-muted-foreground">
                   SHA-256 conferido: {packet.instrument.sha256}
                 </p>
