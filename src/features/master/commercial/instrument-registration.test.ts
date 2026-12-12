@@ -11,9 +11,9 @@ const id = "10000000-0000-4000-8000-000000000002";
 async function input() {
   const bytes = new TextEncoder().encode(body);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
-  const sha256 = Array.from(new Uint8Array(digest), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
+  const hashBytes = new Uint8Array(digest);
+  const hex = Array.from(hashBytes, (b) => b.toString(16).padStart(2, "0"));
+  const sha256 = hex.join("");
   return { id, version: 1, body, sha256, confirmed: true as const };
 }
 
@@ -27,7 +27,8 @@ describe("instrument registration transport", () => {
   it("rejects injected identity, missing confirmation and draft text", async () => {
     const data = await input();
     expect(instrumentRegistrationSchema.safeParse({ ...data, operator: id }).success).toBe(false);
-    expect(instrumentRegistrationSchema.safeParse({ ...data, confirmed: false }).success).toBe(false);
+    const unconfirmed = instrumentRegistrationSchema.safeParse({ ...data, confirmed: false });
+    expect(unconfirmed.success).toBe(false);
     await expect(
       validateInstrumentRegistration({ ...data, body: body + " [a pactuar]" }),
     ).rejects.toThrow("Instrumento incompleto");
