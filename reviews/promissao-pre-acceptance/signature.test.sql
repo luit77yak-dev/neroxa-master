@@ -22,10 +22,23 @@ END $$;
 SELECT set_config('fixture.actor','10000000-0000-4000-8000-000000000001',true),set_config('fixture.session','20000000-0000-4000-8000-000000000001',true);
 INSERT INTO public.neroxa_contracts(id,client_id,proposal_id,plan_id,system_id,status,signature_status,commercial_model,billing_period,recurring_value,setup_value,currency,version,custom_scope,custom_scope_version,title)
 SELECT '70000000-0000-4000-8000-000000000004',client_id,id,plan_id,system_id,'DRAFT','NOT_SENT',commercial_model,billing_period,recurring_value,setup_value,currency,1,custom_scope,custom_scope_version,title FROM public.neroxa_proposals WHERE id='60000000-0000-4000-8000-000000000004';
+DO $instrument_test$
+DECLARE c uuid:='70000000-0000-4000-8000-000000000004'; body text:='Synthetic instrument for laboratory tests only. Setup BRL 149.90 once; recurring BRL 99.90 only after documented operational acceptance. This text is not a contract.'; h text;
+BEGIN
+ BEGIN PERFORM neroxa_preacceptance.issue_contract(c); RAISE EXCEPTION 'issued without instrument' USING ERRCODE='P0002'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'INSTRUMENT_REQUIRED' THEN RAISE; END IF; END;
+ BEGIN PERFORM neroxa_preacceptance.register_instrument(c,2,body,'fixture-only'); RAISE EXCEPTION 'wrong version registered' USING ERRCODE='P0002'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'INSTRUMENT_DRAFT_REQUIRED' THEN RAISE; END IF; END;
+ BEGIN PERFORM neroxa_preacceptance.register_instrument(c,1,body||' [a pactuar]','fixture-only'); RAISE EXCEPTION 'placeholder registered' USING ERRCODE='P0002'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'INSTRUMENT_INCOMPLETE' THEN RAISE; END IF; END;
+ h:=neroxa_preacceptance.register_instrument(c,1,body,'fixture-only');
+ IF h IS DISTINCT FROM encode(sha256(convert_to(body,'UTF8')),'hex') OR h IS DISTINCT FROM neroxa_preacceptance.register_instrument(c,1,body,'fixture-only') THEN RAISE EXCEPTION 'instrument digest mismatch'; END IF;
+ BEGIN PERFORM neroxa_preacceptance.register_instrument(c,1,body||' Changed.','fixture-only'); RAISE EXCEPTION 'instrument replaced' USING ERRCODE='P0002'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'INSTRUMENT_IMMUTABLE' THEN RAISE; END IF; END;
+ BEGIN UPDATE neroxa_preacceptance.contract_instruments SET body=contract_instruments.body||' Changed.' WHERE contract_id=c; RAISE EXCEPTION 'instrument edited' USING ERRCODE='P0002'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'INSTRUMENT_IMMUTABLE' THEN RAISE; END IF; END;
+ IF has_function_privilege('authenticated','neroxa_preacceptance.register_instrument(uuid,integer,text,text)','EXECUTE') OR has_function_privilege('service_role','neroxa_preacceptance.register_instrument(uuid,integer,text,text)','EXECUTE') THEN RAISE EXCEPTION 'instrument registration exposed'; END IF;
+END $instrument_test$;
 DO $$
 DECLARE c uuid:='70000000-0000-4000-8000-000000000004'; doc jsonb:=neroxa_preacceptance.issue_contract(c);
 BEGIN
  IF doc IS DISTINCT FROM neroxa_preacceptance.issue_contract(c) THEN RAISE EXCEPTION 'issue replay changed document'; END IF;
+ IF doc->'instrument'->>'sha256' IS DISTINCT FROM encode(sha256(convert_to(doc->'instrument'->>'body','UTF8')),'hex') THEN RAISE EXCEPTION 'packet lost full instrument'; END IF;
  BEGIN UPDATE public.neroxa_contracts SET signature_status='PENDING_NEROXA' WHERE id=c; RAISE EXCEPTION 'direct signature passed' USING ERRCODE='P0002'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM neroxa_preacceptance.provider_sign(c,doc,'Synthetic Admin','Responsible',true); RAISE EXCEPTION 'provider signed first' USING ERRCODE='P0002'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'PROVIDER_SIGNATURE_CONFIRMATION_REQUIRED' THEN RAISE; END IF; END;
  BEGIN UPDATE public.neroxa_contracts SET title='Changed' WHERE id=c; RAISE EXCEPTION 'issued title changed' USING ERRCODE='P0002'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'CUSTOM_DOCUMENT_FROZEN' THEN RAISE; END IF; END;
@@ -35,6 +48,7 @@ DO $$
 DECLARE c uuid:='70000000-0000-4000-8000-000000000004'; doc jsonb:=neroxa_preacceptance.review_contract(c);
 BEGIN
  BEGIN PERFORM neroxa_preacceptance.customer_sign(c,doc,'Synthetic Owner',false); RAISE EXCEPTION 'implicit signature passed' USING ERRCODE='P0002'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'CUSTOMER_SIGNATURE_CONFIRMATION_REQUIRED' THEN RAISE; END IF; END;
+ BEGIN PERFORM neroxa_preacceptance.customer_sign(c,jsonb_set(doc,'{instrument,body}','"Changed"'),'Synthetic Owner',true); RAISE EXCEPTION 'changed instrument signed' USING ERRCODE='P0002'; EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'CUSTOMER_SIGNATURE_CONFIRMATION_REQUIRED' THEN RAISE; END IF; END;
  PERFORM neroxa_preacceptance.customer_sign(c,doc,'Synthetic Owner',true);
  PERFORM neroxa_preacceptance.customer_sign(c,doc,'Synthetic Owner',true);
 END $$;

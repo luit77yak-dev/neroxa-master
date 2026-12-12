@@ -1,5 +1,5 @@
 -- HOLD. Private review functions; no production grants or transport.
--- The confirmed document is an exact structured snapshot, not a rendered legal instrument.
+-- The packet binds the exact full text as well as the structured commercial terms.
 CREATE TABLE neroxa_preacceptance.proposal_decisions(
  proposal_id uuid PRIMARY KEY REFERENCES public.neroxa_proposals(id) ON DELETE RESTRICT,
  actor_id uuid NOT NULL, decision text NOT NULL CHECK(decision IN ('ACCEPTED','REJECTED')),
@@ -45,12 +45,63 @@ BEGIN
  'scope',p.custom_scope,'scope_version',p.custom_scope_version,
  'recurring_start','AFTER_DOCUMENTED_OPERATIONAL_ACCEPTANCE','setup_charge','SEPARATE_AS_SIGNED');
 END $$;
+-- A complete document must be attached to the exact contract and proposal version.
+-- No browser/service grant or dispatcher action for registration. A separately
+-- authorized review/installation procedure must verify the actual legal instrument.
+CREATE TABLE neroxa_preacceptance.contract_instruments(
+ contract_id uuid PRIMARY KEY REFERENCES public.neroxa_contracts(id) ON DELETE RESTRICT,
+ contract_version integer NOT NULL CHECK(contract_version>0),
+ proposal_snapshot jsonb NOT NULL,
+ body text NOT NULL CHECK(length(btrim(body)) BETWEEN 100 AND 12000),
+ body_sha256 text NOT NULL CHECK(body_sha256 ~ '^[a-f0-9]{64}$'),
+ review_reference text NOT NULL CHECK(length(btrim(review_reference)) BETWEEN 3 AND 300),
+ registered_by uuid NOT NULL,
+ registered_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ CHECK(body_sha256=encode(sha256(convert_to(body,'UTF8')),'hex'))
+);
+ALTER TABLE neroxa_preacceptance.contract_instruments ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON neroxa_preacceptance.contract_instruments FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION neroxa_preacceptance.register_instrument(cid uuid,version_no integer,body_text text,review_ref text) RETURNS text
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+DECLARE u uuid:=neroxa_preacceptance.platform_actor(); c public.neroxa_contracts; doc jsonb; h text; prev neroxa_preacceptance.contract_instruments;
+BEGIN
+ SELECT * INTO STRICT c FROM public.neroxa_contracts WHERE id=cid FOR UPDATE;
+ IF c.status IS DISTINCT FROM 'DRAFT' OR c.signature_status IS DISTINCT FROM 'NOT_SENT'
+ OR c.version IS DISTINCT FROM version_no OR EXISTS(SELECT 1 FROM neroxa_preacceptance.contract_packets p WHERE p.contract_id=cid)
+ THEN RAISE EXCEPTION 'INSTRUMENT_DRAFT_REQUIRED'; END IF;
+ IF body_text IS NULL OR length(btrim(body_text)) NOT BETWEEN 100 AND 12000
+ OR body_text ~* '\[(a pactuar|a confirmar|preencher|●|pendente)[^]]*\]'
+ OR review_ref IS NULL OR length(btrim(review_ref)) NOT BETWEEN 3 AND 300
+ THEN RAISE EXCEPTION 'INSTRUMENT_INCOMPLETE'; END IF;
+ doc:=neroxa_preacceptance.proposal_document(c.proposal_id);
+ IF NOT EXISTS(SELECT 1 FROM neroxa_preacceptance.proposal_decisions d WHERE d.proposal_id=c.proposal_id AND d.decision='ACCEPTED' AND d.document=doc)
+ THEN RAISE EXCEPTION 'ACCEPTED_CUSTOM_PROPOSAL_REQUIRED'; END IF;
+ h:=pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(body_text,'UTF8')),'hex');
+ INSERT INTO neroxa_preacceptance.contract_instruments(contract_id,contract_version,proposal_snapshot,body,body_sha256,review_reference,registered_by)
+ VALUES(cid,version_no,doc,body_text,h,btrim(review_ref),u) ON CONFLICT(contract_id) DO NOTHING;
+ SELECT * INTO STRICT prev FROM neroxa_preacceptance.contract_instruments WHERE contract_id=cid;
+ IF prev.contract_version IS DISTINCT FROM version_no OR prev.proposal_snapshot IS DISTINCT FROM doc OR prev.body IS DISTINCT FROM body_text
+ OR prev.review_reference IS DISTINCT FROM btrim(review_ref) OR prev.registered_by IS DISTINCT FROM u
+ THEN RAISE EXCEPTION 'INSTRUMENT_IMMUTABLE'; END IF;
+ RETURN h;
+END $$;
+CREATE FUNCTION neroxa_preacceptance.prevent_instrument_change() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
+BEGIN
+ RAISE EXCEPTION 'INSTRUMENT_IMMUTABLE';
+END $$;
+CREATE TRIGGER promissao_instrument_immutable BEFORE UPDATE OR DELETE ON neroxa_preacceptance.contract_instruments
+ FOR EACH ROW EXECUTE FUNCTION neroxa_preacceptance.prevent_instrument_change();
+
 CREATE FUNCTION neroxa_preacceptance.contract_document(cid uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
-DECLARE c public.neroxa_contracts; p jsonb;
+DECLARE c public.neroxa_contracts; p jsonb; i neroxa_preacceptance.contract_instruments;
 BEGIN
  SELECT * INTO STRICT c FROM public.neroxa_contracts WHERE id=cid FOR SHARE;
  p:=neroxa_preacceptance.proposal_document(c.proposal_id);
+ SELECT * INTO i FROM neroxa_preacceptance.contract_instruments WHERE contract_id=cid;
+ IF NOT FOUND OR i.contract_version IS DISTINCT FROM c.version OR i.proposal_snapshot IS DISTINCT FROM p
+ THEN RAISE EXCEPTION 'INSTRUMENT_REQUIRED'; END IF;
  IF NOT EXISTS(SELECT 1 FROM neroxa_preacceptance.proposal_decisions d WHERE d.proposal_id=c.proposal_id AND d.decision='ACCEPTED' AND d.document=p)
  OR c.client_id IS DISTINCT FROM (p->>'client_id')::uuid OR c.plan_id IS DISTINCT FROM (p->>'plan_id')::uuid
  OR c.system_id IS DISTINCT FROM (p->>'system_id')::uuid OR c.custom_scope IS DISTINCT FROM p->'scope'
@@ -64,7 +115,8 @@ BEGIN
  RETURN jsonb_build_object('contract_id',c.id,'version',c.version,'title',c.title,'number',c.contract_number,
  'issued_at',c.issued_at,'term_months',c.term_months,'provider_legal_name',c.neroxa_legal_name,
  'provider_tax_id',c.neroxa_tax_id,'provider_trade_name',c.neroxa_trade_name,'provider_type',c.neroxa_entity_type,
- 'proposal',p,'operational_acceptance_is_separate',true,'no_monthly_charge_before_acceptance',true);
+ 'proposal',p,'instrument',jsonb_build_object('body',i.body,'sha256',i.body_sha256,'version',i.contract_version),
+ 'operational_acceptance_is_separate',true,'no_monthly_charge_before_acceptance',true);
 END $$;
 
 CREATE FUNCTION neroxa_preacceptance.review_proposal(pid uuid) RETURNS jsonb
@@ -112,6 +164,8 @@ BEGIN
   RETURN packet.document;
  END IF;
  IF c.signature_status IS DISTINCT FROM 'NOT_SENT' THEN RAISE EXCEPTION 'UNISSUED_CONTRACT_REQUIRED'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM neroxa_preacceptance.contract_instruments i WHERE i.contract_id=cid AND i.contract_version=c.version)
+ THEN RAISE EXCEPTION 'INSTRUMENT_REQUIRED'; END IF;
  PERFORM public.send_neroxa_contract_for_signature(cid);
  doc:=neroxa_preacceptance.contract_document(cid);
  INSERT INTO neroxa_preacceptance.contract_packets(contract_id,document,issued_by) VALUES(cid,doc,u);

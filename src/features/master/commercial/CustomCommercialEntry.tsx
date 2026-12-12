@@ -30,6 +30,11 @@ const packetSchema = z.object({
   provider_tax_id: z.string(),
   term_months: z.number().nullable(),
   proposal: termsSchema,
+  instrument: z.object({
+    body: z.string().min(100).max(12000),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    version: z.number().int().positive(),
+  }),
   no_monthly_charge_before_acceptance: z.literal(true),
 });
 type Terms = z.infer<typeof termsSchema>;
@@ -91,6 +96,9 @@ function CustomReview({
           : "review_contract";
     const result = await callCustomCommercial({ id, action });
     const nextPacket = kind === "contract" ? packetSchema.parse(result) : null;
+    if (nextPacket && nextPacket.instrument.version !== nextPacket.version) {
+      throw new Error("Versão do instrumento contratual inválida.");
+    }
     const nextTerms = nextPacket?.proposal ?? termsSchema.parse(result);
     const scope = reviewScope({
       custom_scope: nextTerms.scope,
@@ -229,6 +237,11 @@ function CustomReview({
                 <p>Prestadora: {packet.provider_legal_name}</p>
                 <p>Documento: {packet.provider_tax_id}</p>
                 <p>Prazo inicial: {packet.term_months ?? "Não informado"}</p>
+                <h3 className="font-semibold">Instrumento contratual integral</h3>
+                <div className="whitespace-pre-wrap break-words">{packet.instrument.body}</div>
+                <p className="break-all text-xs text-muted-foreground">
+                  Identificador do documento: {packet.instrument.sha256}
+                </p>
                 <p role="status">
                   Assinatura definitiva indisponível até a revisão do instrumento contratual
                   completo. A consulta não registra assinatura.
