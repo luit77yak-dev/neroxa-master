@@ -52,6 +52,29 @@ jobs:
             tee "$RUNNER_TEMP/commercial-package.log"
           grep -Fx PROMISSAO_COMMERCIAL_CLOSED_PACKAGE_PASS "$RUNNER_TEMP/commercial-package.log"
           echo 'PRODUCTION_DB=NO; DEPLOY=NO; ADMISSION=CLOSED; BILLING=NO'
+      - name: Rehearse reversal after committed closed install
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          python3 reviews/promissao-commercial-package/reverse.py "$RUNNER_TEMP/commercial-closed"
+          {
+            cat "$RUNNER_TEMP/commercial-closed/commercial.closed.review.sql"
+            echo 'COMMIT;'
+            cat "$RUNNER_TEMP/commercial-closed/commercial.closed.reverse.review.sql"
+            echo 'COMMIT;'
+            cat reviews/promissao-commercial-package/reverse.test.sql
+          } > "$RUNNER_TEMP/reversal-rehearsal.sql"
+          # New disposable database, roles already created by the earlier test.
+          docker exec "$PG_CONTAINER" createdb -U postgres promissao_reverse
+          {
+            sed '/^CREATE ROLE \(anon\|authenticated\|service_role\) NOLOGIN;$/d' "$RUNNER_TEMP/commercial-baseline.sql"
+            cat "$RUNNER_TEMP/reversal-rehearsal.sql"
+          } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_reverse -v ON_ERROR_STOP=1 |
+            tee "$RUNNER_TEMP/commercial-reverse.log"
+          grep -Fx PROMISSAO_POST_COMMIT_REVERSAL_PASS "$RUNNER_TEMP/commercial-reverse.log"
+          cd "$RUNNER_TEMP/commercial-closed"
+          sha256sum commercial.closed.review.sql commercial.closed.reverse.review.sql MANIFEST.json > SHA256SUMS.txt
       - name: Store only closed SQL and manifest
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
