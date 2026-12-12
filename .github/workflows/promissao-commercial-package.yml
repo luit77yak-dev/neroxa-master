@@ -2,7 +2,9 @@ name: Promissao consolidated commercial package - HOLD
 on:
   push:
     branches: [feat/food-personalizado-v1]
-    paths: ['.github/workflows/promissao-commercial-package.yml', 'reviews/promissao-commercial-package/**']
+    paths:
+      - ".github/workflows/promissao-commercial-package.yml"
+      - "reviews/promissao-commercial-package/**"
 permissions:
   contents: read
 concurrency:

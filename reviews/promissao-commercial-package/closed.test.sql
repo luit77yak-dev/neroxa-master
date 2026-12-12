@@ -10,6 +10,10 @@ BEGIN
  OR EXISTS(SELECT 1 FROM public.neroxa_billing_records)
  OR EXISTS(SELECT 1 FROM public.neroxa_system_instances)
  OR EXISTS(SELECT 1 FROM public.neroxa_provisioning_jobs)
+ OR EXISTS(SELECT 1 FROM neroxa_preacceptance.training_windows)
+ OR EXISTS(SELECT 1 FROM neroxa_preacceptance.training_orders)
+ OR has_function_privilege('service_role','neroxa_preacceptance.training_dispatch(uuid,text,jsonb)','EXECUTE')
+ OR has_function_privilege('authenticated','neroxa_preacceptance.open_training(uuid,uuid,uuid,timestamptz)','EXECUTE')
  OR (SELECT count(*) FROM public.neroxa_system_domains)<>1
  OR NOT EXISTS(SELECT 1 FROM public.neroxa_system_domains WHERE domain='food.neroxa.ia.br')
  THEN RAISE EXCEPTION 'LEGACY_STATE_CHANGED'; END IF;

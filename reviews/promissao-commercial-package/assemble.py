@@ -63,7 +63,7 @@ scope=anchor+fixture.split(anchor,1)[1]
 assert scope.count("CREATE TRIGGER ")==3 and "Synthetic" not in scope
 # Both phases are assembled in dependency order. No captured official function
 # is copied from the fixtures: only the previously reviewed scope extension.
-names=["lifecycle.review.sql","catalog.review.sql","signature.review.sql","preparation.review.sql","native-preparation.review.sql","conversion.review.sql","operational-review.review.sql","transport.review.sql"]
+names=["lifecycle.review.sql","catalog.review.sql","signature.review.sql","preparation.review.sql","native-preparation.review.sql","conversion.review.sql","operational-review.review.sql","training.review.sql","transport.review.sql"]
 chunks=[read(names[0]),scope]+[read(n) for n in names[1:]]
 closed="""
 -- The assembled package is not an authorization to enable any service endpoint.
@@ -79,6 +79,8 @@ BEGIN
  OR EXISTS(SELECT 1 FROM neroxa_preacceptance.native_preparations)
  OR EXISTS(SELECT 1 FROM neroxa_preacceptance.qualification_receipts)
  OR EXISTS(SELECT 1 FROM neroxa_preacceptance.native_conversions)
+ OR EXISTS(SELECT 1 FROM neroxa_preacceptance.training_windows)
+ OR EXISTS(SELECT 1 FROM neroxa_preacceptance.training_orders)
  THEN RAISE EXCEPTION 'COMMERCIAL_INSTALL_NOT_CLOSED'; END IF;
  FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
   IF has_schema_privilege(r,'neroxa_preacceptance','USAGE')
