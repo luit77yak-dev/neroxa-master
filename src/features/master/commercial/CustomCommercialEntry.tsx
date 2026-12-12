@@ -233,13 +233,15 @@ function CustomReview({
 
   return (
     <main className="min-h-screen bg-background px-4 py-6">
-      <Card className="mx-auto max-w-2xl space-y-5 p-5 sm:p-7">
-        <header>
-          <p className="text-xs font-semibold text-muted-foreground">NEROXA · FOOD PERSONALIZADO</p>
-          <h1 className="mt-2 text-2xl font-semibold">
+      <Card className="mx-auto max-w-3xl space-y-5 p-4 sm:p-7">
+        <header className="rounded-xl bg-emerald-950 p-5 text-white sm:p-7">
+          <p className="text-xs font-semibold tracking-widest text-emerald-200">
+            NEROXA · SOLUÇÕES PERSONALIZADAS
+          </p>
+          <h1 className="mt-3 break-words text-2xl font-semibold sm:text-3xl">
             {kind === "proposal" ? "Proposta comercial" : "Revisão do contrato"}
           </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="mt-3 text-sm leading-6 text-emerald-100">
             A mensalidade começa somente após o aceite operacional documentado.
           </p>
         </header>
@@ -285,19 +287,77 @@ function CustomReview({
         )}
         {terms && scope.kind === "custom" && (
           <div className="space-y-4 text-sm">
-            <h2 className="text-lg font-semibold">{packet?.title ?? terms.title}</h2>
-            <p>Proposta · versão {terms.version}</p>
-            <p>Implantação: {money(terms.setup)}</p>
-            <p>Mensalidade: {money(terms.recurring)}</p>
-            {terms.maintenance !== null && <p>Manutenção: {money(terms.maintenance)}</p>}
-            <p>Validade da proposta: {terms.valid_until ?? "Sem prazo"}</p>
-            <h3 className="font-semibold">Escopo negociado · versão {scope.version}</h3>
-            <ul className="list-disc space-y-1 pl-5">
-              {scope.labels.map((label, index) => (
-                <li key={scope.keys[index]}>{label}</li>
-              ))}
-            </ul>
-            {terms.notes && <p className="whitespace-pre-wrap break-words">{terms.notes}</p>}
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">
+                Food personalizado · Proposta versão {terms.version}
+              </p>
+              <h2 className="break-words text-xl font-semibold">{packet?.title ?? terms.title}</h2>
+              <p className="text-muted-foreground">
+                Validade da proposta: {terms.valid_until ?? "Sem prazo"}
+              </p>
+            </div>
+
+            <section aria-label="Investimento" className="space-y-3">
+              <h3 className="font-semibold">Investimento</h3>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="min-w-0 rounded-xl border border-border p-4">
+                  <p className="text-xs font-medium text-muted-foreground">Implantação única</p>
+                  <p className="mt-2 break-words text-2xl font-semibold">{money(terms.setup)}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Sem recorrência da implantação</p>
+                </div>
+                <div className="min-w-0 rounded-xl border border-border p-4">
+                  <p className="text-xs font-medium text-muted-foreground">Mensalidade</p>
+                  <p className="mt-2 break-words text-2xl font-semibold">{money(terms.recurring)}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Somente após aceite operacional documentado
+                  </p>
+                </div>
+              </div>
+              {terms.maintenance !== null && <p>Manutenção: {money(terms.maintenance)}</p>}
+            </section>
+
+            <section className="rounded-xl border border-border p-4">
+              <h3 className="font-semibold">Escopo negociado · versão {scope.version}</h3>
+              <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+                {scope.labels.map((label, index) => (
+                  <li
+                    key={scope.keys[index]}
+                    className="flex items-start gap-2 rounded-lg bg-muted p-3"
+                  >
+                    <span aria-hidden="true" className="font-semibold text-emerald-600">
+                      ✓
+                    </span>
+                    <span className="min-w-0 break-words">{label}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-3 text-xs leading-5 text-muted-foreground">
+                WhatsApp automático, interpretação de áudio e importação automática de
+                marketplaces não integram esta versão. A seleção de módulos não libera acesso.
+              </p>
+            </section>
+
+            {terms.notes && (
+              <section className="rounded-xl border border-border p-4">
+                <h3 className="font-semibold">Condições e observações</h3>
+                <p className="mt-2 whitespace-pre-wrap break-words leading-6">{terms.notes}</p>
+              </section>
+            )}
+            {kind === "proposal" && (
+              <section className="rounded-xl border border-border p-4">
+                <h3 className="font-semibold">Próximas etapas</h3>
+                <ol className="mt-3 list-decimal space-y-2 pl-5 text-muted-foreground">
+                  <li>Aceite da proposta comercial</li>
+                  <li>Formalização e assinatura do contrato</li>
+                  <li>Implantação, treinamento e validação operacional</li>
+                  <li>Aceite operacional documentado e início da mensalidade</li>
+                </ol>
+                <p className="mt-3 text-xs leading-5 text-muted-foreground">
+                  Aceitar esta proposta não equivale a assinar o contrato, liberar o sistema ou
+                  iniciar a cobrança.
+                </p>
+              </section>
+            )}
             {packet && (
               <section className="space-y-2 rounded-lg border p-3">
                 <p>
@@ -387,7 +447,7 @@ function CustomReview({
                   />
                   <span>Li os valores, o escopo e as condições desta proposta.</span>
                 </label>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                   <Button
                     variant="outline"
                     disabled={busy || !confirmed || !document}
