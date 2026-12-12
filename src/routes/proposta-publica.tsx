@@ -1,3 +1,4 @@
+import { CustomCommercialEntry } from "@/features/master/commercial/CustomCommercialEntry";
 import {
   reviewScope,
   mayUseLegacyAction,
@@ -32,7 +33,7 @@ type PublicProposal = ScopePayload & {
 };
 
 export const Route = createFileRoute("/proposta-publica")({
-  component: PublicProposalPage,
+  component: ProposalEntry,
 });
 
 function money(value: number | null) {
@@ -40,6 +41,10 @@ function money(value: number | null) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
     Number(value),
   );
+}
+
+function ProposalEntry() {
+  return <CustomCommercialEntry kind="proposal" legacy={<PublicProposalPage />} />;
 }
 
 function PublicProposalPage() {

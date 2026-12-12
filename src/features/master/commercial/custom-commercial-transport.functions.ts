@@ -23,6 +23,11 @@ export const customCommercialAction = createServerFn({ method: "POST" })
     const verified = await context.supabase.auth.getUser(token);
     if (verified.error || !verified.data.user) throw new Error("Sessão comercial inválida.");
     const claims = verifiedCommercialClaims(context.claims, context.userId, verified.data.user.id);
+    // The structured packet is not yet an approved complete legal instrument.
+    // Do not record real signatures before the complete instrument is bound to it.
+    if (data.action === "customer_sign" || data.action === "provider_sign") {
+      throw new Error("Assinatura indisponível: documento contratual em revisão.");
+    }
     const payload = commercialPayload(data);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: result, error } = await supabaseAdmin.rpc(

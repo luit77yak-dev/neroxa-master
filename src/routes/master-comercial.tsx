@@ -1,3 +1,4 @@
+import { mayUseLegacyAction, reviewScope } from "@/features/master/commercial/contract-scope";
 import { SCOPE_MODULES, type ScopeKey } from "@/features/master/commercial/proposal-scope";
 import { CUSTOM_FOOD_PLAN_SLUG } from "@/features/master/commercial/proposal-pricing";
 import { useEffect, useMemo, useState } from "react";
@@ -193,8 +194,19 @@ function MasterCommercialPage() {
     if (!canPerform(role, "manageCommercial")) return;
     setError(null);
     try {
+      const scope = reviewScope(proposal);
+      const custom = plans.some(
+        (plan) => plan.id === proposal.plan_id && plan.slug === CUSTOM_FOOD_PLAN_SLUG,
+      );
+      if (scope.kind === "invalid" || (custom && scope.kind !== "custom")) {
+        throw new Error("Escopo personalizado indisponível para envio.");
+      }
       if (proposal.status === "DRAFT") await updateProposalStatus(proposal.id, "SENT");
-      const link = window.location.origin + "/proposta-publica?token=" + proposal.public_token;
+      const path =
+        scope.kind === "custom"
+          ? "/proposta-publica?customId=" + encodeURIComponent(proposal.id)
+          : "/proposta-publica?token=" + proposal.public_token;
+      const link = window.location.origin + path;
       setShareLink(link);
       setShareProposalId(proposal.id);
       setShareProposalId(proposal.id);
@@ -672,17 +684,21 @@ function MasterCommercialPage() {
                           <Send className="h-3.5 w-3.5" />
                         </Button>
                       )}
-                      {["SENT", "NEGOTIATION"].includes(proposal.status) && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Aceitar"
-                          disabled={saving === proposal.id}
-                          onClick={() => void handleProposalStatus(proposal.id, "ACCEPTED")}
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
+                      {mayUseLegacyAction(proposal) &&
+                        !plans.some(
+                          (p) => p.id === proposal.plan_id && p.slug === CUSTOM_FOOD_PLAN_SLUG,
+                        ) &&
+                        ["SENT", "NEGOTIATION"].includes(proposal.status) && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Aceitar"
+                            disabled={saving === proposal.id}
+                            onClick={() => void handleProposalStatus(proposal.id, "ACCEPTED")}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                       {proposal.status === "ACCEPTED" &&
                         !contracts.some((contract) => contract.proposal_id === proposal.id) && (
                           <Button
@@ -886,7 +902,7 @@ function MasterCommercialPage() {
                           <Edit3 className="h-3.5 w-3.5" />
                         </Button>
                       )}
-                      {contract.status === "DRAFT" && (
+                      {contract.status === "DRAFT" && mayUseLegacyAction(contract) && (
                         <Button
                           variant="ghost"
                           size="icon"

@@ -1,3 +1,5 @@
+import { mayUseLegacyAction, reviewScope } from "@/features/master/commercial/contract-scope";
+import { callCustomCommercial } from "@/features/master/commercial/custom-commercial-client";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -150,9 +152,18 @@ function MasterContractsPage() {
     setSaving(contract.id);
     setError(null);
     try {
-      await sendContractForSignature(contract.id);
-      const token = contract.public_signature_token;
-      const link = token ? window.location.origin + "/assinar-contrato?token=" + token : null;
+      const scope = reviewScope(contract);
+      if (scope.kind === "invalid") throw new Error("Escopo personalizado inválido.");
+      let link: string | null;
+      if (scope.kind === "custom") {
+        await callCustomCommercial({ action: "issue_contract", id: contract.id });
+        link =
+          window.location.origin + "/assinar-contrato?customId=" + encodeURIComponent(contract.id);
+      } else {
+        await sendContractForSignature(contract.id);
+        const token = contract.public_signature_token;
+        link = token ? window.location.origin + "/assinar-contrato?token=" + token : null;
+      }
       setShareLink(link);
       setShareContractId(contract.id);
       if (link) await navigator.clipboard?.writeText(link).catch(() => undefined);
@@ -249,7 +260,9 @@ function MasterContractsPage() {
                 const canSign =
                   contract.status === "DRAFT" && contract.signature_status === "PENDING_NEROXA";
                 const canActivate =
-                  contract.status === "DRAFT" && contract.signature_status === "SIGNED";
+                  contract.status === "DRAFT" &&
+                  contract.signature_status === "SIGNED" &&
+                  mayUseLegacyAction(contract);
                 return (
                   <Card key={contract.id} className="p-4 sm:p-5">
                     <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center">
@@ -329,6 +342,13 @@ function MasterContractsPage() {
                               className="w-full sm:w-auto"
                               disabled={saving === contract.id}
                               onClick={() => {
+                                if (!mayUseLegacyAction(contract)) {
+                                  window.location.assign(
+                                    "/assinar-contrato?review=provider&customId=" +
+                                      encodeURIComponent(contract.id),
+                                  );
+                                  return;
+                                }
                                 setSigner({
                                   name:
                                     contract.neroxa_signer_name ||

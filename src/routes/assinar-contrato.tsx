@@ -1,3 +1,4 @@
+import { CustomCommercialEntry } from "@/features/master/commercial/CustomCommercialEntry";
 import {
   reviewScope,
   mayUseLegacyAction,
@@ -38,13 +39,17 @@ type PublicContract = ScopePayload & {
   neroxa_signed_at: string | null;
 };
 
-export const Route = createFileRoute("/assinar-contrato")({ component: SignContractPage });
+export const Route = createFileRoute("/assinar-contrato")({ component: ContractEntry });
 
 function money(value: number | null) {
   if (value == null) return "—";
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
     Number(value),
   );
+}
+
+function ContractEntry() {
+  return <CustomCommercialEntry kind="contract" legacy={<SignContractPage />} />;
 }
 
 function SignContractPage() {

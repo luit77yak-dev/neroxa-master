@@ -1,0 +1,271 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { z } from "zod";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { supabase } from "@/integrations/supabase/client";
+import { reviewScope } from "./contract-scope";
+import { callCustomCommercial } from "./custom-commercial-client";
+
+const termsSchema = z.object({
+  id: z.string().uuid(),
+  title: z.string().min(1),
+  version: z.number().int().positive(),
+  notes: z.string().nullable(),
+  valid_until: z.string().nullable(),
+  recurring: z.number().positive(),
+  setup: z.number().nonnegative(),
+  maintenance: z.number().nonnegative().nullable(),
+  currency: z.literal("BRL"),
+  period: z.literal("MONTHLY"),
+  scope: z.array(z.string()),
+  scope_version: z.literal(1),
+  recurring_start: z.literal("AFTER_DOCUMENTED_OPERATIONAL_ACCEPTANCE"),
+});
+const packetSchema = z.object({
+  contract_id: z.string().uuid(),
+  version: z.number().int().positive(),
+  title: z.string(),
+  number: z.string(),
+  provider_legal_name: z.string(),
+  provider_tax_id: z.string(),
+  term_months: z.number().nullable(),
+  proposal: termsSchema,
+  no_monthly_charge_before_acceptance: z.literal(true),
+});
+type Terms = z.infer<typeof termsSchema>;
+type Packet = z.infer<typeof packetSchema>;
+
+function money(value: number) {
+  return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
+}
+
+export function CustomCommercialEntry({
+  kind,
+  legacy,
+}: {
+  kind: "proposal" | "contract";
+  legacy: ReactNode;
+}) {
+  const [query, setQuery] = useState<{ id: string | null; provider: boolean } | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setQuery({ id: params.get("customId"), provider: params.get("review") === "provider" });
+  }, []);
+  if (!query) return <main className="p-6 text-sm">Carregando...</main>;
+  if (query.id === null) return legacy;
+  if (!z.string().uuid().safeParse(query.id).success) {
+    return <main className="p-6">Link comercial inválido.</main>;
+  }
+  return <CustomReview key={query.id} id={query.id} kind={kind} provider={query.provider} />;
+}
+
+function CustomReview({
+  id,
+  kind,
+  provider,
+}: {
+  id: string;
+  kind: "proposal" | "contract";
+  provider: boolean;
+}) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [document, setDocument] = useState<string | null>(null);
+  const [terms, setTerms] = useState<Terms | null>(null);
+  const [packet, setPacket] = useState<Packet | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [done, setDone] = useState(false);
+
+  const load = async () => {
+    setDocument(null);
+    setTerms(null);
+    setPacket(null);
+    setConfirmed(false);
+    const action =
+      kind === "proposal"
+        ? "review_proposal"
+        : provider
+          ? "review_provider_contract"
+          : "review_contract";
+    const result = await callCustomCommercial({ id, action });
+    const nextPacket = kind === "contract" ? packetSchema.parse(result) : null;
+    const nextTerms = nextPacket?.proposal ?? termsSchema.parse(result);
+    const scope = reviewScope({
+      custom_scope: nextTerms.scope,
+      custom_scope_version: nextTerms.scope_version,
+    });
+    if (
+      scope.kind !== "custom" ||
+      (nextPacket ? nextPacket.contract_id !== id : nextTerms.id !== id)
+    ) {
+      throw new Error("Documento comercial inválido.");
+    }
+    setDocument(JSON.stringify(result));
+    setTerms(nextTerms);
+    setPacket(nextPacket);
+  };
+
+  const open = async (login: boolean) => {
+    setBusy(true);
+    setMessage("");
+    try {
+      if (login) {
+        const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+        if (error) throw new Error("Não foi possível entrar. Confira seus dados.");
+      }
+      await load();
+    } catch (cause) {
+      setMessage(cause instanceof Error ? cause.message : "Documento indisponível.");
+    } finally {
+      setPassword("");
+      setBusy(false);
+    }
+  };
+
+  const decide = async (decision: "ACCEPTED" | "REJECTED") => {
+    if (kind !== "proposal" || !document || !confirmed || busy || done) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      await callCustomCommercial({
+        id,
+        action: "decide_proposal",
+        expected: document,
+        decision,
+        confirmed: true,
+      });
+      setDone(true);
+      setConfirmed(false);
+      setDocument(null);
+      setMessage(decision === "ACCEPTED" ? "Proposta aceita." : "Proposta recusada.");
+    } catch {
+      setMessage("Não foi possível registrar a resposta. Consulte novamente o documento.");
+      setDocument(null);
+      setConfirmed(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const scope = reviewScope({
+    custom_scope: terms?.scope,
+    custom_scope_version: terms?.scope_version,
+  });
+
+  return (
+    <main className="min-h-screen bg-background px-4 py-6">
+      <Card className="mx-auto max-w-2xl space-y-5 p-5 sm:p-7">
+        <header>
+          <p className="text-xs font-semibold text-muted-foreground">NEROXA · FOOD PERSONALIZADO</p>
+          <h1 className="mt-2 text-2xl font-semibold">
+            {kind === "proposal" ? "Proposta comercial" : "Revisão do contrato"}
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            A mensalidade começa somente após o aceite operacional documentado.
+          </p>
+        </header>
+        {!terms && (
+          <div className="space-y-3">
+            <Button disabled={busy} onClick={() => void open(false)}>
+              Consultar com minha sessão
+            </Button>
+            <form
+              className="space-y-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void open(true);
+              }}
+            >
+              <label className="block text-sm">
+                E-mail
+                <input
+                  type="email"
+                  autoComplete="username"
+                  required
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  className="mt-1 h-11 w-full rounded-lg border bg-background px-3"
+                />
+              </label>
+              <label className="block text-sm">
+                Senha
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  className="mt-1 h-11 w-full rounded-lg border bg-background px-3"
+                />
+              </label>
+              <Button type="submit" disabled={busy}>
+                Entrar e consultar
+              </Button>
+            </form>
+          </div>
+        )}
+        {terms && scope.kind === "custom" && (
+          <div className="space-y-4 text-sm">
+            <h2 className="text-lg font-semibold">{packet?.title ?? terms.title}</h2>
+            <p>Proposta · versão {terms.version}</p>
+            <p>Implantação: {money(terms.setup)}</p>
+            <p>Mensalidade: {money(terms.recurring)}</p>
+            {terms.maintenance !== null && <p>Manutenção: {money(terms.maintenance)}</p>}
+            <p>Validade da proposta: {terms.valid_until ?? "Sem prazo"}</p>
+            <h3 className="font-semibold">Escopo negociado · versão {scope.version}</h3>
+            <ul className="list-disc space-y-1 pl-5">
+              {scope.labels.map((label, index) => (
+                <li key={scope.keys[index]}>{label}</li>
+              ))}
+            </ul>
+            {terms.notes && <p className="whitespace-pre-wrap break-words">{terms.notes}</p>}
+            {packet && (
+              <section className="space-y-2 rounded-lg border p-3">
+                <p>
+                  Contrato {packet.number} · versão {packet.version}
+                </p>
+                <p>Prestadora: {packet.provider_legal_name}</p>
+                <p>Documento: {packet.provider_tax_id}</p>
+                <p>Prazo inicial: {packet.term_months ?? "Não informado"}</p>
+                <p role="status">
+                  Assinatura definitiva indisponível até a revisão do instrumento contratual
+                  completo. A consulta não registra assinatura.
+                </p>
+              </section>
+            )}
+            {kind === "proposal" && !done && (
+              <>
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    checked={confirmed}
+                    onChange={(event) => setConfirmed(event.target.checked)}
+                  />
+                  <span>Li os valores, o escopo e as condições desta proposta.</span>
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="outline"
+                    disabled={busy || !confirmed || !document}
+                    onClick={() => void decide("REJECTED")}
+                  >
+                    Recusar proposta
+                  </Button>
+                  <Button
+                    disabled={busy || !confirmed || !document}
+                    onClick={() => void decide("ACCEPTED")}
+                  >
+                    Aceitar proposta
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+        {message && <p role="status">{message}</p>}
+      </Card>
+    </main>
+  );
+}
