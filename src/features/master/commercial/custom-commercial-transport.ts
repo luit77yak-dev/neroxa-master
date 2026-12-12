@@ -165,3 +165,58 @@ export async function verifyContractInstrument(
     throw new Error("Integridade do instrumento contratual inválida.");
   }
 }
+
+export const instrumentRegistrationSchema = z
+  .object({
+    id: z.string().uuid(),
+    version: z.number().int().positive().max(2147483647),
+    body: z.string().min(100).max(24000),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    confirmed: z.literal(true),
+  })
+  .strict();
+
+export async function validateInstrumentRegistration(
+  input: z.infer<typeof instrumentRegistrationSchema>,
+) {
+  const data = instrumentRegistrationSchema.parse(input);
+  const length = [...data.body.trim()].length;
+  if (
+    length < 100 ||
+    length > 12000 ||
+    new TextEncoder().encode(data.body).length > 48000 ||
+    data.body.startsWith("\uFEFF") ||
+    data.body.includes("\0") ||
+    /\[[^\]\n]*(?:a pactuar|a confirmar|preencher|pendente|●)[^\]\n]*\]/iu.test(data.body) ||
+    /minuta confidencial|minuta não assinável|não assinar sem revisão|\bHOLD\b/iu.test(data.body)
+  ) {
+    throw new Error("Instrumento incompleto ou inválido.");
+  }
+  await verifyContractInstrument(data, data.version);
+  return data;
+}
+
+const registrationReceiptSchema = z.object({
+  contract_id: z.string().uuid(),
+  version: z.number().int().positive(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  registered: z.literal(true),
+  issued: z.literal(false),
+  signed: z.literal(false),
+  billing: z.literal(false),
+});
+
+export function verifiedRegistrationReceipt(
+  raw: unknown,
+  input: Pick<z.infer<typeof instrumentRegistrationSchema>, "id" | "version" | "sha256">,
+) {
+  const receipt = registrationReceiptSchema.parse(raw);
+  if (
+    receipt.contract_id !== input.id ||
+    receipt.version !== input.version ||
+    receipt.sha256 !== input.sha256
+  ) {
+    throw new Error("Registro não confirmado.");
+  }
+  return receipt;
+}

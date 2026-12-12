@@ -5,6 +5,9 @@ import type { Json } from "@/integrations/supabase/types";
 import {
   commercialActionSchema,
   commercialPayload,
+  instrumentRegistrationSchema,
+  validateInstrumentRegistration,
+  verifiedRegistrationReceipt,
   verifiedCommercialClaims,
 } from "./custom-commercial-transport";
 
@@ -51,4 +54,42 @@ export const customCommercialAction = createServerFn({ method: "POST" })
     if (error || result == null)
       throw new Error("Operação comercial não autorizada ou indisponível.");
     return result as Json;
+  });
+
+// HOLD: separate native-user RPC; never use the service-role commercial dispatcher.
+export const registerReviewedInstrument = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(instrumentRegistrationSchema)
+  .handler(async ({ context, data }) => {
+    setResponseHeader("Cache-Control", "no-store");
+    if (
+      process.env["NEROXA_CUSTOM_COMMERCIAL_ENABLED"] !== "true" ||
+      process.env["NEROXA_INSTRUMENT_REGISTRATION_ENABLED"] !== "true"
+    ) {
+      throw new Error("Registro do instrumento ainda indisponível.");
+    }
+    const header = getRequest().headers.get("authorization");
+    const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
+    if (!token) throw new Error("Sessão comercial inválida.");
+    const verified = await context.supabase.auth.getUser(token);
+    if (verified.error || !verified.data.user) throw new Error("Sessão comercial inválida.");
+    const claims = verifiedCommercialClaims(context.claims, context.userId, verified.data.user.id);
+    if (claims.aal !== "aal2") throw new Error("Autenticação multifator necessária.");
+    try {
+      const input = await validateInstrumentRegistration(data);
+      const { data: result, error } = await context.supabase.rpc(
+        "neroxa_register_reviewed_instrument_v1" as never,
+        {
+          cid: input.id,
+          version_no: input.version,
+          body_text: input.body,
+          expected_sha256: input.sha256,
+        } as never,
+      );
+      if (error) throw new Error("Registro não confirmado.");
+      return verifiedRegistrationReceipt(result, input);
+    } catch {
+      // Never expose database details or the instrument in error responses.
+      throw new Error("Registro não confirmado. Confira a autorização e o documento.");
+    }
   });

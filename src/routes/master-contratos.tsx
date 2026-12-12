@@ -1,5 +1,6 @@
 import { mayUseLegacyAction, reviewScope } from "@/features/master/commercial/contract-scope";
 import { callCustomCommercial } from "@/features/master/commercial/custom-commercial-client";
+import { InstrumentRegistration } from "@/features/master/commercial/InstrumentRegistration";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -442,6 +443,17 @@ function MasterContractsPage() {
                         </div>
                       )}
                     </div>
+
+                    {selectedId === contract.id &&
+                      canSend &&
+                      canPerform(role, "manageCommercial") &&
+                      reviewScope(contract).kind === "custom" && (
+                        <InstrumentRegistration
+                          key={contract.id + ":" + contract.version}
+                          id={contract.id}
+                          version={contract.version}
+                        />
+                      )}
 
                     {shareLink && shareContractId === contract.id && (
                       <div className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
