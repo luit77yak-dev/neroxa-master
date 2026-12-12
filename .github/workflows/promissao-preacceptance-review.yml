@@ -42,4 +42,9 @@ jobs:
             docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_review -v ON_ERROR_STOP=1 |
             tee "$RUNNER_TEMP/promissao-preacceptance.log"
           grep -Fx PROMISSAO_PREACCEPTANCE_BILLING_REVIEW_PASS "$RUNNER_TEMP/promissao-preacceptance.log"
+          grep -Fx PROMISSAO_SCOPE_PERSISTENCE_REVIEW_PASS "$RUNNER_TEMP/promissao-preacceptance.log"
+          cat catalog.fixture.sql catalog.review.sql catalog.test.sql |
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_review -v ON_ERROR_STOP=1 |
+            tee "$RUNNER_TEMP/promissao-catalog.log"
+          grep -Fx PROMISSAO_CATALOG_ISOLATION_REVIEW_PASS "$RUNNER_TEMP/promissao-catalog.log"
           echo 'PRODUCTION_DB=NO; DEPLOY=NO; ADMISSION=CLOSED; BILLING=NO'

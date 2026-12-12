@@ -64,6 +64,7 @@ function MasterCheckoutPage() {
           .from("neroxa_plans")
           .select("id,name,slug,price_monthly,setup_price,billing_period")
           .eq("active", true)
+          .neq("slug", "food-personalizado")
           .order("price_monthly");
         if (error) throw error;
         setPlans((data ?? []) as Plan[]);
@@ -93,6 +94,10 @@ function MasterCheckoutPage() {
   async function startCheckout() {
     if (!plan || !name.trim() || !email.trim()) {
       setError("Informe nome e e-mail e selecione um plano.");
+      return;
+    }
+    if (plan.slug === "food-personalizado") {
+      setError("O Food Personalizado exige proposta e aceite operacional.");
       return;
     }
     setError(null);
