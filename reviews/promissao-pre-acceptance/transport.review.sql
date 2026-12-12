@@ -44,6 +44,7 @@ BEGIN
    WHEN 'training_snapshot' THEN result:=neroxa_preacceptance.training_dispatch(p_id,p_action,p_payload);
    WHEN 'training_tv' THEN result:=neroxa_preacceptance.training_dispatch(p_id,p_action,p_payload);
    WHEN 'training_create' THEN result:=neroxa_preacceptance.training_dispatch(p_id,p_action,p_payload);
+   WHEN 'training_quote' THEN result:=neroxa_preacceptance.training_dispatch(p_id,p_action,p_payload);
    WHEN 'training_advance' THEN result:=neroxa_preacceptance.training_dispatch(p_id,p_action,p_payload);
    ELSE RAISE EXCEPTION 'COMMERCIAL_ACTION_NOT_ALLOWED' USING ERRCODE='42501';
   END CASE;

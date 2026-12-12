@@ -90,13 +90,14 @@ LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $training$
 DECLARE iid uuid:=neroxa_preacceptance.training_context(cid); o neroxa_preacceptance.training_orders; rid uuid; product_id text; qty integer; cents integer; num integer; next_status text; rows jsonb; raw_items jsonb; item jsonb; prepared jsonb:='[]'::jsonb;
 BEGIN
  IF jsonb_typeof(payload) IS DISTINCT FROM 'object' OR octet_length(payload::text)>2048 THEN RAISE EXCEPTION 'TRAINING_INVALID_INPUT' USING ERRCODE='22023'; END IF;
- IF action='training_create' THEN
-  IF payload-ARRAY['request_id','items']<>'{}'::jsonb
-  OR coalesce(payload->>'request_id','') !~ '^[0-9a-fA-F-]{36}$'
+ IF action IN ('training_create','training_quote') THEN
+  IF (action='training_create' AND (payload-ARRAY['request_id','items']<>'{}'::jsonb OR coalesce(payload->>'request_id','') !~ '^[0-9a-fA-F-]{36}$'))
+  OR (action='training_quote' AND payload-ARRAY['items']<>'{}'::jsonb)
   OR jsonb_typeof(payload->'items') IS DISTINCT FROM 'array'
   THEN RAISE EXCEPTION 'TRAINING_INVALID_INPUT' USING ERRCODE='22023'; END IF;
   raw_items:=payload->'items';
   IF jsonb_array_length(raw_items) NOT BETWEEN 1 AND 20 THEN RAISE EXCEPTION 'TRAINING_INVALID_INPUT' USING ERRCODE='22023'; END IF;
+  IF action='training_quote' AND jsonb_array_length(raw_items)<>1 THEN RAISE EXCEPTION 'TRAINING_INVALID_INPUT' USING ERRCODE='22023'; END IF;
   rid:=(payload->>'request_id')::uuid;
   FOR item IN SELECT value FROM jsonb_array_elements(raw_items) LOOP
    IF jsonb_typeof(item) IS DISTINCT FROM 'object' OR item-ARRAY['product','quantity']<>'{}'::jsonb
@@ -107,6 +108,9 @@ BEGIN
    IF cents IS NULL THEN RAISE EXCEPTION 'TRAINING_INVALID_PRODUCT' USING ERRCODE='22023'; END IF;
    prepared:=prepared||jsonb_build_array(jsonb_build_object('product',product_id,'quantity',qty,'unit_cents',cents));
   END LOOP;
+  IF action='training_quote' THEN
+   RETURN jsonb_build_object('unit_price',cents::numeric/100,'line_total',cents::numeric*qty/100);
+  END IF;
   -- All items are validated first; one receipt and one order for the full cart.
   SELECT * INTO o FROM neroxa_preacceptance.training_orders t WHERE t.contract_id=cid AND t.request_id=rid;
   IF FOUND THEN

@@ -17,6 +17,9 @@ BEGIN
  SELECT x.claims INTO STRICT claims FROM training_claims x;
  BEGIN PERFORM public.neroxa_custom_commercial_dispatch_v1(claims||'{"sub":"10000000-0000-4000-8000-000000000003","session_id":"20000000-0000-4000-8000-000000000003"}','training_snapshot',c,'{}'); RAISE EXCEPTION 'foreign user entered' USING ERRCODE='P0002'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  BEGIN PERFORM public.neroxa_custom_commercial_dispatch_v1(claims||'{"exp":1}','training_snapshot',c,'{}'); RAISE EXCEPTION 'expired JWT entered' USING ERRCODE='P0002'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ IF public.neroxa_custom_commercial_dispatch_v1(claims,'training_quote',c,'{"items":[{"product":"meio-a-meio","quantity":2}]}') IS DISTINCT FROM '{"unit_price":42,"line_total":84}'::jsonb THEN RAISE EXCEPTION 'training quote mismatch'; END IF;
+ BEGIN PERFORM public.neroxa_custom_commercial_dispatch_v1(claims,'training_quote',c,'{"items":[{"product":"calabresa","quantity":1,"unit_cents":1}]}'); RAISE EXCEPTION 'untrusted quote price accepted' USING ERRCODE='P0002'; EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+ IF jsonb_array_length(public.neroxa_custom_commercial_dispatch_v1(claims,'training_snapshot',c,'{}')->'orders')<>0 THEN RAISE EXCEPTION 'quote created order'; END IF;
  b:=jsonb_build_object('request_id',gen_random_uuid(),'items','[{"product":"meio-a-meio","quantity":2},{"product":"calabresa","quantity":1}]'::jsonb);
  a:=public.neroxa_custom_commercial_dispatch_v1(claims,'training_create',c,b);
  IF a IS DISTINCT FROM public.neroxa_custom_commercial_dispatch_v1(claims,'training_create',c,b) OR jsonb_array_length(a->'orders')<>1 OR a->'orders'->0->'items' IS DISTINCT FROM '[{"product":"meio-a-meio","quantity":2,"unit_cents":4200},{"product":"calabresa","quantity":1,"unit_cents":4000}]'::jsonb OR a->'billing'<>'false'::jsonb
