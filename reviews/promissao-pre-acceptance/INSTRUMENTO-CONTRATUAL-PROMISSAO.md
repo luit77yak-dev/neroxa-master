@@ -37,17 +37,17 @@ A minuta anterior prevê ambiente isolado, catálogo editável, loja própria, P
 
 ## Pendências impeditivas da assinatura real
 
-| Campo | Situação |
-| --- | --- |
-| Identificação e representação das partes | Conferir |
-| Enquadramento jurídico-fiscal e documentos cabíveis | Conferir |
-| Vencimento da implantação e mensalidades / forma de cobrança | Pactuar |
-| Prazo e cronograma de entrega | Pactuar |
-| Escopo inicial e anexos com exclusões | Conferir |
-| Horário, canal e prazo de resposta do suporte | Pactuar |
-| Cancelamento, aviso e restituição | Pactuar |
-| Política de dados, retenção, backup, exportação e descarte | Pactuar |
-| Revisão jurídica e aprovação do texto integral | Pendente |
+| Campo                                                        | Situação |
+| ------------------------------------------------------------ | -------- |
+| Identificação e representação das partes                     | Conferir |
+| Enquadramento jurídico-fiscal e documentos cabíveis          | Conferir |
+| Vencimento da implantação e mensalidades / forma de cobrança | Pactuar  |
+| Prazo e cronograma de entrega                                | Pactuar  |
+| Escopo inicial e anexos com exclusões                        | Conferir |
+| Horário, canal e prazo de resposta do suporte                | Pactuar  |
+| Cancelamento, aviso e restituição                            | Pactuar  |
+| Política de dados, retenção, backup, exportação e descarte   | Pactuar  |
+| Revisão jurídica e aprovação do texto integral               | Pendente |
 
 ## Regra de emissão
 
