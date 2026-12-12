@@ -36,11 +36,24 @@ jobs:
           mkdir -p "$RUNNER_TEMP/dependency-candidate"
           git rev-parse HEAD > "$RUNNER_TEMP/dependency-candidate/source-commit.txt"
           npm pkg set 'devDependencies.vite=8.4.2' 'devDependencies.vitest=5.1.2' 'dependencies.zod=4.6.7'
-          npm update cross-spawn minimatch --package-lock-only --ignore-scripts --no-audit --no-fund
+          # Vite 8.4.2 declares Rolldown ~1.4.0; the old global 1.2.1 pin is incompatible.
+          npm pkg delete overrides.rolldown
+          npm update cross-spawn minimatch rolldown --package-lock-only --ignore-scripts --no-audit --no-fund
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+          const vite = lock.packages["node_modules/vite"];
+          const rolldown = lock.packages["node_modules/vite/node_modules/rolldown"] ?? lock.packages["node_modules/rolldown"];
+          assert.equal(vite.version, "8.4.2");
+          assert.equal(vite.dependencies.rolldown, "~1.4.0");
+          assert.match(rolldown.version, /^1\.4\.\d+$/);
+          console.log("VITE_ROLLDOWN_COMPATIBLE", vite.version, rolldown.version);
+          JS
           npm ci --no-audit --no-fund
           cp package.json package-lock.json "$RUNNER_TEMP/dependency-candidate/"
           git diff -- package.json package-lock.json > "$RUNNER_TEMP/dependency-candidate/dependencies.patch"
-          npm ls vite vitest zod cross-spawn minimatch --all > "$RUNNER_TEMP/dependency-candidate/resolved.txt"
+          npm ls vite vitest zod cross-spawn minimatch rolldown --all > "$RUNNER_TEMP/dependency-candidate/resolved.txt"
       - name: Audit candidate without waiving advisories
         id: audit
         run: |
