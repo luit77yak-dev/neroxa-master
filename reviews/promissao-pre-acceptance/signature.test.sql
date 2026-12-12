@@ -56,5 +56,49 @@ BEGIN
  OR has_function_privilege('authenticated','neroxa_preacceptance.customer_sign(uuid,jsonb,text,boolean)','EXECUTE')
  THEN RAISE EXCEPTION 'signature review readback mismatch'; END IF;
 END $$;
+-- Run after signature assertions in the same disposable transaction.
+-- Simulate PostgREST verified-claims context. No real JWTs or accounts.
+CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $
+ SELECT (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid
+$;
+CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $
+ SELECT nullif(current_setting('request.jwt.claims',true),'')::jsonb
+$;
+CREATE TEMP TABLE bridge_fixture AS SELECT
+ jsonb_build_object('sub','10000000-0000-4000-8000-000000000002','session_id','20000000-0000-4000-8000-000000000002','role','authenticated','aud','authenticated','iss','https://iefaoaqzltvpfabyeelj.supabase.co/auth/v1','aal','aal2','exp',floor(extract(epoch FROM clock_timestamp())+3600)::bigint) AS claims;
+GRANT SELECT ON bridge_fixture TO service_role;
+DO $ BEGIN
+ IF has_function_privilege('authenticated','public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)','EXECUTE')
+ OR has_function_privilege('anon','public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)','EXECUTE')
+ OR NOT has_function_privilege('service_role','public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)','EXECUTE')
+ THEN RAISE EXCEPTION 'transport ACL mismatch'; END IF;
+END $;
+SET LOCAL ROLE service_role;
+SELECT set_config('request.jwt.claims','{"role":"service_role"}',true);
+DO $
+DECLARE c uuid:='70000000-0000-4000-8000-000000000004'; claims jsonb; doc jsonb; result jsonb;
+BEGIN
+ SELECT b.claims INTO STRICT claims FROM bridge_fixture b;
+ doc:=public.neroxa_custom_commercial_dispatch_v1(claims,'review_contract',c,'{}');
+ IF doc->>'contract_id' IS DISTINCT FROM c::text OR doc->'proposal'->>'recurring_start' IS DISTINCT FROM 'AFTER_DOCUMENTED_OPERATIONAL_ACCEPTANCE' THEN RAISE EXCEPTION 'transport readback mismatch'; END IF;
+ result:=public.neroxa_custom_commercial_dispatch_v1(claims,'customer_sign',c,jsonb_build_object('expected',doc,'name','Synthetic Owner','confirmed',true));
+ IF result IS DISTINCT FROM '{"ok":true}'::jsonb THEN RAISE EXCEPTION 'transport replay mismatch'; END IF;
+ BEGIN
+  PERFORM public.neroxa_custom_commercial_dispatch_v1(claims||'{"sub":"10000000-0000-4000-8000-000000000003","session_id":"20000000-0000-4000-8000-000000000003"}','review_contract',c,'{}');
+  RAISE EXCEPTION 'foreign customer passed' USING ERRCODE='P0002';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  PERFORM public.neroxa_custom_commercial_dispatch_v1(claims||'{"exp":1}','review_contract',c,'{}');
+  RAISE EXCEPTION 'expired claims passed' USING ERRCODE='P0002';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  PERFORM public.neroxa_custom_commercial_dispatch_v1(claims,'start_billing',c,'{}');
+  RAISE EXCEPTION 'billing exposed' USING ERRCODE='P0002';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ IF current_setting('request.jwt.claims',true) IS DISTINCT FROM '{"role":"service_role"}' THEN RAISE EXCEPTION 'claims leaked'; END IF;
+END $;
+RESET ROLE;
+\echo PROMISSAO_COMMERCIAL_TRANSPORT_REVIEW_PASS
+
 ROLLBACK;
 \echo PROMISSAO_CUSTOM_SIGNATURE_REVIEW_PASS

@@ -1,0 +1,83 @@
+import { z } from "zod";
+
+const base = { id: z.string().uuid() };
+const expected = z.string().min(2).max(60000);
+const name = z.string().trim().min(3).max(300);
+
+export const commercialActionSchema = z.discriminatedUnion("action", [
+  z.object({ ...base, action: z.literal("review_proposal") }).strict(),
+  z.object({ ...base, action: z.literal("issue_contract") }).strict(),
+  z.object({ ...base, action: z.literal("review_contract") }).strict(),
+  z.object({ ...base, action: z.literal("review_provider_contract") }).strict(),
+  z
+    .object({
+      ...base,
+      action: z.literal("decide_proposal"),
+      expected,
+      decision: z.enum(["ACCEPTED", "REJECTED"]),
+      confirmed: z.literal(true),
+    })
+    .strict(),
+  z
+    .object({
+      ...base,
+      action: z.literal("customer_sign"),
+      expected,
+      name,
+      confirmed: z.literal(true),
+    })
+    .strict(),
+  z
+    .object({
+      ...base,
+      action: z.literal("provider_sign"),
+      expected,
+      name,
+      signerRole: z.string().trim().min(2).max(100),
+      confirmed: z.literal(true),
+    })
+    .strict(),
+]);
+
+const claimSchema = z.object({
+  sub: z.string().uuid(),
+  session_id: z.string().uuid(),
+  role: z.literal("authenticated"),
+  aud: z.literal("authenticated"),
+  iss: z.literal("https://iefaoaqzltvpfabyeelj.supabase.co/auth/v1"),
+  aal: z.enum(["aal1", "aal2"]),
+  exp: z.number().int(),
+});
+
+export function verifiedCommercialClaims(
+  raw: unknown,
+  userId: string,
+  verifiedUserId: string | null,
+  nowSeconds = Math.floor(Date.now() / 1000),
+) {
+  const claims = claimSchema.parse(raw);
+  if (claims.sub !== userId || claims.sub !== verifiedUserId || claims.exp <= nowSeconds) {
+    throw new Error("Sessão comercial inválida.");
+  }
+  return claims;
+}
+
+export function commercialPayload(input: z.infer<typeof commercialActionSchema>) {
+  if (!("expected" in input)) return {};
+  const document: unknown = JSON.parse(input.expected);
+  if (typeof document !== "object" || document === null || Array.isArray(document)) {
+    throw new Error("Documento comercial inválido.");
+  }
+  if (input.action === "decide_proposal") {
+    return { expected: document, decision: input.decision, confirmed: input.confirmed };
+  }
+  if (input.action === "provider_sign") {
+    return {
+      expected: document,
+      name: input.name,
+      signerRole: input.signerRole,
+      confirmed: input.confirmed,
+    };
+  }
+  return { expected: document, name: input.name, confirmed: input.confirmed };
+}
