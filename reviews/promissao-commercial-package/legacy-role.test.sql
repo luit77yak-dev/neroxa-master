@@ -39,7 +39,8 @@ BEGIN
  UPDATE public.neroxa_contracts SET customer_signer_name='Synthetic test only' WHERE id='70000000-0000-4000-8000-000000000002';
  GET DIAGNOSTICS affected=ROW_COUNT;
  IF affected<>1 THEN RAISE EXCEPTION 'LEGACY_CONTRACT_WRITE_FAILED'; END IF;
- IF has_function_privilege(current_user,'public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)','EXECUTE')
+ IF has_schema_privilege(current_user,'neroxa_preacceptance','USAGE') OR
+    has_function_privilege(current_user,'public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)','EXECUTE')
  THEN RAISE EXCEPTION 'LEGACY_ROLE_UNEXPECTED_DISPATCH'; END IF;
 END $legacy$;
 RESET ROLE;

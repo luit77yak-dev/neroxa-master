@@ -229,7 +229,9 @@ END $$;
 -- rows return unchanged. The scope guard remains the separate prerequisite.
 CREATE FUNCTION neroxa_preacceptance.guard_custom_decision() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path='' AS $$
-DECLARE packet neroxa_preacceptance.contract_packets; d neroxa_preacceptance.proposal_decisions;
+-- Do not resolve private composite types before the legacy-plan early return.
+-- Private reads remain invoker-only and fail closed for unauthorized custom writes.
+DECLARE packet record; d record;
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.neroxa_plans p WHERE p.id=NEW.plan_id AND p.slug='food-personalizado') THEN RETURN NEW; END IF;
  IF TG_TABLE_NAME='neroxa_proposals' THEN
@@ -244,9 +246,9 @@ BEGIN
     IS DISTINCT FROM (OLD.title,OLD.contract_number,OLD.issued_at,OLD.term_months,OLD.neroxa_entity_type,OLD.neroxa_trade_name,OLD.neroxa_legal_name,OLD.neroxa_tax_id)
   THEN RAISE EXCEPTION 'CUSTOM_DOCUMENT_FROZEN'; END IF;
   IF NEW.signature_status IS DISTINCT FROM OLD.signature_status THEN
-   IF NEW.signature_status='PENDING_NEROXA' AND (packet.customer_by IS NULL OR NEW.customer_signed_at IS DISTINCT FROM packet.customer_at)
+   IF NEW.signature_status='PENDING_NEROXA' AND (NOT FOUND OR packet.customer_by IS NULL OR NEW.customer_signed_at IS DISTINCT FROM packet.customer_at)
    THEN RAISE EXCEPTION 'CUSTOM_SIGNATURE_REQUIRED' USING ERRCODE='42501'; END IF;
-   IF NEW.signature_status='SIGNED' AND (packet.customer_by IS NULL OR packet.neroxa_by IS NULL OR NEW.neroxa_signer_user_id IS DISTINCT FROM packet.neroxa_by)
+   IF NEW.signature_status='SIGNED' AND (NOT FOUND OR packet.customer_by IS NULL OR packet.neroxa_by IS NULL OR NEW.neroxa_signer_user_id IS DISTINCT FROM packet.neroxa_by)
    THEN RAISE EXCEPTION 'CUSTOM_SIGNATURE_REQUIRED' USING ERRCODE='42501'; END IF;
   END IF;
  END IF;
