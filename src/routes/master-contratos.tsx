@@ -2,6 +2,7 @@ import { mayUseLegacyAction, reviewScope } from "@/features/master/commercial/co
 import { callCustomCommercial } from "@/features/master/commercial/custom-commercial-client";
 import { InstrumentRegistration } from "@/features/master/commercial/InstrumentRegistration";
 import { ContractV1Preview } from "@/features/master/commercial/ContractV1Preview";
+import { reviewSignatureDisplay } from "@/features/master/commercial/signature-display";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -260,6 +261,10 @@ function MasterContractsPage() {
             <div className="space-y-3">
               {filteredContracts.map((contract) => {
                 const client = clients.find((item) => item.id === contract.client_id);
+                const signature = reviewSignatureDisplay(contract);
+                const displayedSignature = signature.inconsistent
+                  ? "Requer conferência"
+                  : signatureLabel(contract.signature_status);
                 const canSend =
                   contract.status === "DRAFT" && contract.signature_status === "NOT_SENT";
                 const canSign =
@@ -282,7 +287,7 @@ function MasterContractsPage() {
                         </p>
                         <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
                           <span className="rounded-full bg-muted px-2.5 py-1">
-                            Assinatura: {signatureLabel(contract.signature_status)}
+                            Assinatura: {displayedSignature}
                           </span>
                           <span className="rounded-full bg-muted px-2.5 py-1">
                             Implantação: {money(contract.setup_value)}
@@ -583,6 +588,49 @@ function MasterContractsPage() {
                       </div>
                     )}
 
+                    {selectedId === contract.id && (
+                      <section className="mt-4 space-y-3 rounded-xl border border-border p-4 text-sm">
+                        <h3 className="font-semibold">Registros de assinatura</h3>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="min-w-0 rounded-lg bg-muted/40 p-3">
+                            <p className="font-medium">Contratante</p>
+                            <p className="mt-1 break-words">
+                              {signature.customer.complete
+                                ? contract.customer_signer_name
+                                : "Registro incompleto ou ausente"}
+                            </p>
+                            {signature.customer.complete && contract.customer_signed_at && (
+                              <p className="text-xs text-muted-foreground">
+                                {new Date(contract.customer_signed_at).toLocaleString("pt-BR")}
+                              </p>
+                            )}
+                          </div>
+                          <div className="min-w-0 rounded-lg bg-muted/40 p-3">
+                            <p className="font-medium">Prestadora · NEROXA</p>
+                            <p className="mt-1 break-words">
+                              {signature.provider.complete
+                                ? contract.neroxa_signer_name
+                                : "Registro incompleto ou ausente"}
+                            </p>
+                            {signature.provider.complete && contract.neroxa_signed_at && (
+                              <p className="text-xs text-muted-foreground">
+                                {new Date(contract.neroxa_signed_at).toLocaleString("pt-BR")}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        {signature.inconsistent && (
+                          <p role="alert" className="font-medium text-destructive">
+                            O status e os registros de assinatura divergem. Requer conferência.
+                          </p>
+                        )}
+                        <p className="text-xs text-muted-foreground">
+                          Resumo administrativo dos registros disponíveis, não comprovante de
+                          assinatura vinculado ao hash do instrumento.
+                        </p>
+                      </section>
+                    )}
+
                     {selectedId === contract.id && reviewScope(contract).kind !== "legacy" && (
                       <p className="mt-4 text-sm text-muted-foreground">
                         O resumo genérico não representa o instrumento deste contrato personalizado.
@@ -599,7 +647,7 @@ function MasterContractsPage() {
                           <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                             <div className="min-w-0">
                               <p className="text-xs font-medium tracking-wide text-muted-foreground/70">
-                                NEROXA · CONTRATO COMERCIAL
+                                NEROXA · RESUMO COMERCIAL
                               </p>
                               <h2 className="mt-1 break-words text-xl font-semibold sm:text-2xl">
                                 {contract.title}
@@ -615,9 +663,13 @@ function MasterContractsPage() {
                               onClick={() => window.print()}
                             >
                               <Printer className="h-4 w-4" />
-                              Imprimir / PDF
+                              Imprimir resumo / PDF
                             </Button>
                           </div>
+                          <p className="mt-4 text-xs text-muted-foreground">
+                            Resumo administrativo. Não substitui o instrumento integral nem
+                            certifica assinaturas.
+                          </p>
                           <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                             <div className="rounded-xl bg-muted/50 p-4">
                               <p className="text-xs text-muted-foreground">Cliente</p>
@@ -689,10 +741,12 @@ function MasterContractsPage() {
                                     CNPJ: {client?.tax_id || "Não informado"}
                                   </p>
                                   <p className="mt-2">
-                                    {contract.customer_signer_name || "Aguardando assinatura"}
+                                    {signature.customer.complete
+                                      ? contract.customer_signer_name
+                                      : "Registro incompleto ou ausente"}
                                   </p>
                                   <p className="text-xs text-muted-foreground">
-                                    {contract.customer_signed_at
+                                    {signature.customer.complete && contract.customer_signed_at
                                       ? new Date(contract.customer_signed_at).toLocaleString(
                                           "pt-BR",
                                         )
@@ -725,7 +779,7 @@ function MasterContractsPage() {
                                       "Não informado"}
                                   </p>
                                   <p className="mt-1 text-xs text-muted-foreground">
-                                    {contract.neroxa_signed_at
+                                    {signature.provider.complete && contract.neroxa_signed_at
                                       ? new Date(contract.neroxa_signed_at).toLocaleString("pt-BR")
                                       : "Não assinado"}
                                   </p>
@@ -736,7 +790,7 @@ function MasterContractsPage() {
                               <h3 className="font-semibold">5. Status e versão</h3>
                               <p className="mt-1 text-muted-foreground">
                                 Versão {contract.version}. Assinatura:{" "}
-                                {signatureLabel(contract.signature_status)}. Status operacional:{" "}
+                                {displayedSignature}. Status operacional:{" "}
                                 {CONTRACT_STATUS_LABELS[contract.status]}.
                               </p>
                             </section>
