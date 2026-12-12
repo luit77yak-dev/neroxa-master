@@ -11,9 +11,7 @@ const status = z.enum(["RECEIVED", "CONFIRMED", "PREPARING", "READY", "CANCELLED
 const order = z.object({
   id: z.string().uuid(),
   number: z.number().int(),
-  items: z.array(
-    z.object({ product, quantity: z.number().int(), unit_cents: z.number().int() }),
-  ),
+  items: z.array(z.object({ product, quantity: z.number().int(), unit_cents: z.number().int() })),
   status,
 });
 const snapshot = z.object({
