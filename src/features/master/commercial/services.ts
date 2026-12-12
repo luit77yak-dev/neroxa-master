@@ -1,4 +1,5 @@
 import { resolveProposalScope, type ScopeKey } from "./proposal-scope";
+import { buildContractReview, reviewScope } from "./contract-scope";
 import { resolveCustomPricing, type CustomProposalPricing } from "./proposal-pricing";
 import { supabase } from "@/integrations/supabase/client";
 import { recordNeroxaAudit } from "@/features/master/clients/services";
@@ -134,7 +135,7 @@ export async function createProposal(input: {
       billing_period: planRow.billing_period,
       recurring_value: recurringValue,
       setup_value: setupValue,
-      ...(scope ? { custom_scope: scope } : {}),
+      ...(scope ? { custom_scope: scope, custom_scope_version: 1 } : {}),
       maintenance_value:
         planRow.maintenance_price == null ? null : Number(planRow.maintenance_price),
       currency: "BRL",
@@ -161,7 +162,7 @@ export async function createProposal(input: {
       recurringValue,
       setupValue,
       customPricing: Boolean(input.customPricing),
-      ...(scope ? { customScope: scope } : {}),
+      ...(scope ? { customScope: scope, customScopeVersion: 1 } : {}),
       catalogRecurringValue: planRow.price_monthly,
       catalogSetupValue: planRow.setup_price,
       maintenanceValue: planRow.maintenance_price,
@@ -207,9 +208,7 @@ export async function updateProposalStatus(id: string, status: ProposalStatus) {
 export async function createContractFromProposal(proposalId: string) {
   const { data: proposal, error: proposalError } = await supabase
     .from("neroxa_proposals" as never)
-    .select(
-      "id,client_id,status,title,plan_id,system_id,commercial_model,billing_period,recurring_value,setup_value,maintenance_value,currency",
-    )
+    .select("*")
     .eq("id", proposalId)
     .maybeSingle();
   if (proposalError) throw new Error(proposalError.message);
@@ -227,17 +226,74 @@ export async function createContractFromProposal(proposalId: string) {
     setup_value: number;
     maintenance_value: number | null;
     currency: string;
+    version: number;
+    custom_scope?: unknown;
+    custom_scope_version?: unknown;
   };
   if (row.status !== "ACCEPTED") throw new Error("Somente propostas aceitas podem gerar contrato.");
 
+  // Identify the negotiated plan independently of nullable scope fields. The
+  // legacy flow remains compatible with a schema without these columns.
+  const scope = reviewScope(row);
+  let custom = false;
+  if (row.plan_id) {
+    const { data: plan, error } = await supabase
+      .from("neroxa_plans" as never)
+      .select("slug")
+      .eq("id", row.plan_id)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!plan) throw new Error("Plano da proposta não encontrado.");
+    custom = (plan as { slug: string }).slug === "food-personalizado";
+  }
+  if (custom ? scope.kind !== "custom" : scope.kind !== "legacy")
+    throw new Error("Escopo da proposta incompatível com o plano.");
+  const snapshot = custom
+    ? buildContractReview({
+        ...row,
+        plan_id: row.plan_id ?? "",
+        system_id: row.system_id ?? "",
+        billing_period: row.billing_period ?? "",
+        recurring_value: row.recurring_value ?? NaN,
+      })
+    : null;
+  const scopeFields = snapshot
+    ? { custom_scope: [...snapshot.custom_scope], custom_scope_version: snapshot.custom_scope_version }
+    : {};
+
+  function existingId(value: unknown) {
+    const contract = value as Record<string, unknown> & { id: string };
+    if (snapshot) {
+      const stored = reviewScope(contract);
+      if (
+        stored.kind !== "custom" ||
+        JSON.stringify(stored.keys) !== JSON.stringify(snapshot.custom_scope) ||
+        stored.version !== snapshot.custom_scope_version ||
+        contract.client_id !== snapshot.client_id ||
+        contract.plan_id !== snapshot.plan_id ||
+        contract.system_id !== snapshot.system_id ||
+        contract.proposal_id !== snapshot.proposal_id ||
+        contract.commercial_model !== snapshot.commercial_model ||
+        contract.billing_period !== snapshot.billing_period ||
+        contract.currency !== snapshot.currency ||
+        contract.recurring_value !== snapshot.recurring_value ||
+        contract.setup_value !== snapshot.setup_value ||
+        contract.maintenance_value !== snapshot.maintenance_value
+      ) {
+        throw new Error("Contrato existente diverge da proposta personalizada; revisão necessária.");
+      }
+    }
+    return contract.id;
+  }
+
   const { data: existing, error: existingError } = await supabase
     .from("neroxa_contracts" as never)
-    .select("id,status")
+    .select("*")
     .eq("proposal_id", proposalId)
     .limit(1)
     .maybeSingle();
   if (existingError) throw new Error(existingError.message);
-  if (existing) return (existing as { id: string }).id;
+  if (existing) return existingId(existing);
 
   const { data, error } = await supabase
     .from("neroxa_contracts" as never)
@@ -255,6 +311,7 @@ export async function createContractFromProposal(proposalId: string) {
       maintenance_value: row.maintenance_value,
       currency: row.currency,
       version: 1,
+      ...scopeFields,
     } as never)
     .select("id")
     .single();
@@ -265,10 +322,10 @@ export async function createContractFromProposal(proposalId: string) {
     if (error.code === "23505") {
       const { data: racedContract, error: racedError } = await supabase
         .from("neroxa_contracts" as never)
-        .select("id")
+        .select("*")
         .eq("proposal_id", proposalId)
         .maybeSingle();
-      if (!racedError && racedContract) return (racedContract as { id: string }).id;
+      if (!racedError && racedContract) return existingId(racedContract);
     }
     throw new Error(error.message);
   }
@@ -278,7 +335,17 @@ export async function createContractFromProposal(proposalId: string) {
     resourceType: "CONTRACT",
     resourceId: contractId,
     organizationId: row.client_id,
-    details: { proposalId, version: 1 },
+    details: {
+      proposalId,
+      version: 1,
+      ...(snapshot
+        ? {
+            proposalVersion: snapshot.proposal_version,
+            customScope: [...snapshot.custom_scope],
+            customScopeVersion: snapshot.custom_scope_version,
+          }
+        : {}),
+    },
   });
   return contractId;
 }
