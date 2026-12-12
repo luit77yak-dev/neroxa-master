@@ -1,0 +1,62 @@
+name: Promissao Master training browser - HOLD
+on:
+  push:
+    branches: [feat/food-personalizado-v1]
+    paths:
+      - ".github/workflows/promissao-training-browser.yml"
+      - "reviews/promissao-training-browser/**"
+      - "package.json"
+      - "package-lock.json"
+permissions:
+  contents: read
+concurrency:
+  group: promissao-training-browser
+  cancel-in-progress: false
+jobs:
+  browser:
+    if: github.repository == 'luit77yak-dev/neroxa-master' && github.ref == 'refs/heads/feat/food-personalizado-v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: synthetic-local-only
+          POSTGRES_DB: promissao_browser
+        options: >-
+          --health-cmd "pg_isready -U postgres -d promissao_browser"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22.x"
+      - name: Prepare isolated synthetic SQL chain
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          python3 reviews/promissao-training-browser/fixture.py |
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_browser -v ON_ERROR_STOP=1 > "$RUNNER_TEMP/training-fixture.log"
+          grep -F PROMISSAO_BROWSER_FIXTURE_COMMITTED "$RUNNER_TEMP/training-fixture.log"
+      - name: Build actual Master component with closed test transport
+        run: |
+          set -euo pipefail
+          npm ci
+          python3 reviews/promissao-training-browser/harness.py "$GITHUB_WORKSPACE"
+          node .training-browser-lab/build.mjs "$RUNNER_TEMP/training-browser"
+          python3 -m venv "$RUNNER_TEMP/training-venv"
+          "$RUNNER_TEMP/training-venv/bin/pip" install --disable-pip-version-check playwright==1.57.0
+      - name: Verify PDV, recovery, kitchen, TV and revocation with reviewed SQL
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/training-venv/bin/python" reviews/promissao-training-browser/browser.test.py "$RUNNER_TEMP/training-browser" |
+            tee "$RUNNER_TEMP/training-browser.log"
+          grep -Fx PROMISSAO_MASTER_BROWSER_SQL_PASS "$RUNNER_TEMP/training-browser.log"
+          echo 'SYNTHETIC_ONLY; PRODUCTION_DB=NO; DEPLOY=NO; ADMISSION=CLOSED'

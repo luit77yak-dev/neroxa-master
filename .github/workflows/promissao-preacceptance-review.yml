@@ -1,0 +1,60 @@
+name: Promissao preacceptance billing review
+on:
+  push:
+    branches: [feat/food-personalizado-v1]
+    paths:
+      - ".github/workflows/promissao-preacceptance-review.yml"
+      - "reviews/promissao-pre-acceptance/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: promissao-preacceptance-review
+  cancel-in-progress: false
+jobs:
+  deferred-billing:
+    if: github.repository == 'luit77yak-dev/neroxa-master' && github.ref == 'refs/heads/feat/food-personalizado-v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: synthetic-local-only
+          POSTGRES_DB: promissao_review
+        options: >-
+          --health-cmd "pg_isready -U postgres -d promissao_review"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rehearse official contract activation with deferred billing guards
+        working-directory: reviews/promissao-pre-acceptance
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          test -n "$PG_CONTAINER"
+          cat baseline.fixture.sql official.fixture.sql triggers.fixture.sql lifecycle.review.sql lifecycle.test.sql |
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_review -v ON_ERROR_STOP=1 |
+            tee "$RUNNER_TEMP/promissao-preacceptance.log"
+          grep -Fx PROMISSAO_PREACCEPTANCE_BILLING_REVIEW_PASS "$RUNNER_TEMP/promissao-preacceptance.log"
+          grep -Fx PROMISSAO_SCOPE_PERSISTENCE_REVIEW_PASS "$RUNNER_TEMP/promissao-preacceptance.log"
+          cat catalog.fixture.sql catalog.review.sql catalog.test.sql |
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_review -v ON_ERROR_STOP=1 |
+            tee "$RUNNER_TEMP/promissao-catalog.log"
+          grep -Fx PROMISSAO_CATALOG_ISOLATION_REVIEW_PASS "$RUNNER_TEMP/promissao-catalog.log"
+          docker exec "$PG_CONTAINER" createdb -U postgres promissao_chain
+          { sed '/^CREATE ROLE \(anon\|authenticated\|service_role\) NOLOGIN;$/d' baseline.fixture.sql; cat official.fixture.sql triggers.fixture.sql lifecycle.review.sql signature.fixture.sql signature.review.sql transport.review.sql preparation.review.sql native-preparation.fixture.sql native-preparation.review.sql signature.test.sql preparation.test.sql conversion.review.sql operational-review.review.sql training.review.sql training.test.sql conversion.test.sql; } |
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_chain -v ON_ERROR_STOP=1 |
+            tee "$RUNNER_TEMP/promissao-signature.log"
+          grep -Fx PROMISSAO_CUSTOM_SIGNATURE_REVIEW_PASS "$RUNNER_TEMP/promissao-signature.log"
+          grep -Fx PROMISSAO_COMMERCIAL_TRANSPORT_REVIEW_PASS "$RUNNER_TEMP/promissao-signature.log"
+          grep -Fx PROMISSAO_CLOSED_PREPARATION_REVIEW_PASS "$RUNNER_TEMP/promissao-signature.log"
+          grep -Fx PROMISSAO_NATIVE_ALLOCATION_REVIEW_PASS "$RUNNER_TEMP/promissao-signature.log"
+          grep -Fx PROMISSAO_NATIVE_CONVERSION_REVIEW_PASS "$RUNNER_TEMP/promissao-signature.log"
+          grep -Fx PROMISSAO_ISOLATED_TRAINING_PASS "$RUNNER_TEMP/promissao-signature.log"
+          echo 'PRODUCTION_DB=NO; DEPLOY=NO; ADMISSION=CLOSED; BILLING=NO'

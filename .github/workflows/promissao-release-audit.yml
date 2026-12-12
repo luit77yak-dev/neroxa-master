@@ -1,0 +1,64 @@
+name: Promissao release dependency evidence - HOLD
+on:
+  push:
+    branches: [feat/food-personalizado-v1]
+    paths:
+      - ".github/workflows/promissao-release-audit.yml"
+      - "package.json"
+      - "package-lock.json"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dependency-evidence:
+    if: github.repository == 'luit77yak-dev/neroxa-master' && github.ref == 'refs/heads/feat/food-personalizado-v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22.x"
+      - name: Record full and runtime dependency advisory reports
+        run: |
+          set -euo pipefail
+          umask 077
+          out="$RUNNER_TEMP/promissao-audit"
+          mkdir -p "$out"
+          sha256sum package-lock.json > "$out/lock.sha256"
+          git rev-parse HEAD > "$out/commit.txt"
+          npm audit --json --package-lock-only --registry=https://registry.npmjs.org > "$out/full.json" || test "$?" -eq 1
+          npm audit --json --package-lock-only --omit=dev --registry=https://registry.npmjs.org > "$out/runtime.json" || test "$?" -eq 1
+          python3 - "$out" <<'PY'
+          import json,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          lines=[]
+          for name in ('full','runtime'):
+              r=json.loads((root/(name+'.json')).read_text())
+              if 'error' in r or not isinstance(r.get('vulnerabilities'),dict) or not isinstance(r.get('metadata',{}).get('vulnerabilities'),dict):
+                  raise SystemExit('Audit evidence unavailable: '+name)
+              counts=r['metadata']['vulnerabilities']
+              lines.append(name+': '+json.dumps(counts,sort_keys=True))
+              for pkg,v in sorted(r['vulnerabilities'].items()):
+                  lines.append(f"{pkg}: {v['severity']}; range={v.get('range')}; direct={v.get('isDirect')}; fix={json.dumps(v.get('fixAvailable'))}")
+                  for via in v.get('via',[]):
+                      if isinstance(via,dict):
+                          lines.append(f"  {via.get('title')}: {via.get('url')}")
+              if counts.get('high',0) or counts.get('critical',0):
+                  lines.append(name+' HIGH_OR_CRITICAL_REVIEW_REQUIRED')
+          lines.append('EVIDENCE_ONLY; RELEASE=HOLD; NO_FIX; NO_DEPLOY')
+          report='\n'.join(lines)+'\n'
+          (root/'summary.txt').write_text(report)
+          print(report)
+          PY
+          git diff --exit-code -- package.json package-lock.json
+      - name: Retain advisory evidence without changing dependencies
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: promissao-dependency-evidence-HOLD
+          path: ${{ runner.temp }}/promissao-audit/
+          if-no-files-found: error
+          retention-days: 30

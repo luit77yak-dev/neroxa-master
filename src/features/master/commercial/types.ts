@@ -22,6 +22,8 @@ export type ContractSignatureStatus =
   "NOT_SENT" | "PENDING_CUSTOMER" | "PENDING_NEROXA" | "SIGNED" | "DECLINED" | "CANCELLED";
 
 export type CommercialProposal = {
+  custom_scope?: unknown;
+  custom_scope_version?: unknown;
   id: string;
   public_token: string;
   client_id: string;
@@ -45,6 +47,8 @@ export type CommercialProposal = {
 };
 
 export type CommercialContract = {
+  custom_scope?: unknown;
+  custom_scope_version?: unknown;
   id: string;
   client_id: string;
   proposal_id: string | null;
