@@ -88,5 +88,41 @@ BEGIN
  OR has_function_privilege('service_role','neroxa_preacceptance.convert_accepted_native(uuid,uuid)','EXECUTE')
  THEN RAISE EXCEPTION 'conversion exposed'; END IF;
 END $converted$;
+-- Synthetic conversion chain only, still in the disposable transaction.
+DO $preflight_test$
+DECLARE c uuid:='70000000-0000-4000-8000-000000000004'; iid uuid; result jsonb; claims text;
+BEGIN
+ SELECT instance_id INTO STRICT iid FROM neroxa_preacceptance.native_preparations WHERE contract_id=c;
+ result:=neroxa_preacceptance.native_admission_preflight(c,iid);
+ IF result->>'subscription_status' IS DISTINCT FROM 'TRIAL'
+ OR result->>'instance_status' IS DISTINCT FROM 'PROVISIONING'
+ OR NOT (result->'blockers')?&ARRAY['ACTIVE_MATCHING_SUBSCRIPTION_REQUIRED','OFFICIAL_STRUCTURAL_READINESS_REQUIRED','TRAINING_WINDOW_CLOSURE_REQUIRED']
+ OR result->'admission_authorized' IS DISTINCT FROM 'false'::jsonb
+ OR result->'mutations' IS DISTINCT FROM 'false'::jsonb
+ OR result->'observed_prerequisites_met' IS DISTINCT FROM 'false'::jsonb
+ THEN RAISE EXCEPTION 'preflight failed to detect trial and closed admission'; END IF;
+ IF result IS DISTINCT FROM neroxa_preacceptance.native_admission_preflight(c,iid)
+ THEN RAISE EXCEPTION 'preflight unstable'; END IF;
+ BEGIN
+  PERFORM neroxa_preacceptance.native_admission_preflight(c,gen_random_uuid());
+  RAISE EXCEPTION 'foreign instance accepted' USING ERRCODE='P0002';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ claims:=current_setting('request.jwt.claims',true);
+ PERFORM set_config('request.jwt.claims',(claims::jsonb||'{"aal":"aal1"}'::jsonb)::text,true);
+ BEGIN
+  PERFORM neroxa_preacceptance.native_admission_preflight(c,iid);
+  RAISE EXCEPTION 'aal1 accepted' USING ERRCODE='P0002';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claims',claims,true);
+ IF has_function_privilege('anon','neroxa_preacceptance.native_admission_preflight(uuid,uuid)','EXECUTE')
+ OR has_function_privilege('authenticated','neroxa_preacceptance.native_admission_preflight(uuid,uuid)','EXECUTE')
+ OR has_function_privilege('service_role','neroxa_preacceptance.native_admission_preflight(uuid,uuid)','EXECUTE')
+ OR (SELECT count(*) FROM public.neroxa_subscriptions)<>1
+ OR (SELECT count(*) FROM public.neroxa_billing_records)<>1
+ OR EXISTS(SELECT 1 FROM public.neroxa_provisioning_jobs)
+ OR EXISTS(SELECT 1 FROM public.neroxa_instance_members)
+ THEN RAISE EXCEPTION 'preflight exposure or side effect'; END IF;
+END $preflight_test$;
+\echo PROMISSAO_NATIVE_ADMISSION_PREFLIGHT_PASS
 ROLLBACK;
 \echo PROMISSAO_NATIVE_CONVERSION_REVIEW_PASS
