@@ -24,7 +24,7 @@ jobs:
 
       - name: Install dependencies
         id: dependencies
-        run: npm install
+        run: npm ci
 
       - name: Format check (non-mutating)
         run: npx prettier --check .
