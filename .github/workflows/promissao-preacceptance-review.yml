@@ -5,6 +5,8 @@ on:
     paths:
       - ".github/workflows/promissao-preacceptance-review.yml"
       - "reviews/promissao-pre-acceptance/**"
+      - "reviews/promissao-native-admission/**"
+      - "reviews/promissao-combo/**"
   workflow_dispatch:
 permissions:
   contents: read
@@ -59,4 +61,8 @@ jobs:
           grep -Fx PROMISSAO_NATIVE_ADMISSION_PREFLIGHT_PASS "$RUNNER_TEMP/promissao-signature.log"
           grep -Fx PROMISSAO_NATIVE_CONVERSION_REVIEW_PASS "$RUNNER_TEMP/promissao-signature.log"
           grep -Fx PROMISSAO_ISOLATED_TRAINING_PASS "$RUNNER_TEMP/promissao-signature.log"
+          { echo 'BEGIN;'; cat ../promissao-combo/quote.review.sql ../promissao-combo/quote.test.sql; } |
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_review -v ON_ERROR_STOP=1 |
+            tee "$RUNNER_TEMP/promissao-combo.log"
+          grep -Fx PROMISSAO_COMBO_QUOTE_REVIEW_PASS "$RUNNER_TEMP/promissao-combo.log"
           echo 'PRODUCTION_DB=NO; DEPLOY=NO; ADMISSION=CLOSED; BILLING=NO'
