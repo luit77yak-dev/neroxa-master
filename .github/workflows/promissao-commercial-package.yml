@@ -5,6 +5,7 @@ on:
     paths:
       - ".github/workflows/promissao-commercial-package.yml"
       - "reviews/promissao-commercial-package/**"
+      - "reviews/promissao-proposal-only/**"
       - "reviews/promissao-pre-acceptance/training.review.sql"
       - "reviews/promissao-pre-acceptance/transport.review.sql"
       - "reviews/promissao-pre-acceptance/signature.review.sql"
@@ -174,6 +175,21 @@ jobs:
           grep -Fx PROMISSAO_POST_COMMIT_REVERSAL_PASS "$RUNNER_TEMP/overlay-reversal.log"
           echo 'COMMERCIAL_OVERLAY_CLOSED_REVERSAL_PASS'
           echo 'PRODUCTION_DB=NO; DEPLOY=NO; ADMISSION=CLOSED; BILLING=NO'
+      - name: Rehearse proposal-only stage with inactive catalog and later-stage fences
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          stage=reviews/promissao-proposal-only
+          lab="$RUNNER_TEMP/commercial-closed"
+          python3 "$stage/assemble.py" "$lab/commercial.closed.review.sql" "$RUNNER_TEMP/proposal-only.review.sql"
+          docker exec "$PG_CONTAINER" createdb -U postgres promissao_proposal_only
+          {
+            sed '/^CREATE ROLE \(anon\|authenticated\|service_role\) NOLOGIN;$/d' "$RUNNER_TEMP/commercial-baseline.sql"
+            cat "$lab/commercial.closed.review.sql" "$RUNNER_TEMP/proposal-only.review.sql" "$stage/stage.test.sql"
+          } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_proposal_only -v ON_ERROR_STOP=1 | tee "$RUNNER_TEMP/proposal-only.log"
+          grep -Fx PROMISSAO_PROPOSAL_ONLY_SYNTHETIC_PASS "$RUNNER_TEMP/proposal-only.log"
+          echo 'PROPOSAL_ONLY_REVIEW_PASS; HOLD_NOT_INSTALLABLE; PRODUCTION_DB=NO; DEPLOY=NO; BILLING=NO'
       - name: Store only closed SQL and manifest
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
