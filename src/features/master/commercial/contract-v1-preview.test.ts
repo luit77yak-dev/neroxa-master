@@ -60,3 +60,27 @@ describe("V1 internal contract preview", () => {
     ).toThrow();
   });
 });
+
+describe("V1.1 deferred commercial draft", () => {
+  const scope = { custom_scope: ["catalogo", "central", "pdv"], custom_scope_version: 1 };
+  const accepted = { ...proposal, ...scope, recurring_value: 99.9 };
+  const draft = { ...contract, ...scope, recurring_value: 99.9 };
+
+  it("preserves negotiated modules and never bundles the first monthly charge", () => {
+    const html = renderContractV1Draft(draft, accepted, client);
+    expect(html).toContain("149,90");
+    expect(html).toContain("99,90");
+    expect(html).toContain("Catálogo editável");
+    expect(html).toContain("Mensalidade somente após aceite operacional");
+    expect(html).toContain("confirmação expressa documentada");
+    expect(html).not.toContain("249,80");
+    expect(html).not.toContain("Na ausência de manifestação");
+    expect(html).not.toContain("primeiro pagamento será uma cobrança única");
+  });
+
+  it("rejects missing or divergent scope", () => {
+    expect(() => renderContractV1Draft(draft, proposal, client)).toThrow();
+    const changed = { ...draft, custom_scope: ["catalogo", "central"] };
+    expect(() => renderContractV1Draft(changed, accepted, client)).toThrow();
+  });
+});

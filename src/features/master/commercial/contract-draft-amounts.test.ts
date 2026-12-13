@@ -140,3 +140,26 @@ describe("signed monthly billing reference", () => {
     expect(result.firstInvoiceCents).toBe(999_999_999_999);
   });
 });
+
+// Integration regression: deferred commercial scope may never enter standard billing.
+describe("commercial integration boundary", () => {
+  const scope = { custom_scope: ["catalogo", "central", "pdv"], custom_scope_version: 1 };
+  const signed = { ...contract, signature_status: "SIGNED" as const };
+
+  it("rejects customized terms from the standard draft and signed billing paths", () => {
+    expect(() =>
+      prepareMonthlyDraftAmounts({ ...contract, ...scope }, { ...proposal, ...scope }),
+    ).toThrow();
+    expect(() =>
+      prepareSignedMonthlyBilling({ ...signed, ...scope }, { ...proposal, ...scope }),
+    ).toThrow();
+    expect(() => prepareSignedMonthlyBilling(signed, { ...proposal, ...scope })).toThrow();
+    expect(() => prepareSignedMonthlyBilling({ ...signed, ...scope }, proposal)).toThrow();
+  });
+
+  it("rejects partially populated custom scope", () => {
+    expect(() =>
+      prepareSignedMonthlyBilling({ ...signed, custom_scope_version: 1 }, proposal),
+    ).toThrow();
+  });
+});

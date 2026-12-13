@@ -8,28 +8,35 @@
 // You should NOT make any changes in this file as it will be overwritten.
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
+import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AssinarContratoRouteImport } from './routes/assinar-contrato'
 import { Route as MasterRouteImport } from './routes/master'
 import { Route as MasterAssinaturasRouteImport } from './routes/master-assinaturas'
+import { Route as MasterCatalogoRouteImport } from './routes/master-catalogo'
+import { Route as MasterCheckoutRouteImport } from './routes/master-checkout'
 import { Route as MasterClientesRouteImport } from './routes/master-clientes'
 import { Route as MasterComercialRouteImport } from './routes/master-comercial'
-import { Route as MasterContratosRouteImport } from './routes/master-contratos'
-import { Route as PropostaPublicaRouteImport } from './routes/proposta-publica'
-import { Route as AssinarContratoRouteImport } from './routes/assinar-contrato'
 import { Route as MasterConfiguracoesRouteImport } from './routes/master-configuracoes'
+import { Route as MasterContratosRouteImport } from './routes/master-contratos'
 import { Route as MasterDominiosRouteImport } from './routes/master-dominios'
 import { Route as MasterFinanceiroRouteImport } from './routes/master-financeiro'
 import { Route as MasterImplantacaoRouteImport } from './routes/master-implantacao'
 import { Route as MasterPlanosRouteImport } from './routes/master-planos'
 import { Route as MasterProdutosRouteImport } from './routes/master-produtos'
-import { Route as MasterCatalogoRouteImport } from './routes/master-catalogo'
 import { Route as MasterRecoveryRouteImport } from './routes/master-recovery'
 import { Route as MasterSistemasRouteImport } from './routes/master-sistemas'
 import { Route as MasterSuporteRouteImport } from './routes/master-suporte'
+import { Route as PropostaPublicaRouteImport } from './routes/proposta-publica'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AssinarContratoRoute = AssinarContratoRouteImport.update({
+  id: '/assinar-contrato',
+  path: '/assinar-contrato',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MasterRoute = MasterRouteImport.update({
@@ -42,6 +49,16 @@ const MasterAssinaturasRoute = MasterAssinaturasRouteImport.update({
   path: '/master-assinaturas',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MasterCatalogoRoute = MasterCatalogoRouteImport.update({
+  id: '/master-catalogo',
+  path: '/master-catalogo',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MasterCheckoutRoute = MasterCheckoutRouteImport.update({
+  id: '/master-checkout',
+  path: '/master-checkout',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MasterClientesRoute = MasterClientesRouteImport.update({
   id: '/master-clientes',
   path: '/master-clientes',
@@ -52,24 +69,14 @@ const MasterComercialRoute = MasterComercialRouteImport.update({
   path: '/master-comercial',
   getParentRoute: () => rootRouteImport,
 } as any)
-const MasterContratosRoute = MasterContratosRouteImport.update({
-  id: '/master-contratos',
-  path: '/master-contratos',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PropostaPublicaRoute = PropostaPublicaRouteImport.update({
-  id: '/proposta-publica',
-  path: '/proposta-publica',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const AssinarContratoRoute = AssinarContratoRouteImport.update({
-  id: '/assinar-contrato',
-  path: '/assinar-contrato',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const MasterConfiguracoesRoute = MasterConfiguracoesRouteImport.update({
   id: '/master-configuracoes',
   path: '/master-configuracoes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MasterContratosRoute = MasterContratosRouteImport.update({
+  id: '/master-contratos',
+  path: '/master-contratos',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MasterDominiosRoute = MasterDominiosRouteImport.update({
@@ -97,11 +104,6 @@ const MasterProdutosRoute = MasterProdutosRouteImport.update({
   path: '/master-produtos',
   getParentRoute: () => rootRouteImport,
 } as any)
-const MasterCatalogoRoute = MasterCatalogoRouteImport.update({
-  id: '/master-catalogo',
-  path: '/master-catalogo',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const MasterRecoveryRoute = MasterRecoveryRouteImport.update({
   id: '/master-recovery',
   path: '/master-recovery',
@@ -117,136 +119,162 @@ const MasterSuporteRoute = MasterSuporteRouteImport.update({
   path: '/master-suporte',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PropostaPublicaRoute = PropostaPublicaRouteImport.update({
+  id: '/proposta-publica',
+  path: '/proposta-publica',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/assinar-contrato': typeof AssinarContratoRoute
   '/master': typeof MasterRoute
   '/master-assinaturas': typeof MasterAssinaturasRoute
+  '/master-catalogo': typeof MasterCatalogoRoute
+  '/master-checkout': typeof MasterCheckoutRoute
   '/master-clientes': typeof MasterClientesRoute
   '/master-comercial': typeof MasterComercialRoute
-  '/master-contratos': typeof MasterContratosRoute
-  '/proposta-publica': typeof PropostaPublicaRoute
-  '/assinar-contrato': typeof AssinarContratoRoute
   '/master-configuracoes': typeof MasterConfiguracoesRoute
+  '/master-contratos': typeof MasterContratosRoute
   '/master-dominios': typeof MasterDominiosRoute
   '/master-financeiro': typeof MasterFinanceiroRoute
   '/master-implantacao': typeof MasterImplantacaoRoute
   '/master-planos': typeof MasterPlanosRoute
   '/master-produtos': typeof MasterProdutosRoute
-  '/master-catalogo': typeof MasterCatalogoRoute
   '/master-recovery': typeof MasterRecoveryRoute
   '/master-sistemas': typeof MasterSistemasRoute
   '/master-suporte': typeof MasterSuporteRoute
+  '/proposta-publica': typeof PropostaPublicaRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/assinar-contrato': typeof AssinarContratoRoute
   '/master': typeof MasterRoute
   '/master-assinaturas': typeof MasterAssinaturasRoute
+  '/master-catalogo': typeof MasterCatalogoRoute
+  '/master-checkout': typeof MasterCheckoutRoute
   '/master-clientes': typeof MasterClientesRoute
   '/master-comercial': typeof MasterComercialRoute
-  '/master-contratos': typeof MasterContratosRoute
-  '/proposta-publica': typeof PropostaPublicaRoute
   '/master-configuracoes': typeof MasterConfiguracoesRoute
+  '/master-contratos': typeof MasterContratosRoute
   '/master-dominios': typeof MasterDominiosRoute
   '/master-financeiro': typeof MasterFinanceiroRoute
   '/master-implantacao': typeof MasterImplantacaoRoute
   '/master-planos': typeof MasterPlanosRoute
   '/master-produtos': typeof MasterProdutosRoute
-  '/master-catalogo': typeof MasterCatalogoRoute
   '/master-recovery': typeof MasterRecoveryRoute
+  '/master-sistemas': typeof MasterSistemasRoute
   '/master-suporte': typeof MasterSuporteRoute
+  '/proposta-publica': typeof PropostaPublicaRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/assinar-contrato': typeof AssinarContratoRoute
   '/master': typeof MasterRoute
   '/master-assinaturas': typeof MasterAssinaturasRoute
+  '/master-catalogo': typeof MasterCatalogoRoute
+  '/master-checkout': typeof MasterCheckoutRoute
   '/master-clientes': typeof MasterClientesRoute
   '/master-comercial': typeof MasterComercialRoute
-  '/master-contratos': typeof MasterContratosRoute
-  '/proposta-publica': typeof PropostaPublicaRoute
   '/master-configuracoes': typeof MasterConfiguracoesRoute
+  '/master-contratos': typeof MasterContratosRoute
   '/master-dominios': typeof MasterDominiosRoute
   '/master-financeiro': typeof MasterFinanceiroRoute
   '/master-implantacao': typeof MasterImplantacaoRoute
   '/master-planos': typeof MasterPlanosRoute
   '/master-produtos': typeof MasterProdutosRoute
-  '/master-catalogo': typeof MasterCatalogoRoute
   '/master-recovery': typeof MasterRecoveryRoute
+  '/master-sistemas': typeof MasterSistemasRoute
   '/master-suporte': typeof MasterSuporteRoute
+  '/proposta-publica': typeof PropostaPublicaRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/assinar-contrato'
     | '/master'
     | '/master-assinaturas'
+    | '/master-catalogo'
+    | '/master-checkout'
     | '/master-clientes'
     | '/master-comercial'
     | '/master-configuracoes'
+    | '/master-contratos'
     | '/master-dominios'
     | '/master-financeiro'
     | '/master-implantacao'
     | '/master-planos'
     | '/master-produtos'
-    | '/master-catalogo'
-    | '/master-catalogo'
     | '/master-recovery'
     | '/master-sistemas'
     | '/master-suporte'
-    | '/assinar-contrato'
+    | '/proposta-publica'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/assinar-contrato'
     | '/master'
     | '/master-assinaturas'
+    | '/master-catalogo'
+    | '/master-checkout'
     | '/master-clientes'
     | '/master-comercial'
     | '/master-configuracoes'
+    | '/master-contratos'
     | '/master-dominios'
     | '/master-financeiro'
     | '/master-implantacao'
     | '/master-planos'
     | '/master-produtos'
     | '/master-recovery'
+    | '/master-sistemas'
     | '/master-suporte'
-    | '/assinar-contrato'
+    | '/proposta-publica'
   id:
     | '__root__'
     | '/'
+    | '/assinar-contrato'
     | '/master'
     | '/master-assinaturas'
+    | '/master-catalogo'
+    | '/master-checkout'
     | '/master-clientes'
     | '/master-comercial'
     | '/master-configuracoes'
+    | '/master-contratos'
     | '/master-dominios'
     | '/master-financeiro'
     | '/master-implantacao'
     | '/master-planos'
     | '/master-produtos'
     | '/master-recovery'
+    | '/master-sistemas'
     | '/master-suporte'
+    | '/proposta-publica'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AssinarContratoRoute: typeof AssinarContratoRoute
   MasterRoute: typeof MasterRoute
   MasterAssinaturasRoute: typeof MasterAssinaturasRoute
+  MasterCatalogoRoute: typeof MasterCatalogoRoute
+  MasterCheckoutRoute: typeof MasterCheckoutRoute
   MasterClientesRoute: typeof MasterClientesRoute
   MasterComercialRoute: typeof MasterComercialRoute
-  MasterContratosRoute: typeof MasterContratosRoute
-  PropostaPublicaRoute: typeof PropostaPublicaRoute
-  AssinarContratoRoute: typeof AssinarContratoRoute
   MasterConfiguracoesRoute: typeof MasterConfiguracoesRoute
+  MasterContratosRoute: typeof MasterContratosRoute
   MasterDominiosRoute: typeof MasterDominiosRoute
   MasterFinanceiroRoute: typeof MasterFinanceiroRoute
   MasterImplantacaoRoute: typeof MasterImplantacaoRoute
   MasterPlanosRoute: typeof MasterPlanosRoute
   MasterProdutosRoute: typeof MasterProdutosRoute
-  MasterCatalogoRoute: typeof MasterCatalogoRoute
   MasterRecoveryRoute: typeof MasterRecoveryRoute
   MasterSistemasRoute: typeof MasterSistemasRoute
   MasterSuporteRoute: typeof MasterSuporteRoute
+  PropostaPublicaRoute: typeof PropostaPublicaRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -256,6 +284,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/assinar-contrato': {
+      id: '/assinar-contrato'
+      path: '/assinar-contrato'
+      fullPath: '/assinar-contrato'
+      preLoaderRoute: typeof AssinarContratoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/master': {
@@ -272,6 +307,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MasterAssinaturasRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/master-catalogo': {
+      id: '/master-catalogo'
+      path: '/master-catalogo'
+      fullPath: '/master-catalogo'
+      preLoaderRoute: typeof MasterCatalogoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/master-checkout': {
+      id: '/master-checkout'
+      path: '/master-checkout'
+      fullPath: '/master-checkout'
+      preLoaderRoute: typeof MasterCheckoutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/master-clientes': {
       id: '/master-clientes'
       path: '/master-clientes'
@@ -286,32 +335,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MasterComercialRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/master-contratos': {
-      id: '/master-contratos'
-      path: '/master-contratos'
-      fullPath: '/master-contratos'
-      preLoaderRoute: typeof MasterContratosRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/proposta-publica': {
-      id: '/proposta-publica'
-      path: '/proposta-publica'
-      fullPath: '/proposta-publica'
-      preLoaderRoute: typeof PropostaPublicaRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/assinar-contrato': {
-      id: '/assinar-contrato'
-      path: '/assinar-contrato'
-      fullPath: '/assinar-contrato'
-      preLoaderRoute: typeof AssinarContratoRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/master-configuracoes': {
       id: '/master-configuracoes'
       path: '/master-configuracoes'
       fullPath: '/master-configuracoes'
       preLoaderRoute: typeof MasterConfiguracoesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/master-contratos': {
+      id: '/master-contratos'
+      path: '/master-contratos'
+      fullPath: '/master-contratos'
+      preLoaderRoute: typeof MasterContratosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/master-dominios': {
@@ -370,19 +405,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MasterSuporteRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/proposta-publica': {
+      id: '/proposta-publica'
+      path: '/proposta-publica'
+      fullPath: '/proposta-publica'
+      preLoaderRoute: typeof PropostaPublicaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AssinarContratoRoute: AssinarContratoRoute,
   MasterRoute: MasterRoute,
   MasterAssinaturasRoute: MasterAssinaturasRoute,
+  MasterCatalogoRoute: MasterCatalogoRoute,
+  MasterCheckoutRoute: MasterCheckoutRoute,
   MasterClientesRoute: MasterClientesRoute,
   MasterComercialRoute: MasterComercialRoute,
-  MasterContratosRoute: MasterContratosRoute,
-  PropostaPublicaRoute: PropostaPublicaRoute,
-  AssinarContratoRoute: AssinarContratoRoute,
   MasterConfiguracoesRoute: MasterConfiguracoesRoute,
+  MasterContratosRoute: MasterContratosRoute,
   MasterDominiosRoute: MasterDominiosRoute,
   MasterFinanceiroRoute: MasterFinanceiroRoute,
   MasterImplantacaoRoute: MasterImplantacaoRoute,
@@ -391,6 +434,7 @@ const rootRouteChildren: RootRouteChildren = {
   MasterRecoveryRoute: MasterRecoveryRoute,
   MasterSistemasRoute: MasterSistemasRoute,
   MasterSuporteRoute: MasterSuporteRoute,
+  PropostaPublicaRoute: PropostaPublicaRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

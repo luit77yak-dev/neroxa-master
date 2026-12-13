@@ -1,5 +1,6 @@
-import { prepareMonthlyDraftAmounts } from "./contract-draft-amounts";
-import { CONTRACT_V1_FOOD, CONTRACT_V1_TERMS } from "./contract-v1-terms";
+import { prepareDocumentDraftAmounts } from "./contract-draft-amounts";
+import { CONTRACT_V11_FOOD, CONTRACT_V11_TERMS } from "./contract-v11-terms";
+import { reviewScope } from "./contract-scope";
 import type { CommercialContract } from "./types";
 
 const PENDING = "[PENDENTE]";
@@ -21,7 +22,7 @@ const row = (label: string, value: string) =>
   `<tr><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`;
 const page = (number: number, title: string, body: string) => `
 <section class="page">
-  <header><strong>NEROXA</strong><span>CONTRACTS / V1.0</span></header>
+  <header><strong>NEROXA</strong><span>CONTRACTS / V1.1</span></header>
   <div class="warning">MINUTA INTERNA · NÃO ASSINAR · NÃO ENVIAR AO CLIENTE</div>
   <div class="section-number">${number} / MODELO V1</div>
   <h1>${escapeHtml(title)}</h1>
@@ -56,14 +57,40 @@ footer { margin-top: 16px; border-top: 2px solid #087a33; padding-top: 7px; colo
 }
 `;
 
+// V1.1 clauses remain a legal-review candidate. Replace only incompatible deferred terms.
+function documentClause(value: string, deferred: boolean) {
+  if (!deferred) return value;
+  if (value.startsWith("3.1.")) {
+    return "3.1. A implantação e o treinamento dependem da formalização e dos requisitos do Anexo A. O vencimento da implantação única será definido expressamente. Não se exige pagamento antecipado da mensalidade.";
+  }
+  if (value.startsWith("3.2.")) {
+    return "3.2. O aceite operacional exige teste efetivo e confirmação expressa documentada da CONTRATANTE após a entrega do escopo. Silêncio, assinatura contratual ou treinamento não constituem aceite operacional. Divergências devem ser tratadas antes do aceite.";
+  }
+  if (value.startsWith("4.1.")) {
+    return "4.1. A implantação tem valor único indicado no Anexo A. A primeira mensalidade somente se torna exigível após aceite operacional documentado, conforme vencimento acordado. Não há mensalidade antecipada, nem cobrança conjunta obrigatória antes do aceite.";
+  }
+  if (value.startsWith("6.1.")) {
+    return "6.1. O contrato vigora desde a assinatura, por prazo indeterminado, sem fidelidade mínima ou multa de cancelamento. O aviso de cancelamento será definido no Anexo A; não autoriza mensalidade anterior ao aceite operacional nem cobrança de serviços não prestados.";
+  }
+  return value;
+}
+
 /** Internal visual review only: no signature evidence, persistent snapshot or billing mutation. */
 export function renderContractV1Draft(
-  contract: Parameters<typeof prepareMonthlyDraftAmounts>[0] &
+  contract: Parameters<typeof prepareDocumentDraftAmounts>[0] &
     Pick<CommercialContract, "title" | "contract_number">,
-  proposal: Parameters<typeof prepareMonthlyDraftAmounts>[1],
+  proposal: Parameters<typeof prepareDocumentDraftAmounts>[1],
   client: { id: string; legal_name: string | null; trade_name: string | null },
 ) {
-  const amounts = prepareMonthlyDraftAmounts(contract, proposal);
+  const amounts = prepareDocumentDraftAmounts(contract, proposal);
+  const scope = reviewScope(contract);
+  const deferred = amounts.mode === "DEFERRED";
+  const scopeText =
+    scope.kind === "custom" ? scope.labels.join("; ") : "Conforme anexo validado [PENDENTE]";
+  const firstPayment =
+    amounts.firstPaymentCents === null
+      ? "Implantação única; vencimento a definir. Mensalidade somente após aceite operacional."
+      : money(amounts.firstPaymentCents);
   if (client.id !== contract.client_id) throw new Error("Cliente divergente do contrato.");
   const title = contract.title.trim() || PENDING;
   const pages = [
@@ -71,7 +98,7 @@ export function renderContractV1Draft(
       1,
       "Contrato de licenciamento de software, implantação e serviços tecnológicos",
       paragraph(
-        `Versão 1.0 · Contrato nº ${contract.contract_number || PENDING} · Data ${PENDING}`,
+        `Modelo V1.1 · Contrato nº ${contract.contract_number || PENDING} · Data ${PENDING}`,
       ) +
         heading("Identificação das partes") +
         paragraph(
@@ -87,7 +114,7 @@ export function renderContractV1Draft(
         paragraph(
           `Unidade(s) autorizada(s): ${PENDING}. Endereço de acesso/domínio: ${PENDING}. Responsável operacional: ${PENDING}.`,
         ) +
-        `<table><tbody>${row("Implantação", money(amounts.setupCents))}${row("Mensalidade", money(amounts.monthlyCents))}${row("Primeiro pagamento", money(amounts.firstPaymentCents))}${row("Adicionais / discriminação", PENDING)}</tbody></table>` +
+        `<table><tbody>${row("Implantação", money(amounts.setupCents))}${row("Mensalidade", money(amounts.monthlyCents))}${row("Condição inicial", firstPayment)}${row("Adicionais / discriminação", PENDING)}</tbody></table>` +
         paragraph(
           "Valores registrados na proposta aceita. A tabela de referência dos três planos do modelo original não é uma oferta adicional; apenas os valores e o plano efetivamente contratados vinculam as partes.",
         ) +
@@ -95,18 +122,23 @@ export function renderContractV1Draft(
           `Meio de pagamento: ${PENDING} | Vencimento inicial: ${PENDING} | Vencimentos seguintes: dia ${PENDING} | Prazo de implantação após requisitos completos: ${PENDING} dias úteis.`,
         ) +
         paragraph(
-          `Recursos, limites, integrações e exclusões: preencher Anexo B. Domínio e custos externos: ${PENDING}. Canal de suporte: ${PENDING}. Horário de atendimento: ${PENDING}, horário de Brasília. Política de backup e retenção: ${PENDING}. Contato de privacidade: ${PENDING}.`,
+          `Recursos: ${scopeText}. Limites, integrações e exclusões: preencher Anexo B. Domínio e custos externos: ${PENDING}. Canal de suporte: ${PENDING}. Horário de atendimento: ${PENDING}, horário de Brasília. Política de backup e retenção: ${PENDING}. Contato de privacidade: ${PENDING}.`,
         ) +
         paragraph(
           "Ao assinar, as partes aceitam este quadro, as condições gerais e os anexos preenchidos. Campos essenciais devem ser completados antes da assinatura; não contratar funcionalidades indisponíveis.",
         ),
     ),
-    ...CONTRACT_V1_TERMS.map((part, index) =>
+    ...CONTRACT_V11_TERMS.map((part, index) =>
       page(
         index + 2,
         part.title,
         part.sections
-          .map((section) => heading(section.title) + section.paragraphs.map(paragraph).join(""))
+          .map((section) => {
+            const paragraphs = section.paragraphs.map((value) =>
+              paragraph(documentClause(value, deferred)),
+            );
+            return heading(section.title) + paragraphs.join("");
+          })
           .join(""),
       ),
     ),
@@ -116,6 +148,12 @@ export function renderContractV1Draft(
       paragraph("Anexo B • Preenchimento obrigatório antes da contratação.") +
         heading("10. Especificação do produto contratado") +
         paragraph(`Sistema: ${PENDING} | Plano: ${PENDING} | Estabelecimento/unidade: ${PENDING}`) +
+        paragraph(`Escopo negociado: ${scopeText}.`) +
+        (deferred
+          ? paragraph(
+              "WhatsApp automático, interpretação de áudio e importação automática de marketplaces não integram esta versão.",
+            )
+          : "") +
         `<table><tbody>${[
           "Interface pública e painel",
           "Operações e módulos",
@@ -127,7 +165,7 @@ export function renderContractV1Draft(
           .map((label) => row(label, PENDING))
           .join("")}</tbody></table>` +
         heading("11. Condições específicas — NEROXA Food (se contratado)") +
-        CONTRACT_V1_FOOD.map(paragraph).join("") +
+        CONTRACT_V11_FOOD.map(paragraph).join("") +
         heading("12. Aceite e assinaturas") +
         paragraph(
           "As partes declaram ter lido e aceitado o contrato e seus anexos, inclusive valores, funcionalidades, limites e condições de encerramento. Local e data: [PENDENTE].",

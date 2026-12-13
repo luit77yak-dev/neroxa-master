@@ -170,7 +170,15 @@ export async function listActivatableSubscriptionContracts(): Promise<
     .order("updated_at", { ascending: false });
 
   if (error) throw new Error(error.message);
-  return (data ?? []) as unknown as SubscriptionContractOption[];
+  const contracts = (data ?? []) as unknown as SubscriptionContractOption[];
+  const { data: customPlan, error: planError } = await supabase
+    .from("neroxa_plans" as never)
+    .select("id")
+    .eq("slug", "food-personalizado")
+    .maybeSingle();
+  if (planError) throw new Error(planError.message);
+  const customId = (customPlan as { id: string } | null)?.id;
+  return customId ? contracts.filter((contract) => contract.plan_id !== customId) : contracts;
 }
 
 export async function createSubscription(input: { contractId: string }) {

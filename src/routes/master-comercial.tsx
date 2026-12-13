@@ -1,3 +1,6 @@
+import { mayUseLegacyAction, reviewScope } from "@/features/master/commercial/contract-scope";
+import { SCOPE_MODULES, type ScopeKey } from "@/features/master/commercial/proposal-scope";
+import { CUSTOM_FOOD_PLAN_SLUG } from "@/features/master/commercial/proposal-pricing";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -101,6 +104,9 @@ function MasterCommercialPage() {
     title: "",
     notes: "",
     validUntil: "",
+    customRecurring: "",
+    customSetup: "",
+    customScope: [] as ScopeKey[],
   });
   const [creatingProposal, setCreatingProposal] = useState(false);
   const [shareLink, setShareLink] = useState<string | null>(null);
@@ -167,8 +173,26 @@ function MasterCommercialPage() {
         title: proposalForm.title,
         notes: proposalForm.notes || null,
         validUntil: proposalForm.validUntil || null,
+        customPricing: plans.some(
+          (p) => p.id === proposalForm.planId && p.slug === CUSTOM_FOOD_PLAN_SLUG,
+        )
+          ? { recurring: proposalForm.customRecurring, setup: proposalForm.customSetup }
+          : undefined,
+        customScope: plans.some(
+          (p) => p.id === proposalForm.planId && p.slug === CUSTOM_FOOD_PLAN_SLUG,
+        )
+          ? proposalForm.customScope
+          : undefined,
       });
-      setProposalForm((current) => ({ ...current, title: "", notes: "", validUntil: "" }));
+      setProposalForm((current) => ({
+        ...current,
+        title: "",
+        notes: "",
+        validUntil: "",
+        customRecurring: "",
+        customSetup: "",
+        customScope: [],
+      }));
       setShowNewProposal(false);
       await load();
     } catch (cause) {
@@ -182,8 +206,19 @@ function MasterCommercialPage() {
     if (!canPerform(role, "manageCommercial")) return;
     setError(null);
     try {
+      const scope = reviewScope(proposal);
+      const custom = plans.some(
+        (plan) => plan.id === proposal.plan_id && plan.slug === CUSTOM_FOOD_PLAN_SLUG,
+      );
+      if (scope.kind === "invalid" || (custom && scope.kind !== "custom")) {
+        throw new Error("Escopo personalizado indisponível para envio.");
+      }
       if (proposal.status === "DRAFT") await updateProposalStatus(proposal.id, "SENT");
-      const link = window.location.origin + "/proposta-publica?token=" + proposal.public_token;
+      const path =
+        scope.kind === "custom"
+          ? "/proposta-publica?customId=" + encodeURIComponent(proposal.id)
+          : "/proposta-publica?token=" + proposal.public_token;
+      const link = window.location.origin + path;
       setShareLink(link);
       setShareProposalId(proposal.id);
       setShareProposalId(proposal.id);
@@ -387,8 +422,8 @@ function MasterCommercialPage() {
                   </p>
                   <DialogTitle className="mt-1 text-xl font-semibold">Criar proposta</DialogTitle>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Selecione o cliente e o plano. Os valores serão copiados automaticamente do
-                    plano.
+                    Selecione o cliente e o plano. Os planos oficiais mantêm seus preços. O plano
+                    Personalizado exige valores negociados.
                   </p>
                 </div>
                 <Button variant="ghost" size="icon" onClick={() => setShowNewProposal(false)}>
@@ -403,7 +438,15 @@ function MasterCommercialPage() {
                   <select
                     className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 text-sm"
                     value={proposalForm.clientId}
-                    onChange={(e) => setProposalForm((v) => ({ ...v, clientId: e.target.value }))}
+                    onChange={(e) =>
+                      setProposalForm((v) => ({
+                        ...v,
+                        clientId: e.target.value,
+                        customRecurring: "",
+                        customSetup: "",
+                        customScope: [],
+                      }))
+                    }
                   >
                     <option value="">Selecione um cliente</option>
                     {clients.map((client) => (
@@ -420,7 +463,15 @@ function MasterCommercialPage() {
                   <select
                     className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 text-sm"
                     value={proposalForm.planId}
-                    onChange={(e) => setProposalForm((v) => ({ ...v, planId: e.target.value }))}
+                    onChange={(e) =>
+                      setProposalForm((v) => ({
+                        ...v,
+                        planId: e.target.value,
+                        customRecurring: "",
+                        customSetup: "",
+                        customScope: [],
+                      }))
+                    }
                   >
                     <option value="">Selecione um plano</option>
                     {plans.map((plan) => (
@@ -430,6 +481,71 @@ function MasterCommercialPage() {
                     ))}
                   </select>
                 </label>
+                {plans.some(
+                  (p) => p.id === proposalForm.planId && p.slug === CUSTOM_FOOD_PLAN_SLUG,
+                ) && (
+                  <div className="space-y-3 rounded-lg border border-border p-3 sm:col-span-2">
+                    <p className="text-sm font-medium">Condições exclusivas do cliente</p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="text-sm">
+                        Mensalidade (R$)
+                        <input
+                          className="mt-1 h-10 w-full rounded-lg border border-border bg-muted/50 px-3"
+                          inputMode="decimal"
+                          value={proposalForm.customRecurring}
+                          onChange={(e) =>
+                            setProposalForm((v) => ({ ...v, customRecurring: e.target.value }))
+                          }
+                          placeholder="Ex.: 99,90"
+                        />
+                      </label>
+                      <label className="text-sm">
+                        Implantação (R$)
+                        <input
+                          className="mt-1 h-10 w-full rounded-lg border border-border bg-muted/50 px-3"
+                          inputMode="decimal"
+                          value={proposalForm.customSetup}
+                          onChange={(e) =>
+                            setProposalForm((v) => ({ ...v, customSetup: e.target.value }))
+                          }
+                          placeholder="Ex.: 149,90"
+                        />
+                      </label>
+                      <p className="text-xs text-muted-foreground sm:col-span-2">
+                        Valores obrigatórios e exclusivos da proposta. Não alteram o catálogo nem
+                        autorizam cobrança.
+                      </p>
+                      <fieldset className="space-y-2 sm:col-span-2">
+                        <legend className="text-sm font-medium">
+                          Escopo negociado (entregas previstas)
+                        </legend>
+                        {SCOPE_MODULES.map((m) => (
+                          <label key={m.key} className="flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={proposalForm.customScope.includes(m.key)}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setProposalForm((v) => ({
+                                  ...v,
+                                  customScope: checked
+                                    ? [...v.customScope, m.key]
+                                    : v.customScope.filter((k) => k !== m.key),
+                                }));
+                              }}
+                            />
+                            {m.label}
+                          </label>
+                        ))}
+                        <p className="text-xs text-muted-foreground">
+                          WhatsApp, áudio e importação automática de marketplaces não estão
+                          disponíveis para negociação nesta versão. O escopo não concede acesso;
+                          proposta permanece em rascunho até homologação.
+                        </p>
+                      </fieldset>
+                    </div>
+                  </div>
+                )}
                 <label>
                   <span className="mb-1.5 block text-xs font-medium text-muted-foreground">
                     Título
@@ -438,7 +554,7 @@ function MasterCommercialPage() {
                     className="h-10 w-full rounded-lg border border-border bg-muted/50 px-3 text-sm"
                     value={proposalForm.title}
                     onChange={(e) => setProposalForm((v) => ({ ...v, title: e.target.value }))}
-                    placeholder="Ex.: Implantação do sistema"
+                    placeholder="Ex.: Pizza Perfect Plate · Implantação"
                   />
                 </label>
                 <label>
@@ -597,17 +713,21 @@ function MasterCommercialPage() {
                           <Send className="h-3.5 w-3.5" />
                         </Button>
                       )}
-                      {["SENT", "NEGOTIATION"].includes(proposal.status) && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Aceitar"
-                          disabled={saving === proposal.id}
-                          onClick={() => void handleProposalStatus(proposal.id, "ACCEPTED")}
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
+                      {mayUseLegacyAction(proposal) &&
+                        !plans.some(
+                          (p) => p.id === proposal.plan_id && p.slug === CUSTOM_FOOD_PLAN_SLUG,
+                        ) &&
+                        ["SENT", "NEGOTIATION"].includes(proposal.status) && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            title="Aceitar"
+                            disabled={saving === proposal.id}
+                            onClick={() => void handleProposalStatus(proposal.id, "ACCEPTED")}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                       {proposal.status === "ACCEPTED" &&
                         !contracts.some((contract) => contract.proposal_id === proposal.id) && (
                           <Button
@@ -867,7 +987,7 @@ function MasterCommercialPage() {
                           <Edit3 className="h-3.5 w-3.5" />
                         </Button>
                       )}
-                      {contract.status === "DRAFT" && (
+                      {contract.status === "DRAFT" && mayUseLegacyAction(contract) && (
                         <Button
                           variant="ghost"
                           size="icon"

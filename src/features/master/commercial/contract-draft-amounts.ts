@@ -1,4 +1,5 @@
 import type { CommercialContract, CommercialProposal } from "./types";
+import { reviewScope, type ScopePayload } from "./contract-scope";
 
 type Terms = Pick<
   CommercialProposal,
@@ -13,8 +14,9 @@ type Terms = Pick<
   | "currency"
 >;
 type DraftContract = Terms &
+  ScopePayload &
   Pick<CommercialContract, "proposal_id" | "status" | "signature_status">;
-type AcceptedProposal = Terms & Pick<CommercialProposal, "id" | "status">;
+type AcceptedProposal = Terms & ScopePayload & Pick<CommercialProposal, "id" | "status">;
 
 // PostgreSQL numeric(12,2): maximum 9,999,999,999.99 BRL.
 const MAX_BILLING_CENTS = 999_999_999_999;
@@ -75,6 +77,9 @@ export function prepareMonthlyDraftAmounts(contract: DraftContract, proposal: Ac
   if (contract.status !== "DRAFT" || contract.signature_status !== "NOT_SENT") {
     throw new Error("Somente rascunhos ainda não enviados.");
   }
+  if (reviewScope(contract).kind !== "legacy" || reviewScope(proposal).kind !== "legacy") {
+    throw new Error("Use as condições documentais do contrato personalizado.");
+  }
   return validateMonthlyAmounts(contract, proposal);
 }
 
@@ -83,10 +88,39 @@ export function prepareSignedMonthlyBilling(contract: DraftContract, proposal: A
   if (contract.status !== "DRAFT" || contract.signature_status !== "SIGNED") {
     throw new Error("Somente contratos assinados e ainda não ativados.");
   }
+  if (reviewScope(contract).kind !== "legacy" || reviewScope(proposal).kind !== "legacy") {
+    throw new Error("Cobrança inicial padrão incompatível com escopo personalizado.");
+  }
   const amounts = validateMonthlyAmounts(contract, proposal);
   return {
     ...amounts,
     firstInvoiceCents: amounts.firstPaymentCents,
     renewalInvoiceCents: amounts.monthlyCents,
+  };
+}
+
+/** Draft only. The deferred model never authorizes a combined first payment. */
+export function prepareDocumentDraftAmounts(contract: DraftContract, proposal: AcceptedProposal) {
+  const scope = reviewScope(contract);
+  const proposed = reviewScope(proposal);
+  if (scope.kind === "legacy" && proposed.kind === "legacy") {
+    return { ...prepareMonthlyDraftAmounts(contract, proposal), mode: "STANDARD" as const };
+  }
+  if (
+    contract.status !== "DRAFT" ||
+    contract.signature_status !== "NOT_SENT" ||
+    scope.kind !== "custom" ||
+    proposed.kind !== "custom" ||
+    JSON.stringify(scope.keys) !== JSON.stringify(proposed.keys)
+  ) {
+    throw new Error("Escopo ou estado documental divergente da proposta aceita.");
+  }
+  const { setupCents, monthlyCents, currency } = validateMonthlyAmounts(contract, proposal);
+  return {
+    setupCents,
+    monthlyCents,
+    currency,
+    firstPaymentCents: null,
+    mode: "DEFERRED" as const,
   };
 }

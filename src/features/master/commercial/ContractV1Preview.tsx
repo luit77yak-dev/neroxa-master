@@ -42,7 +42,7 @@ export function ContractV1Preview({ contract, proposal, client }: Props) {
         onClick={() => setOpen(true)}
       >
         <FileText className="h-4 w-4" />
-        Prévia da minuta V1
+        Prévia contratual V1.1
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         {open && (
@@ -54,7 +54,7 @@ export function ContractV1Preview({ contract, proposal, client }: Props) {
             }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <DialogTitle>Contrato NEROXA V1 — revisão interna</DialogTitle>
+              <DialogTitle>Contrato NEROXA V1.1 — revisão interna</DialogTitle>
               <Button variant="outline" size="sm" onClick={() => setOpen(false)}>
                 Fechar
               </Button>
@@ -71,7 +71,7 @@ export function ContractV1Preview({ contract, proposal, client }: Props) {
             {html && (
               <>
                 <iframe
-                  title="Prévia documental NEROXA V1"
+                  title="Prévia documental NEROXA V1.1"
                   sandbox=""
                   srcDoc={html}
                   className="h-[58dvh] w-full rounded-lg border border-border bg-white"
