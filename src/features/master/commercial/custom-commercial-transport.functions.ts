@@ -6,7 +6,9 @@ import {
   commercialActionSchema,
   commercialPayload,
   instrumentRegistrationSchema,
-  signatureReviewSchema,
+  resolveProposalStageId,
+  verifyProposalStageDraftReceipt,
+  verifyProposalStageSentReceipt,
   validateInstrumentRegistration,
   verifiedRegistrationReceipt,
   verifiedCommercialClaims,
@@ -18,29 +20,24 @@ export const customCommercialAction = createServerFn({ method: "POST" })
   .validator(commercialActionSchema)
   .handler(async ({ context, data }) => {
     setResponseHeader("Cache-Control", "no-store");
-    if (process.env["NEROXA_CUSTOM_COMMERCIAL_ENABLED"] !== "true") {
-      throw new Error("Fluxo comercial personalizado indisponível.");
-    }
+    const proposalId = resolveProposalStageId(data, {
+      enabled:
+        process.env["NEROXA_CUSTOM_COMMERCIAL_ENABLED"] === "true" &&
+        process.env["NEROXA_PROPOSAL_ONLY_ENABLED"] === "true",
+      proposalId: process.env["NEROXA_PROPOSAL_ONLY_ID"],
+      clientId: process.env["NEROXA_PROPOSAL_ONLY_CLIENT_ID"],
+    });
     const header = getRequest().headers.get("authorization");
     const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
     if (!token) throw new Error("Sessão comercial inválida.");
     const verified = await context.supabase.auth.getUser(token);
     if (verified.error || !verified.data.user) throw new Error("Sessão comercial inválida.");
     const claims = verifiedCommercialClaims(context.claims, context.userId, verified.data.user.id);
-    const signingEnabled = process.env["NEROXA_CONTRACT_SIGNATURES_ENABLED"] === "true";
-    if (data.action === "customer_sign" || data.action === "provider_sign") {
-      if (!signingEnabled || claims.aal !== "aal2") {
-        throw new Error("Assinatura indisponível ou autenticação multifator necessária.");
-      }
-    }
     if (
-      (data.action === "review_operational" || data.action === "accept_operational") &&
-      process.env["NEROXA_OPERATIONAL_ACCEPTANCE_ENABLED"] !== "true"
+      (data.action === "create_proposal_draft" || data.action === "send_proposal") &&
+      claims.aal !== "aal2"
     ) {
-      throw new Error("Homologação operacional ainda indisponível.");
-    }
-    if (data.action.startsWith("training_") && process.env["NEROXA_TRAINING_ENABLED"] !== "true") {
-      throw new Error("Treinamento ainda indisponível.");
+      throw new Error("Autenticação multifator necessária.");
     }
     const payload = commercialPayload(data);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -49,16 +46,17 @@ export const customCommercialAction = createServerFn({ method: "POST" })
       {
         p_claims: claims,
         p_action: data.action,
-        p_id: data.id,
+        p_id: proposalId,
         p_payload: payload,
       } as never,
     );
     if (error || result == null)
       throw new Error("Operação comercial não autorizada ou indisponível.");
-    if (data.action === "review_contract" || data.action === "review_provider_contract") {
-      const review = signatureReviewSchema.parse(result);
-      const signingAvailable = signingEnabled && claims.aal === "aal2" && review.signingAvailable;
-      return { document: review.document as Json, signingAvailable } as Json;
+    if (data.action === "create_proposal_draft") {
+      return verifyProposalStageDraftReceipt(result, data.clientId, proposalId) as Json;
+    }
+    if (data.action === "send_proposal") {
+      return verifyProposalStageSentReceipt(result, proposalId) as Json;
     }
     return result as Json;
   });
@@ -70,6 +68,7 @@ export const registerReviewedInstrument = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     setResponseHeader("Cache-Control", "no-store");
     if (
+      process.env["NEROXA_PROPOSAL_ONLY_ENABLED"] === "true" ||
       process.env["NEROXA_CUSTOM_COMMERCIAL_ENABLED"] !== "true" ||
       process.env["NEROXA_INSTRUMENT_REGISTRATION_ENABLED"] !== "true"
     ) {

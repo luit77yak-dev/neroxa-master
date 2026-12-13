@@ -5,6 +5,8 @@ const expected = z.string().min(2).max(60000);
 const name = z.string().trim().min(3).max(300);
 
 export const commercialActionSchema = z.discriminatedUnion("action", [
+  z.object({ clientId: z.string().uuid(), action: z.literal("create_proposal_draft") }).strict(),
+  z.object({ ...base, action: z.literal("send_proposal") }).strict(),
   z.object({ ...base, action: z.literal("review_proposal") }).strict(),
   z.object({ ...base, action: z.literal("issue_contract") }).strict(),
   z.object({ ...base, action: z.literal("review_contract") }).strict(),
@@ -257,4 +259,60 @@ const signatureReceiptSchema = z.object({ ok: z.literal(true) }).strict();
 
 export function verifySignatureReceipt(raw: unknown) {
   return signatureReceiptSchema.parse(raw);
+}
+
+const proposalStageDraftReceiptSchema = z
+  .object({
+    id: z.string().uuid(),
+    client_id: z.string().uuid(),
+    plan_id: z.string().uuid(),
+    status: z.literal("DRAFT"),
+    recurring_value: z.literal(99.9),
+    setup_value: z.literal(149.9),
+    currency: z.literal("BRL"),
+    scope: z.array(z.string()).min(1),
+    proposal_sent: z.literal(false),
+    billing_started: z.literal(false),
+  })
+  .strict();
+
+const proposalStageSentReceiptSchema = z
+  .object({ id: z.string().uuid(), status: z.literal("SENT"), billing_started: z.literal(false) })
+  .strict();
+
+export function resolveProposalStageId(
+  input: z.infer<typeof commercialActionSchema>,
+  config: { enabled: boolean; proposalId?: string; clientId?: string },
+) {
+  const proposalId = z.string().uuid().safeParse(config.proposalId);
+  const clientId = z.string().uuid().safeParse(config.clientId);
+  if (!config.enabled || !proposalId.success || !clientId.success) {
+    throw new Error("Etapa comercial personalizada indisponível.");
+  }
+  switch (input.action) {
+    case "create_proposal_draft":
+      if (input.clientId !== clientId.data) throw new Error("Cliente não autorizado.");
+      return proposalId.data;
+    case "send_proposal":
+    case "review_proposal":
+    case "decide_proposal":
+      if (input.id !== proposalId.data) throw new Error("Proposta não autorizada.");
+      return proposalId.data;
+    default:
+      throw new Error("Operação indisponível nesta etapa comercial.");
+  }
+}
+
+export function verifyProposalStageDraftReceipt(raw: unknown, clientId: string, proposalId?: string) {
+  const receipt = proposalStageDraftReceiptSchema.parse(raw);
+  if (receipt.client_id !== clientId || (proposalId && receipt.id !== proposalId)) {
+    throw new Error("Rascunho não confirmado.");
+  }
+  return receipt;
+}
+
+export function verifyProposalStageSentReceipt(raw: unknown, id: string) {
+  const receipt = proposalStageSentReceiptSchema.parse(raw);
+  if (receipt.id !== id) throw new Error("Envio não confirmado.");
+  return receipt;
 }

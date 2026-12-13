@@ -1,6 +1,11 @@
 import { mayUseLegacyAction, reviewScope } from "@/features/master/commercial/contract-scope";
 import { SCOPE_MODULES, type ScopeKey } from "@/features/master/commercial/proposal-scope";
 import { CUSTOM_FOOD_PLAN_SLUG } from "@/features/master/commercial/proposal-pricing";
+import { callCustomCommercial } from "@/features/master/commercial/custom-commercial-client";
+import {
+  verifyProposalStageDraftReceipt,
+  verifyProposalStageSentReceipt,
+} from "@/features/master/commercial/custom-commercial-transport";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -143,7 +148,7 @@ function MasterCommercialPage() {
         loadCommercialOverview(),
         loadSubscriptionOverview(),
       ]);
-      setPlans(subscriptionOverview.plans.filter((plan) => plan.active));
+      setPlans(subscriptionOverview.plans);
       setProposals(overview.proposals);
       setContracts(overview.contracts);
       setClients(overview.clients);
@@ -158,10 +163,45 @@ function MasterCommercialPage() {
   useEffect(() => {
     void load(true);
   }, []);
+  const isPersonalized = (proposal: CommercialProposal) =>
+    !mayUseLegacyAction(proposal) ||
+    plans.some((p) => p.id === proposal.plan_id && p.slug === CUSTOM_FOOD_PLAN_SLUG);
+  const selectedClient = clients.find((client) => client.id === proposalForm.clientId);
+  const isPromissao = /promiss[aã]o/i.test(
+    [selectedClient?.trade_name, selectedClient?.legal_name].filter(Boolean).join(" "),
+  );
+
+  const handleAuthorizedDraft = async () => {
+    if (!canPerform(role, "manageCommercial") || !isPromissao || !proposalForm.clientId) return;
+    const clientId = proposalForm.clientId;
+    setCreatingProposal(true);
+    setError(null);
+    try {
+      const result = await callCustomCommercial({ action: "create_proposal_draft", clientId });
+      const receipt = verifyProposalStageDraftReceipt(result, clientId);
+      setExpandedProposalId(receipt.id);
+      setProposalStatusFilter("ALL");
+      setShowNewProposal(false);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível confirmar o rascunho.");
+    } finally {
+      setCreatingProposal(false);
+    }
+  };
+
   const handleCreateProposal = async () => {
     if (!canPerform(role, "manageCommercial")) return;
     if (!proposalForm.clientId || !proposalForm.planId) {
       setError("Selecione o cliente e o plano.");
+      return;
+    }
+    if (
+      !plans.some(
+        (p) => p.id === proposalForm.planId && p.active && p.slug !== CUSTOM_FOOD_PLAN_SLUG,
+      )
+    ) {
+      setError("Selecione um plano oficial ativo.");
       return;
     }
     setCreatingProposal(true);
@@ -213,14 +253,18 @@ function MasterCommercialPage() {
       if (scope.kind === "invalid" || (custom && scope.kind !== "custom")) {
         throw new Error("Escopo personalizado indisponível para envio.");
       }
-      if (proposal.status === "DRAFT") await updateProposalStatus(proposal.id, "SENT");
+      if (scope.kind === "custom") {
+        const receipt = await callCustomCommercial({ id: proposal.id, action: "send_proposal" });
+        verifyProposalStageSentReceipt(receipt, proposal.id);
+      } else if (proposal.status === "DRAFT") {
+        await updateProposalStatus(proposal.id, "SENT");
+      }
       const path =
         scope.kind === "custom"
           ? "/proposta-publica?customId=" + encodeURIComponent(proposal.id)
           : "/proposta-publica?token=" + proposal.public_token;
       const link = window.location.origin + path;
       setShareLink(link);
-      setShareProposalId(proposal.id);
       setShareProposalId(proposal.id);
       try {
         await navigator.clipboard?.writeText(link);
@@ -240,6 +284,8 @@ function MasterCommercialPage() {
     status: "DRAFT" | "SENT" | "NEGOTIATION" | "ACCEPTED" | "REJECTED" | "EXPIRED" | "CANCELLED",
   ) => {
     if (!canPerform(role, "manageCommercial")) return;
+    const proposal = proposals.find((p) => p.id === id);
+    if (!proposal || isPersonalized(proposal)) return;
     setSaving(id);
     setError(null);
     try {
@@ -269,6 +315,8 @@ function MasterCommercialPage() {
   };
   const handleCreateContract = async (proposalId: string) => {
     if (!canPerform(role, "manageCommercial")) return;
+    const proposal = proposals.find((p) => p.id === proposalId);
+    if (!proposal || isPersonalized(proposal)) return;
     setSaving(proposalId);
     setError(null);
     try {
@@ -474,13 +522,32 @@ function MasterCommercialPage() {
                     }
                   >
                     <option value="">Selecione um plano</option>
-                    {plans.map((plan) => (
-                      <option key={plan.id} value={plan.id}>
-                        {plan.name}
-                      </option>
-                    ))}
+                    {plans
+                      .filter((plan) => plan.active && plan.slug !== CUSTOM_FOOD_PLAN_SLUG)
+                      .map((plan) => (
+                        <option key={plan.id} value={plan.id}>
+                          {plan.name}
+                        </option>
+                      ))}
                   </select>
                 </label>
+                {isPromissao && (
+                  <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-4 sm:col-span-2">
+                    <p className="text-sm font-semibold">Proposta autorizada · Promissão</p>
+                    <p className="text-sm">R$ 149,90 na entrega · R$ 99,90 após aceite operacional</p>
+                    <p className="text-xs text-muted-foreground">
+                      Cria somente o rascunho revisado, com escopo e validade definidos na autorização.
+                      Nenhuma cobrança, assinatura ou abertura da loja.
+                    </p>
+                    <Button
+                      variant="outline"
+                      disabled={creatingProposal}
+                      onClick={() => void handleAuthorizedDraft()}
+                    >
+                      Preparar proposta autorizada
+                    </Button>
+                  </div>
+                )}
                 {plans.some(
                   (p) => p.id === proposalForm.planId && p.slug === CUSTOM_FOOD_PLAN_SLUG,
                 ) && (
@@ -579,6 +646,7 @@ function MasterCommercialPage() {
                   />
                 </label>
               </div>
+              {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
               <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <Button variant="outline" onClick={() => setShowNewProposal(false)}>
                   Cancelar
@@ -729,6 +797,7 @@ function MasterCommercialPage() {
                           </Button>
                         )}
                       {proposal.status === "ACCEPTED" &&
+                        !isPersonalized(proposal) &&
                         !contracts.some((contract) => contract.proposal_id === proposal.id) && (
                           <Button
                             variant="outline"
@@ -739,9 +808,10 @@ function MasterCommercialPage() {
                             Gerar contrato
                           </Button>
                         )}
-                      {!["ACCEPTED", "REJECTED", "EXPIRED", "CANCELLED"].includes(
-                        proposal.status,
-                      ) && (
+                      {!isPersonalized(proposal) &&
+                        !["ACCEPTED", "REJECTED", "EXPIRED", "CANCELLED"].includes(
+                          proposal.status,
+                        ) && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -820,11 +890,11 @@ function MasterCommercialPage() {
                       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-foreground">
-                            Proposta enviada com sucesso
+                            Link da proposta preparado
                           </p>
                           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                            O link público desta proposta está pronto para compartilhar com o
-                            cliente.
+                            Compartilhe o link com o cliente. A proposta personalizada exige
+                            acesso autenticado do proprietário.
                           </p>
                         </div>
                         <Button
