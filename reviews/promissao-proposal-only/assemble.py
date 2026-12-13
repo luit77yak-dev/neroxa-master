@@ -87,7 +87,7 @@ DECLARE old_plan uuid; new_plan uuid; a record; act text;
 BEGIN
  IF TG_OP<>'INSERT' THEN old_plan:=OLD.plan_id; END IF;
  IF TG_OP<>'DELETE' THEN new_plan:=NEW.plan_id; END IF;
- IF NOT EXISTS(SELECT 1 FROM public.neroxa_plans WHERE id IN(old_plan,new_plan) AND slug='food-personalizado') THEN
+ IF old_plan IS DISTINCT FROM TG_ARGV[0]::uuid AND new_plan IS DISTINCT FROM TG_ARGV[0]::uuid THEN
   IF TG_OP='DELETE' THEN RETURN OLD; END IF; RETURN NEW;
  END IF;
  IF TG_OP='DELETE' OR current_user<>'postgres' OR current_setting('role',true) IS DISTINCT FROM 'service_role'
@@ -107,7 +107,12 @@ BEGIN
  THEN RAISE EXCEPTION 'PROPOSAL_STAGE_TERMS_FROZEN' USING ERRCODE='42501'; END IF;
  RETURN NEW;
 END $fence$;
-CREATE TRIGGER a_proposal_stage_write_fence BEFORE INSERT OR UPDATE OR DELETE ON public.neroxa_proposals FOR EACH ROW EXECUTE FUNCTION neroxa_preacceptance.proposal_stage_write_fence();
+DO $install_fence$
+DECLARE pid uuid;
+BEGIN
+ SELECT id INTO STRICT pid FROM public.neroxa_plans WHERE slug='food-personalizado';
+ EXECUTE format('CREATE TRIGGER a_proposal_stage_write_fence BEFORE INSERT OR UPDATE OR DELETE ON public.neroxa_proposals FOR EACH ROW EXECUTE FUNCTION neroxa_preacceptance.proposal_stage_write_fence(%L)',pid);
+END $install_fence$;
 """
 dispatch=function("public.neroxa_custom_commercial_dispatch_v1")
 dispatch=replace(dispatch,"DECLARE prior text; result jsonb; u uuid;","DECLARE prior text; result jsonb; u uuid; a neroxa_preacceptance.negotiated_draft_authorizations; p public.neroxa_proposals;")
@@ -143,7 +148,8 @@ REVOKE ALL ON FUNCTION public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uu
 REVOKE ALL ON FUNCTION public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text) FROM PUBLIC,anon,authenticated,service_role;
 -- No grant, no authorization rows, no COMMIT. Only a review candidate.
 """
-sql="\n".join([draft,scope,doc,guard,dispatch,close])+"\n"
+legacy=(root/"reviews/promissao-proposal-only/legacy-token-fence.review.sql").read_text()
+sql="\n".join([draft,scope,doc,guard,dispatch,legacy,close])+"\n"
 assert not re.search(r"(?im)^\s*(COMMIT|GRANT|SET ROLE)\b",sql)
 out.write_text(sql)
 print("PROPOSAL_ONLY_OVERLAY_GENERATED",hashlib.sha256(sql.encode()).hexdigest())

@@ -186,10 +186,22 @@ jobs:
           docker exec "$PG_CONTAINER" createdb -U postgres promissao_proposal_only
           {
             sed '/^CREATE ROLE \(anon\|authenticated\|service_role\) NOLOGIN;$/d' "$RUNNER_TEMP/commercial-baseline.sql"
-            cat "$lab/commercial.closed.review.sql" "$RUNNER_TEMP/proposal-only.review.sql" "$stage/stage.test.sql"
+            cat "$stage/legacy-token.fixture.sql" "$lab/commercial.closed.review.sql" "$RUNNER_TEMP/proposal-only.review.sql" "$stage/stage.test.sql"
           } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_proposal_only -v ON_ERROR_STOP=1 | tee "$RUNNER_TEMP/proposal-only.log"
           grep -Fx PROMISSAO_PROPOSAL_ONLY_SYNTHETIC_PASS "$RUNNER_TEMP/proposal-only.log"
           echo 'PROPOSAL_ONLY_REVIEW_PASS; HOLD_NOT_INSTALLABLE; PRODUCTION_DB=NO; DEPLOY=NO; BILLING=NO'
+          mkdir -p "$RUNNER_TEMP/proposal-only-HOLD"
+          cp "$lab/commercial.closed.review.sql" "$RUNNER_TEMP/proposal-only-HOLD/"
+          cp "$RUNNER_TEMP/proposal-only.review.sql" "$RUNNER_TEMP/proposal-only-HOLD/"
+          cp "$stage/legacy-token.preimage.sql" "$RUNNER_TEMP/proposal-only-HOLD/"
+          (cd "$RUNNER_TEMP/proposal-only-HOLD" && sha256sum *.sql > SHA256SUMS.txt)
+      - name: Store proposal-only review package (not installable)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: promissao-proposal-only-HOLD
+          path: ${{ runner.temp }}/proposal-only-HOLD/
+          if-no-files-found: error
+          retention-days: 30
       - name: Store only closed SQL and manifest
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

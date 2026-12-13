@@ -55,6 +55,16 @@ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $flow$;
 RESET ROLE;
+DO $legacy_token$
+DECLARE t uuid;
+BEGIN
+ SELECT public_token INTO STRICT t FROM public.neroxa_proposals WHERE id='61000000-0000-4000-8000-000000000099';
+ IF public.get_neroxa_public_proposal(t) IS NOT NULL THEN RAISE EXCEPTION 'CUSTOM_PUBLIC_TOKEN_LEAK'; END IF;
+ BEGIN
+  PERFORM public.respond_neroxa_public_proposal(t,'REJECTED');
+  RAISE EXCEPTION 'CUSTOM_PUBLIC_TOKEN_RESPONSE' USING ERRCODE='P0002';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM<>'Proposta não encontrada.' THEN RAISE; END IF; END;
+END $legacy_token$;
 DO $verify$
 DECLARE p uuid; plan uuid;
 BEGIN
