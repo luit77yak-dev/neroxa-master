@@ -15,6 +15,7 @@ import { OperationalReview } from "./OperationalReview";
 import { TrainingEntry } from "./TrainingEntry";
 import { prepareRegisteredContractCopy } from "./registered-contract-copy";
 import { CommercialMfa, commercialMfaSession } from "./CommercialMfa";
+import { proposalRecoveryPath } from "./proposal-recovery";
 
 const termsSchema = z.object({
   id: z.string().uuid(),
@@ -186,6 +187,23 @@ function CustomReview({
     }
   };
 
+  const requestRecovery = async () => {
+    if (kind !== "proposal" || busy || !email.trim()) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: "https://master.neroxa.ia.br" + proposalRecoveryPath(id),
+      });
+      if (error) throw error;
+      setMessage("Se o e-mail estiver cadastrado, confira sua caixa de entrada e spam.");
+    } catch {
+      setMessage("Não foi possível solicitar a recuperação. Tente novamente mais tarde.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const decide = async (decision: "ACCEPTED" | "REJECTED") => {
     if (kind !== "proposal" || !document || !confirmed || busy || done) return;
     setBusy(true);
@@ -343,6 +361,16 @@ function CustomReview({
               <Button type="submit" disabled={busy}>
                 Entrar e consultar
               </Button>
+              {kind === "proposal" && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy || !email.trim()}
+                  onClick={() => void requestRecovery()}
+                >
+                  Esqueci minha senha
+                </Button>
+              )}
             </form>
           </div>
         )}
