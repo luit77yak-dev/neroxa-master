@@ -65,4 +65,9 @@ jobs:
             docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_review -v ON_ERROR_STOP=1 |
             tee "$RUNNER_TEMP/promissao-combo.log"
           grep -Fx PROMISSAO_COMBO_QUOTE_REVIEW_PASS "$RUNNER_TEMP/promissao-combo.log"
+          docker exec "$PG_CONTAINER" createdb -U postgres promissao_combo_adapter
+          { echo 'BEGIN;'; cat ../promissao-combo/quote.review.sql ../promissao-combo/adapter.fixture.sql ../promissao-combo/adapter.review.sql ../promissao-combo/adapter.test.sql; } |
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_combo_adapter -v ON_ERROR_STOP=1 |
+            tee "$RUNNER_TEMP/promissao-combo-adapter.log"
+          grep -Fx PROMISSAO_COMBO_ADAPTER_SCOPE_PASS "$RUNNER_TEMP/promissao-combo-adapter.log"
           echo 'PRODUCTION_DB=NO; DEPLOY=NO; ADMISSION=CLOSED; BILLING=NO'
