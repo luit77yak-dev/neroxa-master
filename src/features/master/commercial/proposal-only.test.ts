@@ -48,7 +48,9 @@ describe("proposal-only stage", () => {
     expect(verifyProposalStageDraftReceipt(draft, clientId, id)).toEqual(draft);
     expect(() => verifyProposalStageDraftReceipt({ ...draft, setup_value: 0 }, clientId)).toThrow();
     expect(() => verifyProposalStageDraftReceipt(draft, planId)).toThrow();
-    expect(() => verifyProposalStageDraftReceipt({ ...draft, billing_started: true }, clientId)).toThrow();
+    expect(() =>
+      verifyProposalStageDraftReceipt({ ...draft, billing_started: true }, clientId),
+    ).toThrow();
     const sent = { id, status: "SENT", billing_started: false };
     expect(verifyProposalStageSentReceipt(sent, id)).toEqual(sent);
     expect(() => verifyProposalStageSentReceipt(sent, planId)).toThrow();

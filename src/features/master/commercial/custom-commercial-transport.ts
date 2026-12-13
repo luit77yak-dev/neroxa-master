@@ -303,7 +303,11 @@ export function resolveProposalStageId(
   }
 }
 
-export function verifyProposalStageDraftReceipt(raw: unknown, clientId: string, proposalId?: string) {
+export function verifyProposalStageDraftReceipt(
+  raw: unknown,
+  clientId: string,
+  proposalId?: string,
+) {
   const receipt = proposalStageDraftReceiptSchema.parse(raw);
   if (receipt.client_id !== clientId || (proposalId && receipt.id !== proposalId)) {
     throw new Error("Rascunho não confirmado.");

@@ -534,10 +534,12 @@ function MasterCommercialPage() {
                 {isPromissao && (
                   <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-4 sm:col-span-2">
                     <p className="text-sm font-semibold">Proposta autorizada · Promissão</p>
-                    <p className="text-sm">R$ 149,90 na entrega · R$ 99,90 após aceite operacional</p>
+                    <p className="text-sm">
+                      R$ 149,90 na entrega · R$ 99,90 após aceite operacional
+                    </p>
                     <p className="text-xs text-muted-foreground">
-                      Cria somente o rascunho revisado, com escopo e validade definidos na autorização.
-                      Nenhuma cobrança, assinatura ou abertura da loja.
+                      Cria somente o rascunho revisado, com escopo e validade definidos na
+                      autorização. Nenhuma cobrança, assinatura ou abertura da loja.
                     </p>
                     <Button
                       variant="outline"
@@ -646,7 +648,11 @@ function MasterCommercialPage() {
                   />
                 </label>
               </div>
-              {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
+              {error && (
+                <p className="text-sm text-red-700" role="alert">
+                  {error}
+                </p>
+              )}
               <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <Button variant="outline" onClick={() => setShowNewProposal(false)}>
                   Cancelar
@@ -812,18 +818,18 @@ function MasterCommercialPage() {
                         !["ACCEPTED", "REJECTED", "EXPIRED", "CANCELLED"].includes(
                           proposal.status,
                         ) && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={saving === proposal.id}
-                          onClick={() => {
-                            if (window.confirm("Cancelar esta proposta?"))
-                              void handleProposalStatus(proposal.id, "CANCELLED");
-                          }}
-                        >
-                          Cancelar
-                        </Button>
-                      )}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={saving === proposal.id}
+                            onClick={() => {
+                              if (window.confirm("Cancelar esta proposta?"))
+                                void handleProposalStatus(proposal.id, "CANCELLED");
+                            }}
+                          >
+                            Cancelar
+                          </Button>
+                        )}
                     </div>
                   </div>
 
@@ -893,8 +899,8 @@ function MasterCommercialPage() {
                             Link da proposta preparado
                           </p>
                           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                            Compartilhe o link com o cliente. A proposta personalizada exige
-                            acesso autenticado do proprietário.
+                            Compartilhe o link com o cliente. A proposta personalizada exige acesso
+                            autenticado do proprietário.
                           </p>
                         </div>
                         <Button
