@@ -77,6 +77,103 @@ jobs:
           grep -Fx PROMISSAO_POST_COMMIT_REVERSAL_PASS "$RUNNER_TEMP/commercial-reverse.log"
           cd "$RUNNER_TEMP/commercial-closed"
           sha256sum commercial.closed.review.sql commercial.closed.reverse.review.sql MANIFEST.json > SHA256SUMS.txt
+      - name: Rehearse closed commercial overlay and two-stage reversal
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          test -n "$PG_CONTAINER"
+          lab="$RUNNER_TEMP/commercial-closed"
+          base="$RUNNER_TEMP/commercial-baseline.sql"
+          review=reviews/promissao-commercial-package
+          src=reviews/promissao-pre-acceptance
+          db=promissao_overlay_review
+          test "$(sha256sum "$lab/commercial.closed.review.sql" | cut -d' ' -f1)" = 3a69768fa0a315654c0c40bd2d94912315e817f744a834ce4917c1b0eb69a202
+          test "$(sha256sum "$lab/commercial.closed.reverse.review.sql" | cut -d' ' -f1)" = 488f351053427dc8daeee8b5badf27cef31d169d38f4159db756f8e78d8d27fa
+          test "$(git hash-object "$src/negotiated-draft.review.sql")" = d39eb64ce6edffbd75fcfc9825de0d55df6a6a47
+          test "$(git hash-object "$src/closed-setup.review.sql")" = 2b8c425d0e25f24f53ccc46d5d9e2d62cfa0d4ce
+          test "$(git hash-object reviews/promissao-native-admission/preflight.review.sql)" = 9f7bd63d125b8ccd6e726cd3b4d73f056ab0326c
+          cat "$src/negotiated-draft.review.sql" "$src/closed-setup.review.sql" reviews/promissao-native-admission/preflight.review.sql > "$RUNNER_TEMP/overlay.sql"
+          cat > "$RUNNER_TEMP/overlay-check.sql" <<'SQL'
+          DO $check$
+          DECLARE r text;
+          BEGIN
+           IF current_database()<>'promissao_overlay_review'
+           OR (SELECT count(*) FROM pg_class WHERE relnamespace='neroxa_preacceptance'::regnamespace AND relkind IN ('r','p'))<>16
+           OR (SELECT count(*) FROM pg_proc WHERE pronamespace='neroxa_preacceptance'::regnamespace)<>47
+           OR EXISTS(SELECT 1 FROM neroxa_preacceptance.negotiated_draft_authorizations)
+           OR EXISTS(SELECT 1 FROM neroxa_preacceptance.closed_store_setup)
+           OR EXISTS(SELECT 1 FROM pg_class WHERE relnamespace='neroxa_preacceptance'::regnamespace AND relkind IN ('r','p') AND NOT relrowsecurity)
+           OR NOT EXISTS(SELECT 1 FROM public.neroxa_plans WHERE slug='food-personalizado' AND NOT active AND price_monthly=0 AND setup_price=0)
+           THEN RAISE EXCEPTION 'OVERLAY_NOT_CLOSED'; END IF;
+           FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
+            IF has_schema_privilege(r,'neroxa_preacceptance','USAGE,CREATE')
+            OR EXISTS(SELECT 1 FROM pg_proc p WHERE p.pronamespace='neroxa_preacceptance'::regnamespace AND has_function_privilege(r,p.oid,'EXECUTE'))
+            OR EXISTS(SELECT 1 FROM pg_class c WHERE c.relnamespace='neroxa_preacceptance'::regnamespace AND c.relkind IN ('r','p') AND has_table_privilege(r,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER'))
+            OR has_function_privilege(r,'public.neroxa_custom_commercial_dispatch_v1(jsonb,text,uuid,jsonb)','EXECUTE')
+            OR has_function_privilege(r,'public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)','EXECUTE')
+            THEN RAISE EXCEPTION 'OVERLAY_ACL_DRIFT: %',r; END IF;
+           END LOOP;
+          END $check$;
+          SQL
+          cat > "$RUNNER_TEMP/overlay-reverse.sql" <<'SQL'
+          BEGIN;
+          SET LOCAL lock_timeout='5s';
+          SET LOCAL statement_timeout='90s';
+          LOCK TABLE neroxa_preacceptance.closed_store_setup,neroxa_preacceptance.negotiated_draft_authorizations IN ACCESS EXCLUSIVE MODE;
+          SQL
+          cat "$RUNNER_TEMP/overlay-check.sql" >> "$RUNNER_TEMP/overlay-reverse.sql"
+          cat >> "$RUNNER_TEMP/overlay-reverse.sql" <<'SQL'
+          DO $reverse$
+          BEGIN
+           IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('neroxa_preacceptance.create_promissao_negotiated_draft(uuid,uuid,uuid,uuid)')) IS DISTINCT FROM 'efbd837d829d1f14e807fec5dd218e07'
+           OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('neroxa_preacceptance.stage_closed_store_setup(uuid,uuid,integer,jsonb)')) IS DISTINCT FROM 'd8839f4fed4e421faa1d2c2a677591b8'
+           OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('neroxa_preacceptance.native_admission_preflight(uuid,uuid)')) IS DISTINCT FROM '64f1ba18941d015e3be65b2c3dc42e9e'
+           THEN RAISE EXCEPTION 'OVERLAY_FUNCTION_DRIFT'; END IF;
+          END $reverse$;
+          DROP FUNCTION neroxa_preacceptance.native_admission_preflight(uuid,uuid) RESTRICT;
+          DROP FUNCTION neroxa_preacceptance.stage_closed_store_setup(uuid,uuid,integer,jsonb) RESTRICT;
+          DROP FUNCTION neroxa_preacceptance.create_promissao_negotiated_draft(uuid,uuid,uuid,uuid) RESTRICT;
+          DROP TABLE neroxa_preacceptance.closed_store_setup,neroxa_preacceptance.negotiated_draft_authorizations RESTRICT;
+          COMMIT;
+          SQL
+          docker exec "$PG_CONTAINER" createdb -U postgres "$db"
+          pg() { docker exec -i "$PG_CONTAINER" psql -X -U postgres -d "$db" -v ON_ERROR_STOP=1 "$@"; }
+          {
+            sed '/^CREATE ROLE \(anon\|authenticated\|service_role\) NOLOGIN;$/d' "$base"
+            echo 'CREATE TABLE public.overlay_lab_catalog_snapshot AS SELECT * FROM catalog_before;'
+            cat "$lab/commercial.closed.review.sql" "$RUNNER_TEMP/overlay.sql" "$RUNNER_TEMP/overlay-check.sql"
+            echo 'ROLLBACK;'
+            cat "$review/reverse.test.sql"
+            cat "$lab/commercial.closed.review.sql" "$RUNNER_TEMP/overlay.sql" "$RUNNER_TEMP/overlay-check.sql"
+            echo 'COMMIT;'
+          } | pg | tee "$RUNNER_TEMP/overlay-forward.log"
+          grep -Fx PROMISSAO_POST_COMMIT_REVERSAL_PASS "$RUNNER_TEMP/overlay-forward.log"
+          # Verify that an unused closed package can be reversed only in the correct order.
+          if pg < "$lab/commercial.closed.reverse.review.sql" > "$RUNNER_TEMP/overlay-wrong-order.log" 2>&1; then
+            echo 'Unexpected reversal with overlay present'; exit 1
+          fi
+          grep -F 'REVERSAL_PREIMAGE_CHANGED' "$RUNNER_TEMP/overlay-wrong-order.log"
+          # Synthetic history must block overlay reversal. No real IDs, no production credentials.
+          pg <<'SQL'
+          INSERT INTO neroxa_preacceptance.negotiated_draft_authorizations(proposal_id,client_id,plan_id,owner_id,actor_id,review_reference,valid_until,expires_at)
+          SELECT gen_random_uuid(),'30000000-0000-4000-8000-000000000001',id,'10000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001','SYNTHETIC CI ONLY',current_date+1,clock_timestamp()+interval '1 hour'
+          FROM public.neroxa_plans WHERE slug='food-personalizado';
+          SQL
+          if pg < "$RUNNER_TEMP/overlay-reverse.sql" > "$RUNNER_TEMP/overlay-history.log" 2>&1; then
+            echo 'Unexpected reversal with history'; exit 1
+          fi
+          grep -F 'OVERLAY_NOT_CLOSED' "$RUNNER_TEMP/overlay-history.log"
+          pg -c "DELETE FROM neroxa_preacceptance.negotiated_draft_authorizations WHERE review_reference='SYNTHETIC CI ONLY';"
+          {
+            cat "$RUNNER_TEMP/overlay-reverse.sql" "$lab/commercial.closed.reverse.review.sql"
+            echo 'COMMIT;'
+            echo 'CREATE TEMP TABLE catalog_before AS SELECT * FROM public.overlay_lab_catalog_snapshot;'
+            cat "$review/reverse.test.sql"
+          } | pg | tee "$RUNNER_TEMP/overlay-reversal.log"
+          grep -Fx PROMISSAO_POST_COMMIT_REVERSAL_PASS "$RUNNER_TEMP/overlay-reversal.log"
+          echo 'COMMERCIAL_OVERLAY_CLOSED_REVERSAL_PASS'
+          echo 'PRODUCTION_DB=NO; DEPLOY=NO; ADMISSION=CLOSED; BILLING=NO'
       - name: Store only closed SQL and manifest
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
