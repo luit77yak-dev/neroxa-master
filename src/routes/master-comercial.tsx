@@ -1,3 +1,5 @@
+import { proposalAccessPath } from "@/features/master/commercial/proposal-recovery";
+import { proposalOwnerOrigin } from "@/features/master/commercial/proposal-owner-surface";
 import { mayUseLegacyAction, reviewScope } from "@/features/master/commercial/contract-scope";
 import { SCOPE_MODULES, type ScopeKey } from "@/features/master/commercial/proposal-scope";
 import { CUSTOM_FOOD_PLAN_SLUG } from "@/features/master/commercial/proposal-pricing";
@@ -259,11 +261,10 @@ function MasterCommercialPage() {
       } else if (proposal.status === "DRAFT") {
         await updateProposalStatus(proposal.id, "SENT");
       }
-      const path =
+      const link =
         scope.kind === "custom"
-          ? "/proposta-publica?customId=" + encodeURIComponent(proposal.id)
-          : "/proposta-publica?token=" + proposal.public_token;
-      const link = window.location.origin + path;
+          ? proposalOwnerOrigin + proposalAccessPath(proposal.id)
+          : window.location.origin + "/proposta-publica?token=" + proposal.public_token;
       setShareLink(link);
       setShareProposalId(proposal.id);
       try {

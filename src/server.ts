@@ -2,6 +2,10 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import {
+  allowOwnerProposalRequest,
+  isProposalOwnerHost,
+} from "./features/master/commercial/proposal-owner-surface";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -46,10 +50,27 @@ function isH3SwallowedErrorBody(body: string): boolean {
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
+    const ownerHost = isProposalOwnerHost(request);
+    if (
+      ownerHost &&
+      !allowOwnerProposalRequest(request, {
+        enabled: process.env["NEROXA_OWNER_PROPOSAL_ENABLED"] === "true",
+        actionPath: process.env["NEROXA_OWNER_PROPOSAL_ACTION_PATH"],
+      })
+    ) {
+      return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+    }
+
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      const normalized = await normalizeCatastrophicSsrResponse(response);
+      if (!ownerHost) return normalized;
+      const headers = new Headers(normalized.headers);
+      headers.set("Cache-Control", "no-store");
+      headers.set("Referrer-Policy", "no-referrer");
+      headers.set("X-Frame-Options", "DENY");
+      return new Response(normalized.body, { status: normalized.status, headers });
     } catch (error) {
       console.error(error);
       return new Response(renderErrorPage(), {

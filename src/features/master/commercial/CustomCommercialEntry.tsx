@@ -16,6 +16,7 @@ import { TrainingEntry } from "./TrainingEntry";
 import { prepareRegisteredContractCopy } from "./registered-contract-copy";
 import { CommercialMfa, commercialMfaSession } from "./CommercialMfa";
 import { proposalRecoveryPath } from "./proposal-recovery";
+import { proposalOwnerOrigin } from "./proposal-owner-surface";
 
 const termsSchema = z.object({
   id: z.string().uuid(),
@@ -193,7 +194,7 @@ function CustomReview({
     setMessage("");
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: "https://master.neroxa.ia.br" + proposalRecoveryPath(id),
+        redirectTo: proposalOwnerOrigin + proposalRecoveryPath(id),
       });
       if (error) throw error;
       setMessage("Se o e-mail estiver cadastrado, confira sua caixa de entrada e spam.");

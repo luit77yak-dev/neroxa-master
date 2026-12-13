@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isOwnerProposalAction, isProposalOwnerHost } from "./proposal-owner-surface";
 import type { Json } from "@/integrations/supabase/types";
 import {
   commercialActionSchema,
@@ -20,6 +21,10 @@ export const customCommercialAction = createServerFn({ method: "POST" })
   .validator(commercialActionSchema)
   .handler(async ({ context, data }) => {
     setResponseHeader("Cache-Control", "no-store");
+    const request = getRequest();
+    if (isProposalOwnerHost(request) !== isOwnerProposalAction(data.action)) {
+      throw new Error("Canal comercial indisponível.");
+    }
     const proposalId = resolveProposalStageId(data, {
       enabled:
         process.env["NEROXA_CUSTOM_COMMERCIAL_ENABLED"] === "true" &&
@@ -27,7 +32,7 @@ export const customCommercialAction = createServerFn({ method: "POST" })
       proposalId: process.env["NEROXA_PROPOSAL_ONLY_ID"],
       clientId: process.env["NEROXA_PROPOSAL_ONLY_CLIENT_ID"],
     });
-    const header = getRequest().headers.get("authorization");
+    const header = request.headers.get("authorization");
     const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
     if (!token) throw new Error("Sessão comercial inválida.");
     const verified = await context.supabase.auth.getUser(token);
