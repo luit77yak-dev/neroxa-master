@@ -190,9 +190,23 @@ jobs:
           } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_proposal_only -v ON_ERROR_STOP=1 | tee "$RUNNER_TEMP/proposal-only.log"
           grep -Fx PROMISSAO_PROPOSAL_ONLY_SYNTHETIC_PASS "$RUNNER_TEMP/proposal-only.log"
           echo 'PROPOSAL_ONLY_REVIEW_PASS; HOLD_NOT_INSTALLABLE; PRODUCTION_DB=NO; DEPLOY=NO; BILLING=NO'
+          python3 "$stage/reverse.py" "$lab" "$RUNNER_TEMP/proposal-only.review.sql" "$RUNNER_TEMP/proposal-only.reverse.review.sql"
+          db=promissao_proposal_reverse
+          docker exec "$PG_CONTAINER" createdb -U postgres "$db"
+          {
+            sed '/^CREATE ROLE \(anon\|authenticated\|service_role\) NOLOGIN;$/d' "$RUNNER_TEMP/commercial-baseline.sql"
+            cat "$stage/legacy-token.fixture.sql" "$lab/commercial.closed.review.sql" "$RUNNER_TEMP/proposal-only.review.sql"
+            echo 'COMMIT;'
+            cat "$RUNNER_TEMP/proposal-only.reverse.review.sql"
+            echo 'COMMIT;'
+            cat reviews/promissao-commercial-package/reverse.test.sql
+            echo 'DO $ BEGIN IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('"'"'public.get_neroxa_public_proposal(uuid)'"'"')) IS DISTINCT FROM '"'"'f3fd7732de79a87660a55137b57346cd'"'"' OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('"'"'public.respond_neroxa_public_proposal(uuid,text)'"'"')) IS DISTINCT FROM '"'"'e8de7059cc32c4ba6045063ddcf44dba'"'"' THEN RAISE EXCEPTION '"'"'LEGACY_TOKEN_RESTORE_MISMATCH'"'"'; END IF; END $;'
+          } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d "$db" -v ON_ERROR_STOP=1 | tee "$RUNNER_TEMP/proposal-only-reverse.log"
+          grep -Fx PROMISSAO_POST_COMMIT_REVERSAL_PASS "$RUNNER_TEMP/proposal-only-reverse.log"
+          echo PROPOSAL_ONLY_POST_COMMIT_REVERSAL_PASS
           mkdir -p "$RUNNER_TEMP/proposal-only-HOLD"
           cp "$lab/commercial.closed.review.sql" "$RUNNER_TEMP/proposal-only-HOLD/"
-          cp "$RUNNER_TEMP/proposal-only.review.sql" "$RUNNER_TEMP/proposal-only-HOLD/"
+          cp "$RUNNER_TEMP/proposal-only.review.sql" "$RUNNER_TEMP/proposal-only.reverse.review.sql" "$RUNNER_TEMP/proposal-only-HOLD/"
           cp "$stage/legacy-token.preimage.sql" "$RUNNER_TEMP/proposal-only-HOLD/"
           (cd "$RUNNER_TEMP/proposal-only-HOLD" && sha256sum *.sql > SHA256SUMS.txt)
       - name: Store proposal-only review package (not installable)
