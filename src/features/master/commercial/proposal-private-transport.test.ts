@@ -43,7 +43,14 @@ describe("Promissao private staff transport", () => {
   it("calls only the approved send function and checks the strict receipt", async () => {
     const query = vi.fn().mockResolvedValue({ rows: [{ receipt: sent }] });
     await expect(
-      executePrivateProposalAction(req, { action: "send_proposal", id: pid }, claims, env, query, now),
+      executePrivateProposalAction(
+        req,
+        { action: "send_proposal", id: pid },
+        claims,
+        env,
+        query,
+        now,
+      ),
     ).resolves.toEqual(sent);
     expect(query).toHaveBeenCalledExactlyOnceWith(
       "select neroxa_promissao_transport.send_proposal($1::jsonb,$2::uuid,$3::uuid) as receipt",
@@ -71,14 +78,7 @@ describe("Promissao private staff transport", () => {
       ),
     ).rejects.toThrow();
     await expect(
-      executePrivateProposalAction(
-        req,
-        action,
-        { ...claims, session_id: org },
-        env,
-        query,
-        now,
-      ),
+      executePrivateProposalAction(req, action, { ...claims, session_id: org }, env, query, now),
     ).rejects.toThrow();
     await expect(
       executePrivateProposalAction(
