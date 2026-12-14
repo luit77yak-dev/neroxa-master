@@ -1,0 +1,55 @@
+name: Promissao Master local Workers runtime
+on:
+  push:
+    branches: [review/promissao-private-master-hold-20261214]
+    paths:
+      - "package-lock.json"
+      - "reviews/promissao-private-transport/**"
+      - ".github/workflows/promissao-master-workers-local.yml"
+permissions:
+  contents: read
+jobs:
+  runtime:
+    if: github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+      - name: Validate restored lockfile and build exact Master
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+      - name: Prepare pinned local emulator and focused Worker
+        run: |
+          set -euo pipefail
+          lab="$RUNNER_TEMP/neroxa-worker-emulator"
+          npm install --prefix "$lab" --save-exact --no-audit --no-fund miniflare@4.20260730.0
+          echo "MINIFLARE_MODULE=$lab/node_modules/miniflare/dist/src/index.js" >> "$GITHUB_ENV"
+          test -f "$lab/node_modules/miniflare/dist/src/index.js"
+          ./node_modules/.bin/esbuild reviews/promissao-private-transport/runtime-probe.ts --bundle --platform=node --format=esm --target=es2022 --external:node:* --banner:js='import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' --outfile="$lab/probe.mjs"
+          echo "PROBE_BUNDLE=$lab/probe.mjs" >> "$GITHUB_ENV"
+      - name: Start disposable loopback database and exercise local runtime
+        run: |
+          set -euo pipefail
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          container=neroxa-worker-fixture
+          trap 'docker rm -fv "$container" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$container" -p 127.0.0.1:55432:5432 --user postgres --entrypoint sh supabase/postgres@sha256:3542b02d10af32f2aef8ea48cdf0b99e386c31817bc2cfd7c7d72d22d82b24fb -c 'initdb -D /tmp/neroxa-worker-db -U postgres --auth-host=scram-sha-256 --auth-local=trust --pwfile=/dev/stdin <<EOF
+          disposable-bootstrap-only
+          EOF
+          exec postgres -D /tmp/neroxa-worker-db -c listen_addresses=\* -c unix_socket_directories=/tmp' >/dev/null
+          for i in $(seq 1 60); do
+            if docker exec "$container" pg_isready -h /tmp -U postgres >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec "$container" pg_isready -h /tmp -U postgres >/dev/null
+          docker exec -i "$container" psql -X -h /tmp -U postgres -v ON_ERROR_STOP=1 -v lab_password="$password" -d postgres < reviews/promissao-private-transport/runtime-fixture.sql >/dev/null
+          LAB_DATABASE_URL="postgresql://neroxa_runtime:$password@127.0.0.1:55432/neroxa_worker_lab" node reviews/promissao-private-transport/runtime-probe.mjs
+          echo LOCAL_WORKERS_RUNTIME_PASS
