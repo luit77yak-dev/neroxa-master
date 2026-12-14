@@ -1,3 +1,4 @@
+import { browserPrivateMasterReads } from "@/features/master/master-private-reads";
 import { supabase } from "@/integrations/supabase/client";
 import type { ClientStatus, NeroxaClient, NeroxaClientContact } from "./types";
 
@@ -9,14 +10,7 @@ export type NeroxaPlatformAccess = {
 };
 
 export async function getNeroxaPlatformAccess(): Promise<NeroxaPlatformAccess | null> {
-  const { data, error } = await supabase.rpc("get_neroxa_platform_access" as never);
-  if (error) throw new Error(error.message);
-  const row = Array.isArray(data) ? data[0] : data;
-  if (!row) return null;
-  return {
-    role: String((row as { role: string }).role) as NeroxaPlatformRole,
-    active: Boolean((row as { active: boolean }).active),
-  };
+  return browserPrivateMasterReads(() => supabase.auth.getSession()).access();
 }
 
 export async function recordNeroxaAudit(input: {
@@ -62,22 +56,7 @@ export async function listNeroxaAuditLogs(limit = 50): Promise<NeroxaAuditLog[]>
 }
 
 export async function isNeroxaStaff() {
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser();
-
-  if (userError) throw new Error(userError.message);
-  if (!user) return false;
-
-  const { data, error } = await supabase
-    .from("neroxa_platform_members" as never)
-    .select("active")
-    .eq("user_id", user.id)
-    .maybeSingle();
-
-  if (error) throw new Error(error.message);
-  return Boolean((data as { active?: boolean } | null)?.active);
+  return browserPrivateMasterReads(() => supabase.auth.getSession()).staff();
 }
 
 export async function listNeroxaClients() {

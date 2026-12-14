@@ -1,3 +1,4 @@
+import { browserPrivateMasterReads } from "@/features/master/master-private-reads";
 import { resolveProposalScope, type ScopeKey } from "./proposal-scope";
 import { buildContractReview, reviewScope } from "./contract-scope";
 import { resolveCustomPricing, type CustomProposalPricing } from "./proposal-pricing";
@@ -49,35 +50,8 @@ function assertTransition<T extends string>(
 }
 
 export async function loadCommercialOverview(): Promise<CommercialOverview> {
-  const [proposalsResult, contractsResult, clientsResult] = await Promise.all([
-    supabase
-      .from("neroxa_proposals" as never)
-      .select("*")
-      .order("updated_at", { ascending: false }),
-    supabase
-      .from("neroxa_contracts" as never)
-      .select("*")
-      .order("updated_at", { ascending: false }),
-    supabase
-      .from("neroxa_clients" as never)
-      .select("organization_id,legal_name,trade_name,tax_id")
-      .order("updated_at", { ascending: false }),
-  ]);
-
-  if (proposalsResult.error) throw new Error(proposalsResult.error.message);
-  if (contractsResult.error) throw new Error(contractsResult.error.message);
-  if (clientsResult.error) throw new Error(clientsResult.error.message);
-
-  return {
-    proposals: (proposalsResult.data ?? []) as unknown as CommercialOverview["proposals"],
-    contracts: (contractsResult.data ?? []) as unknown as CommercialOverview["contracts"],
-    clients: (clientsResult.data ?? []).map((client) => ({
-      id: String((client as { organization_id: string }).organization_id),
-      legal_name: (client as { legal_name: string | null }).legal_name,
-      trade_name: (client as { trade_name: string | null }).trade_name,
-      tax_id: (client as { tax_id: string | null }).tax_id,
-    })),
-  };
+  const snapshot = await browserPrivateMasterReads(() => supabase.auth.getSession()).sales();
+  return snapshot as unknown as CommercialOverview;
 }
 
 export async function createProposal(input: {

@@ -1,3 +1,4 @@
+import { browserPrivateMasterReads } from "@/features/master/master-private-reads";
 import { supabase } from "@/integrations/supabase/client";
 import { recordNeroxaAudit } from "@/features/master/clients/services";
 import type { BillingInterval, SubscriptionOverview, SubscriptionStatus } from "./types";
@@ -38,36 +39,11 @@ type SubscriptionRow = {
 };
 
 export async function loadSubscriptionOverview(): Promise<SubscriptionOverview> {
-  const [plansResult, subscriptionsResult, clientsResult, billingResult] = await Promise.all([
-    supabase
-      .from("neroxa_plans" as never)
-      .select(
-        "id,name,slug,description,active,system_id,billing_period,price_monthly,setup_price,commercial_model,maintenance_price,gateway_provider,gateway_plan_id,gateway_status,gateway_synced_at",
-      )
-      .order("active", { ascending: false })
-      .order("name", { ascending: true }),
-    supabase
-      .from("neroxa_subscriptions" as never)
-      .select(
-        "id,organization_id,contract_id,plan_id,status,price,started_at,current_period_end,updated_at,gateway_provider,gateway_subscription_id,gateway_status,checkout_url,gateway_synced_at",
-      )
-      .order("updated_at", { ascending: false }),
-    supabase
-      .from("neroxa_clients" as never)
-      .select("id,legal_name,trade_name,status")
-      .order("updated_at", { ascending: false }),
-    supabase
-      .from("neroxa_billing_records" as never)
-      .select(
-        "id,subscription_id,organization_id,reference_month,amount,due_date,status,paid_at,payment_method,gateway_status,gateway_payment_id,created_at",
-      )
-      .order("due_date", { ascending: false }),
-  ]);
-
-  if (plansResult.error) throw new Error(plansResult.error.message);
-  if (subscriptionsResult.error) throw new Error(subscriptionsResult.error.message);
-  if (clientsResult.error) throw new Error(clientsResult.error.message);
-  if (billingResult.error) throw new Error(billingResult.error.message);
+  const snapshot = await browserPrivateMasterReads(() => supabase.auth.getSession()).finance();
+  const plansResult = { data: snapshot.plans };
+  const subscriptionsResult = { data: snapshot.subscriptions };
+  const clientsResult = { data: snapshot.clients };
+  const billingResult = { data: snapshot.billing };
 
   const plans = ((plansResult.data ?? []) as unknown as PlanRow[]).map((p) => ({
     id: String(p.id),
