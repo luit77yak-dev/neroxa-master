@@ -384,7 +384,7 @@ function MasterImplantacao() {
           ))}
         </div>
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_430px]">
+        <div className="grid gap-4">
           <Card className="border-border bg-card shadow-soft">
             <div className="border-b border-border/60 p-5">
               <h2 className="font-semibold">Fila de provisionamento</h2>
@@ -500,201 +500,208 @@ function MasterImplantacao() {
             </div>
           </Card>
 
-          <Card className="h-fit border-border bg-card p-5 shadow-soft">
-            <div className="flex items-center gap-2">
-              <Zap className="h-4 w-4 text-muted-foreground" />
-              <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <h2 className="font-semibold">Instâncias</h2>
-                <select
-                  aria-label="Filtrar instâncias por status"
-                  value={instanceStatusFilter}
-                  onChange={(event) =>
-                    setInstanceStatusFilter(event.target.value as InstanceStatus | "ALL")
-                  }
-                  className="h-9 w-full rounded-lg border border-border bg-card px-3 text-xs sm:w-auto"
-                >
-                  <option value="ALL">Todos os status</option>
-                  {INSTANCE_STATUSES.map((status) => (
-                    <option key={status} value={status}>
-                      {status}
-                    </option>
-                  ))}
-                </select>
+          <details className="group overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 transition hover:bg-muted/30">
+              <span className="text-sm font-semibold">Instâncias · {visibleInstances.length}</span>
+              <span className="text-xs font-medium text-primary">Ver instâncias</span>
+            </summary>
+            <Card className="rounded-none border-0 border-t border-border bg-card p-5 shadow-none">
+              <div className="flex items-center gap-2">
+                <Zap className="h-4 w-4 text-muted-foreground" />
+                <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <h2 className="font-semibold">Instâncias</h2>
+                  <select
+                    aria-label="Filtrar instâncias por status"
+                    value={instanceStatusFilter}
+                    onChange={(event) =>
+                      setInstanceStatusFilter(event.target.value as InstanceStatus | "ALL")
+                    }
+                    className="h-9 w-full rounded-lg border border-border bg-card px-3 text-xs sm:w-auto"
+                  >
+                    <option value="ALL">Todos os status</option>
+                    {INSTANCE_STATUSES.map((status) => (
+                      <option key={status} value={status}>
+                        {status}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-            </div>
-            <div className="mt-4 space-y-3">
-              {visibleInstances.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Nenhuma instância cadastrada.</p>
-              ) : (
-                visibleInstances.map((instance) => {
-                  const expanded =
-                    expandedInstance === instance.id || editingInstance?.id === instance.id;
-                  return (
-                    <div key={instance.id} className="rounded-xl border border-border p-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="font-medium">{instance.name}</p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {instance.slug} · {instance.system_type}
-                          </p>
-                        </div>
-                        <select
-                          value={instance.status}
-                          disabled={working === instance.id || !canPerform(role, "manageSystems")}
-                          onChange={(event) =>
-                            void changeInstanceStatus(
-                              instance,
-                              event.target.value as InstanceStatus,
-                            )
-                          }
-                          className="rounded-md border border-border bg-card px-2 py-1 text-[10px] font-medium text-muted-foreground outline-none disabled:opacity-50"
-                          aria-label={`Status da instância ${instance.name}`}
-                        >
-                          {INSTANCE_STATUSES.map((status) => (
-                            <option key={status} value={status}>
-                              {status}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {canPerform(role, "manageSystems") && (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => {
-                                setExpandedInstance(expanded ? null : instance.id);
-                                if (editingInstance?.id === instance.id) setEditingInstance(null);
-                              }}
-                            >
-                              {expanded ? "Recolher" : "Detalhes"}
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => openEdit(instance)}
-                              disabled={working === instance.id}
-                            >
-                              <Pencil className="mr-1.5 h-3.5 w-3.5" />
-                              Editar
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="text-red-600 hover:text-red-700"
-                              onClick={() => void removeInstance(instance)}
-                              disabled={working === instance.id || instance.status !== "ARCHIVED"}
-                            >
-                              <Trash2 className="mr-1.5 h-3.5 w-3.5" />
-                              Excluir
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                      {expanded && (
-                        <div className="mt-4 space-y-3 border-t border-border/60 pt-4">
-                          <div className="grid grid-cols-2 gap-2 text-xs">
-                            <div className="rounded-lg bg-muted/50 p-2.5">
-                              <span className="text-muted-foreground">Cliente</span>
-                              <p className="mt-1 font-medium">
-                                {clients.find((c) => c.organization_id === instance.organization_id)
-                                  ?.trade_name ||
-                                  clients.find(
-                                    (c) => c.organization_id === instance.organization_id,
-                                  )?.legal_name ||
-                                  instance.organization_id}
-                              </p>
-                            </div>
-                            <div className="rounded-lg bg-muted/50 p-2.5">
-                              <span className="text-muted-foreground">ID</span>
-                              <p className="mt-1 font-medium">{instance.id.slice(0, 8)}</p>
-                            </div>
+              <div className="mt-4 space-y-3">
+                {visibleInstances.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Nenhuma instância cadastrada.</p>
+                ) : (
+                  visibleInstances.map((instance) => {
+                    const expanded =
+                      expandedInstance === instance.id || editingInstance?.id === instance.id;
+                    return (
+                      <div key={instance.id} className="rounded-xl border border-border p-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="font-medium">{instance.name}</p>
+                            <p className="truncate text-xs text-muted-foreground">
+                              {instance.slug} · {instance.system_type}
+                            </p>
                           </div>
-                          <Link
-                            to="/master-dominios"
-                            search={{ organizationId: instance.organization_id }}
-                            className="inline-flex h-9 items-center justify-center rounded-md border border-border px-3 text-xs font-medium text-foreground/80 hover:bg-muted/50"
+                          <select
+                            value={instance.status}
+                            disabled={working === instance.id || !canPerform(role, "manageSystems")}
+                            onChange={(event) =>
+                              void changeInstanceStatus(
+                                instance,
+                                event.target.value as InstanceStatus,
+                              )
+                            }
+                            className="rounded-md border border-border bg-card px-2 py-1 text-[10px] font-medium text-muted-foreground outline-none disabled:opacity-50"
+                            aria-label={`Status da instância ${instance.name}`}
                           >
-                            <Globe2 className="mr-1.5 h-3.5 w-3.5" />
-                            Domínios
-                          </Link>
-                          {editingInstance?.id === instance.id && (
-                            <div className="rounded-xl border border-border bg-muted/30 p-4">
-                              <div className="mb-4 flex items-center justify-between">
-                                <div>
-                                  <p className="text-xs font-medium text-muted-foreground">
-                                    Editando instância
-                                  </p>
-                                  <p className="font-semibold">Atualizar configuração</p>
-                                </div>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => setEditingInstance(null)}
-                                >
-                                  Cancelar
-                                </Button>
-                              </div>
-                              <div className="space-y-3">
-                                <label className="block">
-                                  <span className="text-xs font-medium text-foreground/80">
-                                    Nome
-                                  </span>
-                                  <input
-                                    className="mt-1.5 h-10 w-full rounded-md border border-input px-3 text-sm"
-                                    value={instanceName}
-                                    onChange={(e) => setInstanceName(e.target.value)}
-                                  />
-                                </label>
-                                <label className="block">
-                                  <span className="text-xs font-medium text-foreground/80">
-                                    Slug
-                                  </span>
-                                  <input
-                                    className="mt-1.5 h-10 w-full rounded-md border border-input px-3 text-sm"
-                                    value={instanceSlug}
-                                    onChange={(e) => setInstanceSlug(e.target.value)}
-                                  />
-                                </label>
-                                <label className="block">
-                                  <span className="text-xs font-medium text-foreground/80">
-                                    Tipo de sistema
-                                  </span>
-                                  <select
-                                    className="mt-1.5 h-10 w-full rounded-md border border-input bg-card px-3 text-sm"
-                                    value={instanceType}
-                                    onChange={(e) => setInstanceType(e.target.value)}
-                                  >
-                                    {SYSTEM_TYPES.map((type) => (
-                                      <option key={type} value={type}>
-                                        {type}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </label>
-                                <Button
-                                  className="w-full"
-                                  onClick={() => void saveInstance()}
-                                  disabled={savingInstance}
-                                >
-                                  {savingInstance ? (
-                                    <Loader2 className="h-4 w-4 animate-spin" />
-                                  ) : (
-                                    "Salvar alterações"
-                                  )}
-                                </Button>
-                              </div>
-                            </div>
+                            {INSTANCE_STATUSES.map((status) => (
+                              <option key={status} value={status}>
+                                {status}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {canPerform(role, "manageSystems") && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  setExpandedInstance(expanded ? null : instance.id);
+                                  if (editingInstance?.id === instance.id) setEditingInstance(null);
+                                }}
+                              >
+                                {expanded ? "Recolher" : "Detalhes"}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => openEdit(instance)}
+                                disabled={working === instance.id}
+                              >
+                                <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                                Editar
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="text-red-600 hover:text-red-700"
+                                onClick={() => void removeInstance(instance)}
+                                disabled={working === instance.id || instance.status !== "ARCHIVED"}
+                              >
+                                <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                                Excluir
+                              </Button>
+                            </>
                           )}
                         </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </Card>
+                        {expanded && (
+                          <div className="mt-4 space-y-3 border-t border-border/60 pt-4">
+                            <div className="grid grid-cols-2 gap-2 text-xs">
+                              <div className="rounded-lg bg-muted/50 p-2.5">
+                                <span className="text-muted-foreground">Cliente</span>
+                                <p className="mt-1 font-medium">
+                                  {clients.find(
+                                    (c) => c.organization_id === instance.organization_id,
+                                  )?.trade_name ||
+                                    clients.find(
+                                      (c) => c.organization_id === instance.organization_id,
+                                    )?.legal_name ||
+                                    instance.organization_id}
+                                </p>
+                              </div>
+                              <div className="rounded-lg bg-muted/50 p-2.5">
+                                <span className="text-muted-foreground">ID</span>
+                                <p className="mt-1 font-medium">{instance.id.slice(0, 8)}</p>
+                              </div>
+                            </div>
+                            <Link
+                              to="/master-dominios"
+                              search={{ organizationId: instance.organization_id }}
+                              className="inline-flex h-9 items-center justify-center rounded-md border border-border px-3 text-xs font-medium text-foreground/80 hover:bg-muted/50"
+                            >
+                              <Globe2 className="mr-1.5 h-3.5 w-3.5" />
+                              Domínios
+                            </Link>
+                            {editingInstance?.id === instance.id && (
+                              <div className="rounded-xl border border-border bg-muted/30 p-4">
+                                <div className="mb-4 flex items-center justify-between">
+                                  <div>
+                                    <p className="text-xs font-medium text-muted-foreground">
+                                      Editando instância
+                                    </p>
+                                    <p className="font-semibold">Atualizar configuração</p>
+                                  </div>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setEditingInstance(null)}
+                                  >
+                                    Cancelar
+                                  </Button>
+                                </div>
+                                <div className="space-y-3">
+                                  <label className="block">
+                                    <span className="text-xs font-medium text-foreground/80">
+                                      Nome
+                                    </span>
+                                    <input
+                                      className="mt-1.5 h-10 w-full rounded-md border border-input px-3 text-sm"
+                                      value={instanceName}
+                                      onChange={(e) => setInstanceName(e.target.value)}
+                                    />
+                                  </label>
+                                  <label className="block">
+                                    <span className="text-xs font-medium text-foreground/80">
+                                      Slug
+                                    </span>
+                                    <input
+                                      className="mt-1.5 h-10 w-full rounded-md border border-input px-3 text-sm"
+                                      value={instanceSlug}
+                                      onChange={(e) => setInstanceSlug(e.target.value)}
+                                    />
+                                  </label>
+                                  <label className="block">
+                                    <span className="text-xs font-medium text-foreground/80">
+                                      Tipo de sistema
+                                    </span>
+                                    <select
+                                      className="mt-1.5 h-10 w-full rounded-md border border-input bg-card px-3 text-sm"
+                                      value={instanceType}
+                                      onChange={(e) => setInstanceType(e.target.value)}
+                                    >
+                                      {SYSTEM_TYPES.map((type) => (
+                                        <option key={type} value={type}>
+                                          {type}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                  <Button
+                                    className="w-full"
+                                    onClick={() => void saveInstance()}
+                                    disabled={savingInstance}
+                                  >
+                                    {savingInstance ? (
+                                      <Loader2 className="h-4 w-4 animate-spin" />
+                                    ) : (
+                                      "Salvar alterações"
+                                    )}
+                                  </Button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </Card>
+          </details>
         </div>
       </div>
     </MasterShell>

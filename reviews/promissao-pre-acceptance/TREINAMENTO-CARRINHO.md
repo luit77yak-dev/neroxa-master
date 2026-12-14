@@ -1,0 +1,3 @@
+# Carrinho e Assist no treinamento
+
+A candidata de treinamento suporta até 20 linhas em um único pedido fictício, valida todos os itens no servidor antes da inserção e repete somente a mesma solicitação idempotente. A interface adapta a gramática determinística do Assist ao menu de três exercícios, com conferência humana antes de enviar o carrinho. O texto não é enviado, apenas IDs de exercícios e quantidades. O Assist é exibido somente no escopo contratado. Não é a integração integral do Food congelado: bordas, adicionais, catálogo real, clientes, sincronização multi-dispositivo e o PDV visual aprovado ainda precisam da integração. Não usar dados reais nem ativar antes de autorização. Nenhuma alteração de produção.

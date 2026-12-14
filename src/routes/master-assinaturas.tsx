@@ -286,36 +286,24 @@ function MasterSubscriptionsPage() {
                 </Button>
               )}
             </div>
-            <div className="grid grid-cols-2 gap-1 pb-1 sm:flex sm:flex-wrap">
-              {(
-                [
-                  "ALL",
-                  "PENDING",
-                  "ACTIVE",
-                  "DELINQUENT",
-                  "PAUSED",
-                  "CANCELLED",
-                  "EXPIRED",
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  onClick={() => {
-                    setFilter(item);
-                    setSelectedId(null);
-                  }}
-                  className={
-                    "min-w-0 rounded-full px-2.5 py-1.5 text-center text-xs font-medium transition sm:px-3 " +
-                    (filter === item
-                      ? "bg-sidebar text-white"
-                      : "bg-muted text-muted-foreground hover:bg-muted/80")
-                  }
-                >
-                  {item === "ALL" ? "Todas" : SUBSCRIPTION_STATUS_LABELS[item]}
-                </button>
-              ))}
-            </div>
+            <select
+              aria-label="Filtrar assinaturas por status"
+              value={filter}
+              onChange={(event) => {
+                setFilter(event.target.value as typeof filter);
+                setSelectedId(null);
+              }}
+              className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm lg:w-auto"
+            >
+              <option value="ALL">Todas as assinaturas</option>
+              {(["PENDING", "ACTIVE", "DELINQUENT", "PAUSED", "CANCELLED", "EXPIRED"] as const).map(
+                (item) => (
+                  <option key={item} value={item}>
+                    {SUBSCRIPTION_STATUS_LABELS[item]}
+                  </option>
+                ),
+              )}
+            </select>
           </div>
         </Card>
 

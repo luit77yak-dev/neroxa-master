@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { CheckCircle2, Edit3, Loader2, Package, Plus, Save, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   getNeroxaPlatformAccess,
   type NeroxaPlatformRole,
@@ -98,6 +99,7 @@ function MasterPlansPage() {
   const [planProducts, setPlanProducts] = useState<Record<string, string[]>>({});
   const [planFeatures, setPlanFeatures] = useState<Record<string, string[]>>({});
   const [form, setForm] = useState<Form>(emptyForm);
+  const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [expandedPlan, setExpandedPlan] = useState<string | null>(null);
   const [planFilter, setPlanFilter] = useState<string>("ALL");
@@ -339,6 +341,7 @@ function MasterPlansPage() {
       setForm(emptyForm);
       setSelectedProducts([]);
       setSelectedFeatures([]);
+      setShowCreate(false);
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível salvar o plano.");
@@ -358,31 +361,48 @@ function MasterPlansPage() {
   return (
     <MasterShell>
       <div className="mx-auto w-full min-w-0 max-w-[1200px] space-y-5 overflow-x-hidden px-3 py-4 sm:px-6 sm:py-5">
-        <div className="flex justify-end">
-          <select
-            aria-label="Filtrar planos por status"
-            value={statusFilter}
-            onChange={(event) =>
-              setStatusFilter(event.target.value as "ALL" | "ACTIVE" | "INACTIVE")
-            }
-            className="h-9 w-full rounded-lg border border-border bg-card px-3 text-xs sm:w-auto"
-          >
-            <option value="ALL">Todos os status</option>
-            <option value="ACTIVE">Ativos</option>
-            <option value="INACTIVE">Inativos</option>
-          </select>
-        </div>
-        <section className="min-w-0">
-          <p className="text-xs font-medium tracking-wide text-muted-foreground/70">
-            Gestão · Planos
-          </p>
-          <h1 className="mt-1 font-display text-[28px] leading-tight font-semibold tracking-tight sm:text-[32px] text-foreground">
-            Planos
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm leading-5 text-muted-foreground">
-            Gerencie catálogo, preços e disponibilidade para novas contratações.
-          </p>
-        </section>
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+              Gestão · Catálogo
+            </p>
+            <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-foreground">
+              Planos
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+              Compare valores e sistemas de cada plano. Recursos e vínculos ficam nos detalhes.
+            </p>
+          </div>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            <select
+              aria-label="Filtrar planos por status"
+              value={statusFilter}
+              onChange={(event) =>
+                setStatusFilter(event.target.value as "ALL" | "ACTIVE" | "INACTIVE")
+              }
+              className="h-11 rounded-xl border border-border bg-card px-3 text-sm"
+            >
+              <option value="ALL">Todos os status</option>
+              <option value="ACTIVE">Ativos</option>
+              <option value="INACTIVE">Inativos</option>
+            </select>
+            {canPerform(role, "managePlans") && (
+              <Button
+                className="min-h-11"
+                onClick={() => {
+                  setEditing(null);
+                  setForm(emptyForm);
+                  setSelectedProducts([]);
+                  setSelectedFeatures([]);
+                  setError(null);
+                  setShowCreate(true);
+                }}
+              >
+                <Plus className="h-4 w-4" /> Novo plano
+              </Button>
+            )}
+          </div>
+        </header>
         <div className="flex min-w-0 gap-2 overflow-x-auto pb-1">
           <button
             type="button"
@@ -417,10 +437,10 @@ function MasterPlansPage() {
             </span>
           </button>
         </div>
-        {error && (
+        {error && !showCreate && (
           <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</Card>
         )}
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="grid gap-4">
           <div className="space-y-3">
             {filteredPlans.map((plan) => {
               const expanded = expandedPlan === plan.id || editing === plan.id;
@@ -586,209 +606,240 @@ function MasterPlansPage() {
               </Card>
             )}
           </div>
-          <Card className="h-fit min-w-0 border-border bg-card p-4 shadow-soft sm:p-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium tracking-wide text-muted-foreground">
-                  Novo plano
-                </p>
-                <h2 className="mt-1 text-lg font-semibold">Cadastrar plano</h2>
-              </div>
-            </div>
-            <div className="mt-5 space-y-3">
-              <Field label="Nome">
-                <input
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Ex.: Neroxa Essencial"
-                />
-              </Field>
-              <Field label="Slug">
-                <input
-                  value={form.slug}
-                  onChange={(e) => setForm({ ...form, slug: e.target.value })}
-                  placeholder="neroxa-essencial"
-                />
-              </Field>
-              <Field label="Sistema-base / segmento">
-                <select
-                  value={form.systemId}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setForm({ ...form, systemId: next });
-                    const allowed = new Set(
-                      products
-                        .filter(
-                          (product) => !next || !product.system_id || product.system_id === next,
-                        )
-                        .map((product) => product.id),
-                    );
-                    setSelectedProducts((current) => current.filter((id) => allowed.has(id)));
-                  }}
-                >
-                  <option value="">Sem sistema fixo (plano global)</option>
-                  {systems
-                    .filter((system) => system.active)
-                    .map((system) => (
-                      <option key={system.id} value={system.id}>
-                        {system.name} · {system.system_type}
-                      </option>
-                    ))}
-                </select>
-              </Field>
-              <Field label="Descrição">
-                <textarea
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  rows={3}
-                />
-              </Field>
-              <Field label="Modelo comercial">
-                <select
-                  value={form.commercialModel}
-                  onChange={(e) => {
-                    const commercialModel = e.target.value as Form["commercialModel"];
-                    setForm({
-                      ...form,
-                      commercialModel,
-                      billingPeriod:
-                        commercialModel === "PERMANENT" ? "ONE_TIME" : form.billingPeriod,
-                    });
-                  }}
-                >
-                  <option value="SUBSCRIPTION">Assinatura recorrente</option>
-                  <option value="PERMANENT">Compra permanente</option>
-                </select>
-              </Field>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field
-                  label={
-                    form.commercialModel === "PERMANENT" ? "Valor de aquisição" : "Recorrência"
-                  }
-                >
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.priceMonthly}
-                    onChange={(e) => setForm({ ...form, priceMonthly: e.target.value })}
-                  />
-                </Field>
-                <Field label="Implantação">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.setupPrice}
-                    onChange={(e) => setForm({ ...form, setupPrice: e.target.value })}
-                  />
-                </Field>
-              </div>
-              {form.commercialModel === "PERMANENT" && (
-                <Field label="Manutenção recorrente (opcional)">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.maintenancePrice}
-                    onChange={(e) => setForm({ ...form, maintenancePrice: e.target.value })}
-                    placeholder="Definir quando houver valor comercial"
-                  />
-                </Field>
-              )}
-              <div>
-                <p className="mb-1 text-xs font-medium text-muted-foreground">Produtos incluídos</p>
-                <p className="mb-2 text-[11px] leading-4 text-muted-foreground">
-                  O produto é a solução comercial. Aqui você define quais soluções entram neste
-                  plano.
-                </p>
-                <div className="max-h-40 space-y-2 overflow-x-hidden overflow-y-auto rounded-lg border border-border p-3">
-                  {products.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">Nenhum produto cadastrado.</p>
-                  ) : compatibleProducts.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">
-                      Nenhum produto compatível com este sistema-base.
+          <Dialog open={showCreate} onOpenChange={setShowCreate}>
+            {showCreate && (
+              <DialogContent className="max-w-3xl p-5 sm:p-7">
+                <DialogDescription className="sr-only">
+                  Defina preço, sistema, produtos e recursos do plano.
+                </DialogDescription>
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+                      Catálogo da plataforma
                     </p>
-                  ) : (
-                    compatibleProducts.map((product) => (
-                      <label key={product.id} className="flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={selectedProducts.includes(product.id)}
-                          onChange={(e) =>
-                            setSelectedProducts((current) =>
-                              e.target.checked
-                                ? [...current, product.id]
-                                : current.filter((id) => id !== product.id),
+                    <DialogTitle className="mt-2 text-xl font-semibold">
+                      Cadastrar plano
+                    </DialogTitle>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Defina preço, sistema, produtos e recursos em uma ficha única.
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setShowCreate(false)}
+                    disabled={saving}
+                    aria-label="Fechar cadastro de plano"
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+                {error && (
+                  <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                    {error}
+                  </p>
+                )}
+                <div className="mt-5 space-y-3">
+                  <Field label="Nome">
+                    <input
+                      value={form.name}
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      placeholder="Ex.: Neroxa Essencial"
+                    />
+                  </Field>
+                  <Field label="Slug">
+                    <input
+                      value={form.slug}
+                      onChange={(e) => setForm({ ...form, slug: e.target.value })}
+                      placeholder="neroxa-essencial"
+                    />
+                  </Field>
+                  <Field label="Sistema-base / segmento">
+                    <select
+                      value={form.systemId}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setForm({ ...form, systemId: next });
+                        const allowed = new Set(
+                          products
+                            .filter(
+                              (product) =>
+                                !next || !product.system_id || product.system_id === next,
                             )
-                          }
-                        />
-                        <span className="min-w-0 truncate">{product.name}</span>
-                        {product.system_id && (
-                          <Package className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
-                        )}
-                      </label>
-                    ))
-                  )}
-                </div>
-              </div>
-              <div className="mt-3">
-                <p className="mb-1 text-xs font-medium text-muted-foreground">Recursos do plano</p>
-                <p className="mb-2 text-[11px] leading-4 text-muted-foreground">
-                  Recursos são capacidades da solução; eles não substituem o produto.
-                </p>
-                <div className="max-h-56 space-y-2 overflow-x-hidden overflow-y-auto rounded-lg border border-border p-3">
-                  {FEATURE_OPTIONS.map(([key, label]) => (
-                    <label key={key} className="flex items-start gap-2 text-sm">
+                            .map((product) => product.id),
+                        );
+                        setSelectedProducts((current) => current.filter((id) => allowed.has(id)));
+                      }}
+                    >
+                      <option value="">Sem sistema fixo (plano global)</option>
+                      {systems
+                        .filter((system) => system.active)
+                        .map((system) => (
+                          <option key={system.id} value={system.id}>
+                            {system.name} · {system.system_type}
+                          </option>
+                        ))}
+                    </select>
+                  </Field>
+                  <Field label="Descrição">
+                    <textarea
+                      value={form.description}
+                      onChange={(e) => setForm({ ...form, description: e.target.value })}
+                      rows={3}
+                    />
+                  </Field>
+                  <Field label="Modelo comercial">
+                    <select
+                      value={form.commercialModel}
+                      onChange={(e) => {
+                        const commercialModel = e.target.value as Form["commercialModel"];
+                        setForm({
+                          ...form,
+                          commercialModel,
+                          billingPeriod:
+                            commercialModel === "PERMANENT" ? "ONE_TIME" : form.billingPeriod,
+                        });
+                      }}
+                    >
+                      <option value="SUBSCRIPTION">Assinatura recorrente</option>
+                      <option value="PERMANENT">Compra permanente</option>
+                    </select>
+                  </Field>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field
+                      label={
+                        form.commercialModel === "PERMANENT" ? "Valor de aquisição" : "Recorrência"
+                      }
+                    >
                       <input
-                        type="checkbox"
-                        checked={selectedFeatures.includes(key)}
-                        onChange={(e) =>
-                          setSelectedFeatures((current) =>
-                            e.target.checked
-                              ? [...current, key]
-                              : current.filter((item) => item !== key),
-                          )
-                        }
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={form.priceMonthly}
+                        onChange={(e) => setForm({ ...form, priceMonthly: e.target.value })}
                       />
-                      <span>{label}</span>
-                    </label>
-                  ))}
-                </div>
-              </div>
-              <Field label="Periodicidade">
-                <select
-                  value={form.billingPeriod}
-                  disabled={form.commercialModel === "PERMANENT"}
-                  onChange={(e) =>
-                    setForm({ ...form, billingPeriod: e.target.value as Form["billingPeriod"] })
-                  }
-                >
-                  <option value="MONTHLY">Mensal</option>
-                  <option value="YEARLY">Anual</option>
-                  <option value="ONE_TIME">Avulso</option>
-                </select>
-              </Field>
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={form.active}
-                  onChange={(e) => setForm({ ...form, active: e.target.checked })}
-                />{" "}
-                Disponível para contratação
-              </label>
-              {canPerform(role, "managePlans") && (
-                <Button className="w-full" onClick={() => void save()} disabled={saving}>
-                  {saving ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Plus className="h-4 w-4" />
+                    </Field>
+                    <Field label="Implantação">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={form.setupPrice}
+                        onChange={(e) => setForm({ ...form, setupPrice: e.target.value })}
+                      />
+                    </Field>
+                  </div>
+                  {form.commercialModel === "PERMANENT" && (
+                    <Field label="Manutenção recorrente (opcional)">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={form.maintenancePrice}
+                        onChange={(e) => setForm({ ...form, maintenancePrice: e.target.value })}
+                        placeholder="Definir quando houver valor comercial"
+                      />
+                    </Field>
                   )}
-                  {saving ? "Salvando..." : "Criar plano"}
-                </Button>
-              )}
-            </div>
-          </Card>
+                  <div>
+                    <p className="mb-1 text-xs font-medium text-muted-foreground">
+                      Produtos incluídos
+                    </p>
+                    <p className="mb-2 text-[11px] leading-4 text-muted-foreground">
+                      O produto é a solução comercial. Aqui você define quais soluções entram neste
+                      plano.
+                    </p>
+                    <div className="max-h-40 space-y-2 overflow-x-hidden overflow-y-auto rounded-lg border border-border p-3">
+                      {products.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">Nenhum produto cadastrado.</p>
+                      ) : compatibleProducts.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">
+                          Nenhum produto compatível com este sistema-base.
+                        </p>
+                      ) : (
+                        compatibleProducts.map((product) => (
+                          <label key={product.id} className="flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={selectedProducts.includes(product.id)}
+                              onChange={(e) =>
+                                setSelectedProducts((current) =>
+                                  e.target.checked
+                                    ? [...current, product.id]
+                                    : current.filter((id) => id !== product.id),
+                                )
+                              }
+                            />
+                            <span className="min-w-0 truncate">{product.name}</span>
+                            {product.system_id && (
+                              <Package className="ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
+                            )}
+                          </label>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                  <div className="mt-3">
+                    <p className="mb-1 text-xs font-medium text-muted-foreground">
+                      Recursos do plano
+                    </p>
+                    <p className="mb-2 text-[11px] leading-4 text-muted-foreground">
+                      Recursos são capacidades da solução; eles não substituem o produto.
+                    </p>
+                    <div className="max-h-56 space-y-2 overflow-x-hidden overflow-y-auto rounded-lg border border-border p-3">
+                      {FEATURE_OPTIONS.map(([key, label]) => (
+                        <label key={key} className="flex items-start gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={selectedFeatures.includes(key)}
+                            onChange={(e) =>
+                              setSelectedFeatures((current) =>
+                                e.target.checked
+                                  ? [...current, key]
+                                  : current.filter((item) => item !== key),
+                              )
+                            }
+                          />
+                          <span>{label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                  <Field label="Periodicidade">
+                    <select
+                      value={form.billingPeriod}
+                      disabled={form.commercialModel === "PERMANENT"}
+                      onChange={(e) =>
+                        setForm({ ...form, billingPeriod: e.target.value as Form["billingPeriod"] })
+                      }
+                    >
+                      <option value="MONTHLY">Mensal</option>
+                      <option value="YEARLY">Anual</option>
+                      <option value="ONE_TIME">Avulso</option>
+                    </select>
+                  </Field>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={form.active}
+                      onChange={(e) => setForm({ ...form, active: e.target.checked })}
+                    />{" "}
+                    Disponível para contratação
+                  </label>
+                  {canPerform(role, "managePlans") && (
+                    <Button className="w-full" onClick={() => void save()} disabled={saving}>
+                      {saving ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Plus className="h-4 w-4" />
+                      )}
+                      {saving ? "Salvando..." : "Criar plano"}
+                    </Button>
+                  )}
+                </div>
+              </DialogContent>
+            )}
+          </Dialog>
         </div>
       </div>
     </MasterShell>

@@ -1,0 +1,86 @@
+name: Promissao consolidated commercial package - HOLD
+on:
+  push:
+    branches: [feat/food-personalizado-v1]
+    paths:
+      - ".github/workflows/promissao-commercial-package.yml"
+      - "reviews/promissao-commercial-package/**"
+      - "reviews/promissao-pre-acceptance/training.review.sql"
+      - "reviews/promissao-pre-acceptance/transport.review.sql"
+      - "reviews/promissao-pre-acceptance/signature.review.sql"
+      - "reviews/promissao-pre-acceptance/operational-review.review.sql"
+permissions:
+  contents: read
+concurrency:
+  group: promissao-commercial-package
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.repository == 'luit77yak-dev/neroxa-master' && github.ref == 'refs/heads/feat/food-personalizado-v1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: synthetic-local-only
+          POSTGRES_DB: promissao_package
+        options: >-
+          --health-cmd "pg_isready -U postgres -d promissao_package"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Assemble fixture-free closed commercial SQL
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 reviews/promissao-commercial-package/assemble.py "$RUNNER_TEMP/commercial-closed" "$GITHUB_SHA"
+      - name: Verify closed installation and rollback in disposable database
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          test -n "$PG_CONTAINER"
+          python3 reviews/promissao-commercial-package/baseline.py > "$RUNNER_TEMP/commercial-baseline.sql"
+          # Keep the synthetic catalog snapshot and the review/rollback in one session.
+          cat "$RUNNER_TEMP/commercial-baseline.sql" "$RUNNER_TEMP/commercial-closed/commercial.closed.review.sql" reviews/promissao-commercial-package/closed.test.sql |
+            docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_package -v ON_ERROR_STOP=1 |
+            tee "$RUNNER_TEMP/commercial-package.log"
+          grep -Fx PROMISSAO_COMMERCIAL_CLOSED_PACKAGE_PASS "$RUNNER_TEMP/commercial-package.log"
+          echo 'PRODUCTION_DB=NO; DEPLOY=NO; ADMISSION=CLOSED; BILLING=NO'
+      - name: Rehearse reversal after committed closed install
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          python3 reviews/promissao-commercial-package/reverse.py "$RUNNER_TEMP/commercial-closed"
+          {
+            cat "$RUNNER_TEMP/commercial-closed/commercial.closed.review.sql"
+            echo 'COMMIT;'
+            cat reviews/promissao-commercial-package/legacy-role.test.sql
+            cat "$RUNNER_TEMP/commercial-closed/commercial.closed.reverse.review.sql"
+            echo 'COMMIT;'
+            cat reviews/promissao-commercial-package/reverse.test.sql
+          } > "$RUNNER_TEMP/reversal-rehearsal.sql"
+          # New disposable database, roles already created by the earlier test.
+          docker exec "$PG_CONTAINER" createdb -U postgres promissao_reverse
+          {
+            sed '/^CREATE ROLE \(anon\|authenticated\|service_role\) NOLOGIN;$/d' "$RUNNER_TEMP/commercial-baseline.sql"
+            cat "$RUNNER_TEMP/reversal-rehearsal.sql"
+          } | docker exec -i "$PG_CONTAINER" psql -X -U postgres -d promissao_reverse -v ON_ERROR_STOP=1 |
+            tee "$RUNNER_TEMP/commercial-reverse.log"
+          grep -Fx PROMISSAO_LEGACY_ROLE_BOUNDARY_PASS "$RUNNER_TEMP/commercial-reverse.log"
+          grep -Fx PROMISSAO_POST_COMMIT_REVERSAL_PASS "$RUNNER_TEMP/commercial-reverse.log"
+          cd "$RUNNER_TEMP/commercial-closed"
+          sha256sum commercial.closed.review.sql commercial.closed.reverse.review.sql MANIFEST.json > SHA256SUMS.txt
+      - name: Store only closed SQL and manifest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: promissao-commercial-closed-HOLD
+          path: ${{ runner.temp }}/commercial-closed/
+          if-no-files-found: error
+          retention-days: 30

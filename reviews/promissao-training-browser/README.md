@@ -1,0 +1,3 @@
+# Homologação integrada de treinamento — HOLD
+
+Ensaio do componente Master existente, com cliente e esquema de comandos reais, SQL revisado em PostgreSQL descartável e substituição explícita da sessão e da função HTTP de servidor por adaptadores sintéticos. Usa três contextos Chromium, simula perda de resposta depois do COMMIT, recarga, reenvio idempotente, atualização da cozinha e TV, negação de outro proprietário e revogação. Não prova autenticação Supabase real, WAF, SSR ou dispositivos físicos. O harness não é publicado; nenhuma credencial real, cobrança, instalação ou aceite real. Não altera a interface aprovada nem os seis arquivos importados. O teste é independente dos ensaios comerciais anteriores.

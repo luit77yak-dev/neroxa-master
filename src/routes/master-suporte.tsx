@@ -15,6 +15,7 @@ import { Card } from "@/components/ui/card";
 import { MasterShell } from "@/features/master/shell/MasterShell";
 import { MasterLogin } from "@/features/master/shell/MasterLogin";
 import { canPerform } from "@/features/master/permissions";
+import { resolvePreservedSelection } from "@/features/master/ui/navigation-state";
 import { getNeroxaPlatformAccess } from "@/features/master/clients/services";
 import {
   addSupportMessage,
@@ -59,6 +60,7 @@ function MasterSupportPage() {
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showQueueOnMobile, setShowQueueOnMobile] = useState(true);
   const [messages, setMessages] = useState<SupportMessage[]>([]);
   const [filter, setFilter] = useState<SupportTicketStatus | "ALL">("ALL");
   const [loading, setLoading] = useState(true),
@@ -109,8 +111,11 @@ function MasterSupportPage() {
         : contextClientId
           ? rows.filter((r) => r.organization_id === contextClientId)
           : rows;
-      if (!keep || !selectedId || !scopedRows.some((r) => r.id === selectedId))
-        setSelectedId(scopedRows[0]?.id ?? null);
+      setSelectedId((currentId) =>
+        keep && currentId && scopedRows.some((ticket) => ticket.id === currentId)
+          ? currentId
+          : resolvePreservedSelection(keep ? currentId : null, scopedRows),
+      );
     } catch (cause) {
       setAuthorized(false);
       setError(cause instanceof Error ? cause.message : "Não foi possível carregar o suporte.");
@@ -161,6 +166,7 @@ function MasterSupportPage() {
       });
       setShowCreate(false);
       setSelectedId(id);
+      setShowQueueOnMobile(false);
     });
   }
   async function handleReply() {
@@ -236,7 +242,7 @@ function MasterSupportPage() {
             </div>
           )}
           <div className="grid min-h-[620px] gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
-            <Card className="overflow-hidden">
+            <Card className={`overflow-hidden ${showQueueOnMobile ? "block" : "hidden"} lg:block`}>
               <div className="flex gap-1 overflow-x-auto border-b p-2">
                 {(
                   [["ALL", "Todos"], ...Object.entries(statusLabel)] as Array<[string, string]>
@@ -254,7 +260,10 @@ function MasterSupportPage() {
                 {visible.map((ticket) => (
                   <button
                     key={ticket.id}
-                    onClick={() => setSelectedId(ticket.id)}
+                    onClick={() => {
+                      setSelectedId(ticket.id);
+                      setShowQueueOnMobile(false);
+                    }}
                     className={`w-full p-4 text-left hover:bg-muted/50 ${selectedId === ticket.id ? "bg-muted/50" : ""}`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -282,10 +291,22 @@ function MasterSupportPage() {
                 )}
               </div>
             </Card>
-            <Card className="flex min-h-[620px] flex-col overflow-hidden">
+            <Card
+              className={`min-h-[min(72dvh,760px)] flex-col overflow-hidden ${showQueueOnMobile ? "hidden" : "flex"} lg:flex`}
+            >
               {selected ? (
                 <>
-                  <div className="border-b p-5">
+                  <div className="border-b p-4 sm:p-5">
+                    <div className="mb-3 lg:hidden">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setShowQueueOnMobile(true)}
+                      >
+                        Voltar aos chamados
+                      </Button>
+                    </div>
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div>
                         <p className="text-xs text-muted-foreground/70">

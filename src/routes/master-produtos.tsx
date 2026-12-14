@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { CheckCircle2, Edit3, Loader2, Package, Plus, Save, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
   getNeroxaPlatformAccess,
   type NeroxaPlatformRole,
@@ -66,6 +67,7 @@ function MasterProdutos() {
   const [expandedSystem, setExpandedSystem] = useState<string | null>(null);
   const [systemFilter, setSystemFilter] = useState<string>("all");
   const [form, setForm] = useState<Form>(emptyForm);
+  const [showCreate, setShowCreate] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,6 +157,7 @@ function MasterProdutos() {
     setEditing(null);
     setForm(emptyForm);
     setSelectedPlans([]);
+    setShowCreate(false);
   };
 
   const save = async () => {
@@ -233,21 +236,35 @@ function MasterProdutos() {
   return (
     <MasterShell>
       <div className="mx-auto min-w-0 max-w-[1250px] space-y-5 overflow-x-hidden px-3 py-4 sm:px-6 sm:py-5">
-        <section>
-          <p className="text-xs font-medium tracking-wide text-muted-foreground/70">
-            Gestão · Produtos
-          </p>
-          <h1 className="mt-1 font-display text-[28px] leading-tight font-semibold tracking-tight sm:text-[32px] text-foreground">
-            Produtos
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Catálogo de soluções que a Neroxa comercializa e implanta.
-          </p>
-        </section>
-        {error && (
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+              Gestão · Catálogo
+            </p>
+            <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-foreground">
+              Produtos
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+              Organize as soluções da Neroxa por sistema e veja os detalhes apenas quando precisar.
+            </p>
+          </div>
+          {canPerform(role, "manageProducts") && (
+            <Button
+              className="min-h-11 w-full shrink-0 sm:w-auto"
+              onClick={() => {
+                reset();
+                setError(null);
+                setShowCreate(true);
+              }}
+            >
+              <Plus className="h-4 w-4" /> Novo produto
+            </Button>
+          )}
+        </header>
+        {error && !showCreate && (
           <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</Card>
         )}
-        <div className="grid min-w-0 gap-3 sm:gap-4 lg:grid-cols-[minmax(0,1fr)_390px]">
+        <div className="grid min-w-0 gap-3 sm:gap-4">
           <div className="space-y-4">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <div className="flex gap-2 overflow-x-auto pb-1">
@@ -467,149 +484,176 @@ function MasterProdutos() {
                 </Card>
               )}
           </div>
-          <Card className="h-fit border-border bg-card p-5 shadow-soft">
-            <div>
-              <p className="text-xs font-medium tracking-wide text-muted-foreground">
-                Novo produto
-              </p>
-              <h2 className="mt-1 text-lg font-semibold">Cadastrar produto</h2>
-            </div>
-            <div className="mt-5 space-y-3">
-              <Field label="Nome">
-                <input
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="Ex.: Cardápio Delivery"
-                />
-              </Field>
-              <Field label="Slug">
-                <input
-                  value={form.slug}
-                  onChange={(e) => setForm({ ...form, slug: e.target.value })}
-                  placeholder="cardapio-delivery"
-                />
-              </Field>
-              <Field label="Categoria">
-                <input
-                  value={form.category}
-                  onChange={(e) => setForm({ ...form, category: e.target.value })}
-                  placeholder="SOLUTION"
-                />
-              </Field>
-              <Field label="Sistema-base / segmento">
-                <select
-                  value={form.systemId}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setForm({ ...form, systemId: next });
-                    const allowedPlans = new Set(
-                      plans
-                        .filter((plan) => !next || !plan.system_id || plan.system_id === next)
-                        .map((plan) => plan.id),
-                    );
-                    setSelectedPlans((current) => current.filter((id) => allowedPlans.has(id)));
-                  }}
-                >
-                  <option value="">Produto compartilhável</option>
-                  {systems
-                    .filter((system) => system.active)
-                    .map((system) => (
-                      <option key={system.id} value={system.id}>
-                        {system.name} · {system.version}
-                      </option>
-                    ))}
-                </select>
-              </Field>
-              <Field label="Descrição comercial e principais recursos">
-                <textarea
-                  value={form.description}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  rows={3}
-                />
-              </Field>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Field label="Recorrência">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.priceMonthly}
-                    onChange={(e) => setForm({ ...form, priceMonthly: e.target.value })}
-                  />
-                </Field>
-                <Field label="Implantação">
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={form.setupPrice}
-                    onChange={(e) => setForm({ ...form, setupPrice: e.target.value })}
-                  />
-                </Field>
-              </div>
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={form.active}
-                  onChange={(e) => setForm({ ...form, active: e.target.checked })}
-                />{" "}
-                Disponível para comercialização
-              </label>
-              <div>
-                <p className="mb-1 text-xs font-medium text-muted-foreground">
-                  Planos que incluem este produto
-                </p>
-                <p className="mb-2 text-[11px] leading-4 text-muted-foreground">
-                  O produto é a solução. Aqui você define em quais planos comerciais ele estará
-                  disponível.
-                </p>
-                <div className="max-h-36 space-y-2 overflow-auto rounded-lg border border-border p-3">
-                  {plans.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">Nenhum plano cadastrado.</p>
-                  ) : (
-                    availablePlans.map((plan) => (
-                      <label key={plan.id} className="flex items-center gap-2 text-sm">
-                        <input
-                          type="checkbox"
-                          checked={selectedPlans.includes(plan.id)}
-                          onChange={(e) =>
-                            setSelectedPlans((current) =>
-                              e.target.checked
-                                ? [...current, plan.id]
-                                : current.filter((id) => id !== plan.id),
-                            )
-                          }
-                        />
-                        <span className="min-w-0 truncate">
-                          {plan.name}
-                          {plan.system_id
-                            ? ` · ${systems.find((system) => system.id === plan.system_id)?.name ?? "Sistema-base"}`
-                            : ""}
-                        </span>
-                        {!plan.active && (
-                          <span className="text-[10px] text-muted-foreground/70">inativo</span>
-                        )}
-                      </label>
-                    ))
+          <Dialog open={showCreate} onOpenChange={(open) => !open && reset()}>
+            {showCreate && (
+              <DialogContent className="max-w-3xl p-5 sm:p-7">
+                <DialogDescription className="sr-only">
+                  Preencha os dados do produto e escolha como ele se conecta ao sistema e aos
+                  planos.
+                </DialogDescription>
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+                      Catálogo da plataforma
+                    </p>
+                    <DialogTitle className="mt-2 text-xl font-semibold">Novo produto</DialogTitle>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Preencha a solução e escolha como ela se conecta ao sistema e aos planos.
+                    </p>
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={reset}
+                    disabled={saving}
+                    aria-label="Fechar cadastro de produto"
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+                {error && (
+                  <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                    {error}
+                  </p>
+                )}
+                <div className="mt-5 space-y-3">
+                  <Field label="Nome">
+                    <input
+                      value={form.name}
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                      placeholder="Ex.: Cardápio Delivery"
+                    />
+                  </Field>
+                  <Field label="Slug">
+                    <input
+                      value={form.slug}
+                      onChange={(e) => setForm({ ...form, slug: e.target.value })}
+                      placeholder="cardapio-delivery"
+                    />
+                  </Field>
+                  <Field label="Categoria">
+                    <input
+                      value={form.category}
+                      onChange={(e) => setForm({ ...form, category: e.target.value })}
+                      placeholder="SOLUTION"
+                    />
+                  </Field>
+                  <Field label="Sistema-base / segmento">
+                    <select
+                      value={form.systemId}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setForm({ ...form, systemId: next });
+                        const allowedPlans = new Set(
+                          plans
+                            .filter((plan) => !next || !plan.system_id || plan.system_id === next)
+                            .map((plan) => plan.id),
+                        );
+                        setSelectedPlans((current) => current.filter((id) => allowedPlans.has(id)));
+                      }}
+                    >
+                      <option value="">Produto compartilhável</option>
+                      {systems
+                        .filter((system) => system.active)
+                        .map((system) => (
+                          <option key={system.id} value={system.id}>
+                            {system.name} · {system.version}
+                          </option>
+                        ))}
+                    </select>
+                  </Field>
+                  <Field label="Descrição comercial e principais recursos">
+                    <textarea
+                      value={form.description}
+                      onChange={(e) => setForm({ ...form, description: e.target.value })}
+                      rows={3}
+                    />
+                  </Field>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <Field label="Recorrência">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={form.priceMonthly}
+                        onChange={(e) => setForm({ ...form, priceMonthly: e.target.value })}
+                      />
+                    </Field>
+                    <Field label="Implantação">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={form.setupPrice}
+                        onChange={(e) => setForm({ ...form, setupPrice: e.target.value })}
+                      />
+                    </Field>
+                  </div>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={form.active}
+                      onChange={(e) => setForm({ ...form, active: e.target.checked })}
+                    />{" "}
+                    Disponível para comercialização
+                  </label>
+                  <div>
+                    <p className="mb-1 text-xs font-medium text-muted-foreground">
+                      Planos que incluem este produto
+                    </p>
+                    <p className="mb-2 text-[11px] leading-4 text-muted-foreground">
+                      O produto é a solução. Aqui você define em quais planos comerciais ele estará
+                      disponível.
+                    </p>
+                    <div className="max-h-36 space-y-2 overflow-auto rounded-lg border border-border p-3">
+                      {plans.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">Nenhum plano cadastrado.</p>
+                      ) : (
+                        availablePlans.map((plan) => (
+                          <label key={plan.id} className="flex items-center gap-2 text-sm">
+                            <input
+                              type="checkbox"
+                              checked={selectedPlans.includes(plan.id)}
+                              onChange={(e) =>
+                                setSelectedPlans((current) =>
+                                  e.target.checked
+                                    ? [...current, plan.id]
+                                    : current.filter((id) => id !== plan.id),
+                                )
+                              }
+                            />
+                            <span className="min-w-0 truncate">
+                              {plan.name}
+                              {plan.system_id
+                                ? ` · ${systems.find((system) => system.id === plan.system_id)?.name ?? "Sistema-base"}`
+                                : ""}
+                            </span>
+                            {!plan.active && (
+                              <span className="text-[10px] text-muted-foreground/70">inativo</span>
+                            )}
+                          </label>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                  {canPerform(role, "manageProducts") && (
+                    <Button
+                      className="min-h-11 w-full sm:min-h-10"
+                      onClick={() => void save()}
+                      disabled={saving}
+                    >
+                      {saving ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Plus className="h-4 w-4" />
+                      )}
+                      {saving ? "Salvando..." : "Criar produto"}
+                    </Button>
                   )}
                 </div>
-              </div>
-              {canPerform(role, "manageProducts") && (
-                <Button
-                  className="min-h-11 w-full sm:min-h-10"
-                  onClick={() => void save()}
-                  disabled={saving}
-                >
-                  {saving ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Plus className="h-4 w-4" />
-                  )}
-                  {saving ? "Salvando..." : "Criar produto"}
-                </Button>
-              )}
-            </div>
-          </Card>
+              </DialogContent>
+            )}
+          </Dialog>
         </div>
       </div>
     </MasterShell>

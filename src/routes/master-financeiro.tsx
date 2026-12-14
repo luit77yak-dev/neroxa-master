@@ -291,7 +291,7 @@ function MasterFinancePage() {
             </div>
           </div>
         </Card>
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(340px,.7fr)]">
+        <div className="space-y-4">
           <Card className="min-w-0 border-border bg-card p-5 shadow-soft">
             <div className="flex items-center gap-3">
               <div className="grid h-9 w-9 place-items-center rounded-lg bg-sidebar text-white">
@@ -343,55 +343,67 @@ function MasterFinancePage() {
               )}
             </div>
           </Card>
-          <Card className="border-border bg-sidebar p-5 text-slate-100 shadow-soft">
-            <p className="text-xs font-medium tracking-wide text-sidebar-foreground/60">
-              Recebimentos
-            </p>
-            <h2 className="mt-2 text-lg font-semibold">Pagamentos confirmados</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-300">
-              No MVP, o pagamento confirmado é derivado da cobrança paga; quando o gateway entrar,
-              ele será substituído por um registro de conciliação independente.
-            </p>
-            <div className="mt-5 rounded-xl border border-white/10 bg-white/5 p-4">
-              <p className="text-[11px] text-sidebar-foreground/60">Total confirmado</p>
-              <p className="mt-1 text-2xl font-semibold">{money(metrics.payments)}</p>
-            </div>
-            <div className="mt-4 space-y-2">
-              {payments
-                .filter(
-                  (p) =>
-                    p.status === "CONFIRMED" &&
-                    (contextOrganizationId
-                      ? p.client_id === contextOrganizationId
-                      : contextClientId
-                        ? p.client_id === contextClientId
-                        : true),
-                )
-                .slice(0, 5)
-                .map((p) => (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 p-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium">
-                        {clientMap.get(p.client_id)?.trade_name ||
-                          clientMap.get(p.client_id)?.legal_name ||
-                          "Cliente"}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground/70">
-                        {p.method} · {date(p.paid_at)}
-                      </p>
+          <details className="group overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 transition hover:bg-muted/30">
+              <div>
+                <p className="text-sm font-semibold text-foreground">Pagamentos confirmados</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {money(metrics.payments)} · últimos recebimentos
+                </p>
+              </div>
+              <span className="text-xs font-medium text-primary">Ver recebimentos</span>
+            </summary>
+            <div className="border-t border-border p-5">
+              <p className="text-xs font-medium tracking-wide text-muted-foreground">
+                Recebimentos
+              </p>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                No MVP, o pagamento confirmado é derivado da cobrança paga; quando o gateway entrar,
+                ele será substituído por um registro de conciliação independente.
+              </p>
+              <div className="mt-4 rounded-xl border border-border bg-muted/30 p-4">
+                <p className="text-[11px] text-muted-foreground">Total confirmado</p>
+                <p className="mt-1 text-2xl font-semibold text-foreground">
+                  {money(metrics.payments)}
+                </p>
+              </div>
+              <div className="mt-4 space-y-2">
+                {payments
+                  .filter(
+                    (p) =>
+                      p.status === "CONFIRMED" &&
+                      (contextOrganizationId
+                        ? p.client_id === contextOrganizationId
+                        : contextClientId
+                          ? p.client_id === contextClientId
+                          : true),
+                  )
+                  .slice(0, 5)
+                  .map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium">
+                          {clientMap.get(p.client_id)?.trade_name ||
+                            clientMap.get(p.client_id)?.legal_name ||
+                            "Cliente"}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground/70">
+                          {p.method} · {date(p.paid_at)}
+                        </p>
+                      </div>
+                      <p className="text-sm font-semibold">{money(p.amount)}</p>
                     </div>
-                    <p className="text-sm font-semibold">{money(p.amount)}</p>
-                  </div>
-                ))}
+                  ))}
+              </div>
+              <div className="mt-5 flex items-center gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
+                <CalendarClock className="h-4 w-4" />
+                Conciliação automática entra com o gateway.
+              </div>
             </div>
-            <div className="mt-5 flex items-center gap-2 border-t border-white/10 pt-4 text-xs text-sidebar-foreground/60">
-              <CalendarClock className="h-4 w-4" />
-              Conciliação automática entra com o gateway.
-            </div>
-          </Card>
+          </details>
         </div>
       </div>
     </MasterShell>

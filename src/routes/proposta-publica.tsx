@@ -1,3 +1,9 @@
+import { CustomCommercialEntry } from "@/features/master/commercial/CustomCommercialEntry";
+import {
+  reviewScope,
+  mayUseLegacyAction,
+  type ScopePayload,
+} from "@/features/master/commercial/contract-scope";
 import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { CheckCircle2, FileText, Loader2, XCircle } from "lucide-react";
@@ -5,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
 
-type PublicProposal = {
+type PublicProposal = ScopePayload & {
   id: string;
   title: string;
   status: "SENT" | "NEGOTIATION" | "ACCEPTED";
@@ -27,7 +33,7 @@ type PublicProposal = {
 };
 
 export const Route = createFileRoute("/proposta-publica")({
-  component: PublicProposalPage,
+  component: ProposalEntry,
 });
 
 function money(value: number | null) {
@@ -35,6 +41,10 @@ function money(value: number | null) {
   return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
     Number(value),
   );
+}
+
+function ProposalEntry() {
+  return <CustomCommercialEntry kind="proposal" legacy={<PublicProposalPage />} />;
 }
 
 function PublicProposalPage() {
@@ -65,7 +75,7 @@ function PublicProposalPage() {
   }, [token]);
 
   const respond = async (action: "ACCEPTED" | "REJECTED") => {
-    if (!token) return;
+    if (!token || !proposal || !mayUseLegacyAction(proposal)) return;
     setSaving(true);
     setMessage(null);
     const { data, error } = await supabase.rpc(
@@ -104,7 +114,10 @@ function PublicProposalPage() {
     );
   }
 
-  const canRespond = proposal.status === "SENT" || proposal.status === "NEGOTIATION";
+  const scopeReview = reviewScope(proposal);
+  const canRespond =
+    mayUseLegacyAction(proposal) &&
+    (proposal.status === "SENT" || proposal.status === "NEGOTIATION");
   const expired = proposal.valid_until
     ? new Date(proposal.valid_until + "T23:59:59") < new Date()
     : false;
@@ -161,6 +174,25 @@ function PublicProposalPage() {
             </div>
           </div>
 
+          {scopeReview.kind === "custom" && (
+            <section className="mt-6 rounded-xl border border-border p-4 text-sm">
+              <h2 className="font-semibold">Escopo negociado · versão {scopeReview.version}</h2>
+              <ul className="mt-3 list-disc space-y-1 pl-5">
+                {scopeReview.labels.map((label, i) => (
+                  <li key={scopeReview.keys[i]}>{label}</li>
+                ))}
+              </ul>
+              <p className="mt-3 text-xs text-muted-foreground">
+                Prévia de homologação. Aceite e assinatura personalizados ainda indisponíveis. A
+                seleção não concede acesso aos módulos nem autoriza cobrança.
+              </p>
+            </section>
+          )}
+          {scopeReview.kind === "invalid" && (
+            <p role="alert" className="mt-6 rounded-xl border border-border p-4 text-sm">
+              Escopo não reconhecido. O aceite ou assinatura está bloqueado até revisão da Neroxa.
+            </p>
+          )}
           {proposal.notes && (
             <div className="mt-6 rounded-xl border border-border p-4">
               <p className="text-xs font-medium text-muted-foreground">Observações</p>

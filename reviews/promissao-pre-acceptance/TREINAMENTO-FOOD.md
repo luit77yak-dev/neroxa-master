@@ -1,0 +1,5 @@
+# Integração do carrinho Food no treinamento autenticado
+
+Origem: custódia run 48939353572 SUCCESS, artefato 16602031029, SHA256 3b628e2b0a4d37637692c673bfe47b090c9d24688642e2a0e8699ff110c44346. ZIP e manifesto conferidos. Os seis arquivos importados preservam os blobs exatos; a exceção de formatação é limitada a esses arquivos e o teste de integridade compara os SHA256 originais, mantendo lint, testes e build. A rota Master existente `review=training` usa o componente original derivado e a função autenticada callCustomCommercial para cotação e registro de exercício. Não chama checkout nem APIs Food produtivas. Trocar de aba preserva o carrinho montado. Os registros são fictícios; a admissão e o transporte continuam desabilitados por padrão.
+
+Ainda falta testar a rota completa no navegador com backend integrado, recarga durante registro incerto, sessão real, sincronização entre dispositivos, catálogo real, configuração e autorização de instalação. Não é liberação de produção, nem entrega a Anderson.
