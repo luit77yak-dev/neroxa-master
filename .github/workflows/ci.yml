@@ -42,3 +42,32 @@ jobs:
       - name: Build
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: npm run build
+
+      - name: Retain Proposal Only build for private composition
+        if: ${{ success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/review/proposal-only-runtime-20261214' && github.event.repository.private }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/proposal-only-build"
+          mkdir -p "$stage/build-bruto"
+          test -f .output/server/index.mjs
+          test -d .output/public/assets
+          cp -a .output/server .output/public "$stage/build-bruto/"
+          find "$stage/build-bruto" -type f -name '*.map' -delete
+          if find "$stage/build-bruto" \( -type l -o -name '.env*' -o -name '*.pem' -o -name '*.key' \) -print -quit | grep -q .; then
+            echo "Unexpected file in build output"
+            exit 1
+          fi
+          printf 'COMMIT=%s\nNODE=%s\nMODE=REVIEW_ONLY\n' "$(git rev-parse HEAD)" "$(node --version)" > "$stage/BUILD-IDENTITY.txt"
+          cd "$stage"
+          find build-bruto -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          sha256sum -c SHA256SUMS
+
+      - name: Upload private composition input
+        if: ${{ success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/review/proposal-only-runtime-20261214' && github.event.repository.private }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: proposal-only-build-review
+          path: ${{ runner.temp }}/proposal-only-build/
+          if-no-files-found: error
+          retention-days: 7
