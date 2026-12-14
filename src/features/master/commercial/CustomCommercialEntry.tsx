@@ -14,7 +14,7 @@ import {
 import { OperationalReview } from "./OperationalReview";
 import { TrainingEntry } from "./TrainingEntry";
 import { prepareRegisteredContractCopy } from "./registered-contract-copy";
-import { CommercialMfa, commercialMfaSession } from "./CommercialMfa";
+import { CommercialMfa, commercialMfaChallenge, commercialMfaSession } from "./CommercialMfa";
 import { proposalRecoveryId, proposalRecoveryPath } from "./proposal-recovery";
 import { proposalOwnerOrigin } from "./proposal-owner-surface";
 
@@ -85,6 +85,12 @@ export function CustomCommercialEntry({
   if (query.id === null) return <main className="p-6">Link comercial inválido.</main>;
   if (kind === "proposal" && !query.ownerHost) {
     return <main className="p-6">Abra o link da proposta no portal do proprietário.</main>;
+  }
+  if (kind === "contract" && !query.ownerHost && !query.provider) {
+    return <main className="p-6">Abra o instrumento no portal do proprietário.</main>;
+  }
+  if (kind === "contract" && query.ownerHost && query.provider) {
+    return <main className="p-6">Canal contratual indisponível.</main>;
   }
   if (kind === "contract" && query.training) {
     return <TrainingEntry key={query.id} id={query.id} />;
@@ -165,20 +171,9 @@ function CustomReview({
         if (error) throw new Error("Não foi possível entrar. Confira seus dados.");
       }
       if (kind === "contract") {
-        const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-        if (sessionError || !sessionData.session) {
-          throw new Error("Entre com sua conta para continuar.");
-        }
-        const userId = sessionData.session.user.id;
-        const { data: assurance, error: assuranceError } =
-          await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-        if (assuranceError) throw assuranceError;
-        if (assurance.currentLevel !== "aal2") {
-          const { data: factors, error: factorError } = await supabase.auth.mfa.listFactors();
-          if (factorError) throw factorError;
-          await commercialMfaSession(userId);
-          const factor = factors.totp.find((item) => item.status === "verified");
-          setMfa({ userId, factorId: factor?.id ?? null });
+        const challenge = await commercialMfaChallenge();
+        if (challenge) {
+          setMfa(challenge);
           return;
         }
       }
@@ -192,12 +187,15 @@ function CustomReview({
   };
 
   const requestRecovery = async () => {
-    if (kind !== "proposal" || busy || !email.trim()) return;
+    if (provider || busy || !email.trim()) return;
     setBusy(true);
     setMessage("");
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: proposalOwnerOrigin + proposalRecoveryPath(id),
+        redirectTo:
+          proposalOwnerOrigin +
+          proposalRecoveryPath(id) +
+          (kind === "contract" ? "&flow=contract" : ""),
       });
       if (error) throw error;
       setMessage("Se o e-mail estiver cadastrado, confira sua caixa de entrada e spam.");
@@ -365,7 +363,7 @@ function CustomReview({
               <Button type="submit" disabled={busy}>
                 Entrar e consultar
               </Button>
-              {kind === "proposal" && (
+              {!provider && (
                 <Button
                   type="button"
                   variant="outline"

@@ -9,14 +9,20 @@ export const Route = createFileRoute("/master-recovery")({
 });
 
 function MasterRecoveryPage() {
-  const [query, setQuery] = useState<{ id: string | null | undefined } | null>(null);
+  const [query, setQuery] = useState<{ id: string | null | undefined; contract: boolean } | null>(
+    null,
+  );
 
   useEffect(() => {
-    setQuery({ id: proposalRecoveryId(window.location.search) });
+    const search = window.location.search;
+    setQuery({
+      id: proposalRecoveryId(search),
+      contract: new URLSearchParams(search).get("flow") === "contract",
+    });
   }, []);
 
   if (!query) return <main className="p-6 text-sm">Carregando...</main>;
   if (query.id === null) return <main className="p-6">Link de recuperação inválido.</main>;
   if (query.id === undefined) return <MasterLogin recoveryPage />;
-  return <ProposalPasswordRecovery id={query.id} />;
+  return <ProposalPasswordRecovery id={query.id} contract={query.contract} />;
 }

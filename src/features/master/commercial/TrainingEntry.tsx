@@ -3,6 +3,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
+import { CommercialMfa, commercialMfaChallenge, commercialMfaSession } from "./CommercialMfa";
 import { callCustomCommercial } from "./custom-commercial-client";
 import { trainingProducts } from "./training-assist";
 import { TrainingFood } from "./training-food-vendor/training-food";
@@ -43,6 +44,7 @@ export function TrainingEntry({ id }: { id: string }) {
   const [password, setPassword] = useState("");
   const [view, setView] = useState<"central" | "kitchen" | "tv">("central");
   const [busy, setBusy] = useState(false);
+  const [mfa, setMfa] = useState<Awaited<ReturnType<typeof commercialMfaChallenge>>>(null);
   const [message, setMessage] = useState("");
   const [tv, setTv] = useState<z.infer<typeof tvSnapshot> | null>(null);
   const [recoverable, setRecoverable] = useState(false);
@@ -133,6 +135,11 @@ export function TrainingEntry({ id }: { id: string }) {
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw new Error();
       }
+      const challenge = await commercialMfaChallenge();
+      if (challenge) {
+        setMfa(challenge);
+        return;
+      }
       const result = snapshot.parse(await callCustomCommercial(command));
       if (result.contract_id !== id || attempt !== generation.current) throw new Error();
       setData(result);
@@ -205,7 +212,18 @@ export function TrainingEntry({ id }: { id: string }) {
             Ambiente de treinamento. Cardápio e valores fictícios. Nenhum pedido real ou cobrança.
           </p>
         </header>
-        {!data ? (
+        {mfa ? (
+          <CommercialMfa
+            key={mfa.userId}
+            {...mfa}
+            onCancel={() => setMfa(null)}
+            onVerified={async () => {
+              await commercialMfaSession(mfa.userId);
+              setMfa(null);
+              await run({ id, action: "training_snapshot" });
+            }}
+          />
+        ) : !data ? (
           <form
             className="space-y-3"
             onSubmit={(event) => {

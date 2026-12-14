@@ -16,6 +16,21 @@ export async function commercialMfaSession(userId: string) {
   }
 }
 
+export async function commercialMfaChallenge() {
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session) throw new Error("Entre com sua conta para continuar.");
+  const userId = data.session.user.id;
+  const { data: assurance, error: assuranceError } =
+    await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (assuranceError) throw assuranceError;
+  if (assurance.currentLevel === "aal2") return null;
+  const { data: factors, error: factorError } = await supabase.auth.mfa.listFactors();
+  if (factorError) throw factorError;
+  await commercialMfaSession(userId);
+  const factor = factors.totp.find((item) => item.status === "verified");
+  return { userId, factorId: factor?.id ?? null };
+}
+
 /** The server independently checks AAL2 and the specific signing authorization. */
 export function CommercialMfa({ userId, factorId, onVerified, onCancel }: Props) {
   const [factor, setFactor] = useState(factorId);
