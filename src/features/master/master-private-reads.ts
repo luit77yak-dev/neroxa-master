@@ -37,7 +37,9 @@ function rows(x: unknown, financial = false): Row[] {
   )
     throw new Error("Lista comercial inválida.");
   if (
-    x.some((r) => forbidden.some((k) => Object.hasOwn(r, k)) || (financial && r.checkout_url != null))
+    x.some(
+      (r) => forbidden.some((k) => Object.hasOwn(r, k)) || (financial && r.checkout_url != null),
+    )
   )
     throw new Error("Projeção comercial inválida.");
   return x;
@@ -93,7 +95,11 @@ export function createPrivateMasterReads(c: Context) {
     async sales() {
       const r = await request("sales");
       if (!r) throw new Error("Resposta comercial ausente.");
-      return { proposals: rows(r.proposals), contracts: rows(r.contracts), clients: rows(r.clients) };
+      return {
+        proposals: rows(r.proposals),
+        contracts: rows(r.contracts),
+        clients: rows(r.clients),
+      };
     },
     async finance() {
       const r = await request("finance");
