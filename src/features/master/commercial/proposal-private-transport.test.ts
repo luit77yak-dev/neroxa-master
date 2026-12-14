@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { verifiedCommercialClaims } from "./custom-commercial-transport";
 import { executePrivateProposalAction } from "./proposal-private-transport";
-import { proposalConnectionString, withProposalBinding } from "./proposal-private-binding.server";
+import {
+  proposalConnectionString,
+  withProposalBinding,
+  withProposalRequestBinding,
+} from "./proposal-private-binding.server";
 
 const pid = "75000000-0000-4000-8000-000000000001";
 const org = "30000000-0000-4000-8000-000000000001";
@@ -139,5 +143,28 @@ describe("Promissao private staff transport", () => {
     ]);
     expect(() => proposalConnectionString()).toThrow();
     expect(() => withProposalBinding({}, proposalConnectionString)).toThrow();
+  });
+});
+
+describe("Nitro request runtime binding", () => {
+  it("uses only request-local Cloudflare metadata and fails closed without it", async () => {
+    const request = new Request("https://master.neroxa.ia.br/");
+    const first = Object.assign(request, {
+      runtime: { cloudflare: { env: { NEROXA_PROMISSAO_DB: { connectionString: "fixture-a" } } } },
+    });
+    const second = Object.assign(new Request(request.url), {
+      runtime: { cloudflare: { env: { NEROXA_PROMISSAO_DB: { connectionString: "fixture-b" } } } },
+    });
+    const read = (req: Request) =>
+      withProposalRequestBinding(req, async () => {
+        await Promise.resolve();
+        return proposalConnectionString();
+      });
+    await expect(Promise.all([read(first), read(second)])).resolves.toEqual([
+      "fixture-a",
+      "fixture-b",
+    ]);
+    expect(() => withProposalRequestBinding(new Request(request.url), proposalConnectionString)).toThrow();
+    expect(() => proposalConnectionString()).toThrow();
   });
 });

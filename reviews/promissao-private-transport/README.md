@@ -31,3 +31,13 @@ Read the native Cloudflare Workers env inside the server-only pg adapter and
 retain per-operation AsyncLocalStorage scope. No process.env connection URL,
 no alternate credential or dispatcher fallback, no database or hosted change.
 The local Workers runtime and hosted Hyperdrive must still be verified.
+
+## Nitro request context correction
+
+Run 49215984857: 204 tests passed; Vite rejected the native module import in
+the instrumented SSR build. The pinned Nitro v3.0.260603-beta source at
+src/presets/cloudflare/runtime/_module-handler.ts (augmentReq) attaches
+Cloudflare env to request.runtime.cloudflare.env and calls nitroApp.fetch(request).
+Use that request-local metadata at the Master entry and restore the original
+pg driver; no native module import, global environment, or URL fallback.
+No dependency version changes. The private local runtime test remains required.

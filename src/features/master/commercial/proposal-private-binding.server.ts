@@ -24,3 +24,11 @@ export function proposalConnectionString() {
   if (!value) throw new Error("Transporte comercial indisponível.");
   return value;
 }
+
+/** Nitro v3.0.260603-beta attaches its trusted runtime context to the Request. */
+export function withProposalRequestBinding<T>(request: Request, run: () => T): T {
+  const runtimeRequest = request as Request & {
+    runtime?: { cloudflare?: { env?: unknown } };
+  };
+  return withProposalBinding(runtimeRequest.runtime?.cloudflare?.env, run);
+}
