@@ -1,3 +1,6 @@
+import { supabase } from "@/integrations/supabase/client";
+import { promissaoContractReview } from "@/features/master/commercial/promissao-contract-review.functions";
+import type { PromissaoContractReview } from "@/features/master/commercial/promissao-contract-review";
 import { proposalAccessPath } from "@/features/master/commercial/proposal-recovery";
 import { proposalOwnerOrigin } from "@/features/master/commercial/proposal-owner-surface";
 import { mayUseLegacyAction, reviewScope } from "@/features/master/commercial/contract-scope";
@@ -32,7 +35,12 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { getNeroxaPlatformAccess, isNeroxaStaff } from "@/features/master/clients/services";
 import { canPerform } from "@/features/master/permissions";
 import { MasterShell } from "@/features/master/shell/MasterShell";
@@ -86,6 +94,7 @@ function MasterCommercialPage() {
   const params = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
   const contextClientId = params?.get("clientId") ?? null;
   const contextOrganizationId = params?.get("organizationId") ?? null;
+  const [contractReview, setContractReview] = useState<PromissaoContractReview | null>(null);
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [role, setRole] = useState<
     import("@/features/master/clients/services").NeroxaPlatformRole | null
@@ -350,6 +359,26 @@ function MasterCommercialPage() {
       setSaving(null);
     }
   };
+  const handleReviewPromissaoContract = async (proposal: CommercialProposal) => {
+    if (!canPerform(role, "manageCommercial")) return;
+    setSaving(proposal.id);
+    setError(null);
+    try {
+      const { data, error } = await supabase.auth.getSession();
+      if (error || !data.session) throw new Error("Sessão comercial indisponível.");
+      setContractReview(
+        await promissaoContractReview({
+          data: { proposalId: proposal.id, clientId: proposal.client_id },
+          headers: { Authorization: "Bearer " + data.session.access_token },
+        }),
+      );
+    } catch {
+      setError("Revisão contratual indisponível.");
+    } finally {
+      setSaving(null);
+    }
+  };
+
   const handleCreateContract = async (proposalId: string) => {
     if (!canPerform(role, "manageCommercial")) return;
     const proposal = proposals.find((p) => p.id === proposalId);
@@ -445,6 +474,35 @@ function MasterCommercialPage() {
 
   return (
     <MasterShell>
+      <Dialog
+        open={contractReview !== null}
+        onOpenChange={(open) => !open && setContractReview(null)}
+      >
+        <DialogContent>
+          <div className="space-y-2">
+            <DialogTitle>Conferência de termos da Promissão</DialogTitle>
+            <DialogDescription>
+              Proposta aceita. Confira estes termos antes de preparar o instrumento contratual.
+            </DialogDescription>
+          </div>
+          {contractReview && (
+            <div className="space-y-3 text-sm">
+              <p>Implantação de R$ 149,90 na entrega documentada.</p>
+              <p>Mensalidade de R$ 99,90 após aceite operacional expresso.</p>
+              <ul className="list-disc pl-5">
+                {SCOPE_MODULES.filter((module) => contractReview.scope.includes(module.key)).map(
+                  (module) => (
+                    <li key={module.key}>{module.label}</li>
+                  ),
+                )}
+              </ul>
+              <p className="break-all text-muted-foreground">
+                SHA-256 dos termos aceitos {contractReview.accepted_document_sha256}
+              </p>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
       <div className="mx-auto min-w-0 max-w-[1500px] space-y-5 overflow-x-hidden px-3 py-4 sm:px-6 sm:py-5">
         <section className="w-full min-w-0 rounded-2xl border border-border bg-card p-4 shadow-soft sm:p-5">
           <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -864,6 +922,18 @@ function MasterCommercialPage() {
                             onClick={() => void handleProposalStatus(proposal.id, "ACCEPTED")}
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                      {proposal.status === "ACCEPTED" &&
+                        isPersonalized(proposal) &&
+                        canPerform(role, "manageCommercial") && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={saving === proposal.id}
+                            onClick={() => void handleReviewPromissaoContract(proposal)}
+                          >
+                            Conferir termos para contrato
                           </Button>
                         )}
                       {proposal.status === "ACCEPTED" &&
