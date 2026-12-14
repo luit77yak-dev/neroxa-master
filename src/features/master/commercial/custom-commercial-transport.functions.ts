@@ -8,8 +8,6 @@ import {
   commercialPayload,
   instrumentRegistrationSchema,
   resolveProposalStageId,
-  verifyProposalStageDraftReceipt,
-  verifyProposalStageSentReceipt,
   validateInstrumentRegistration,
   verifiedRegistrationReceipt,
   verifiedCommercialClaims,
@@ -44,6 +42,25 @@ export const customCommercialAction = createServerFn({ method: "POST" })
     ) {
       throw new Error("Autenticação multifator necessária.");
     }
+    if (data.action === "create_proposal_draft" || data.action === "send_proposal") {
+      try {
+        const { executePrivateProposalAction } = await import("./proposal-private-transport");
+        const { privateProposalQuery } = await import("./proposal-private-driver.server");
+        return (await executePrivateProposalAction(
+          request,
+          data,
+          claims,
+          process.env,
+          privateProposalQuery,
+        )) as Json;
+      } catch {
+        // Never expose DB errors, connection strings, claims or credentials.
+        // No legacy fallback and no implicit retry after an ambiguous response.
+        throw new Error("Operação não confirmada. Confira o estado antes de repetir.");
+      }
+    }
+    // The owner channel stays on its separately gated path. It is NOT approved
+    // by the operator transport lab and must remain disabled in this release.
     const payload = commercialPayload(data);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: result, error } = await supabaseAdmin.rpc(
@@ -57,12 +74,6 @@ export const customCommercialAction = createServerFn({ method: "POST" })
     );
     if (error || result == null)
       throw new Error("Operação comercial não autorizada ou indisponível.");
-    if (data.action === "create_proposal_draft") {
-      return verifyProposalStageDraftReceipt(result, data.clientId, proposalId) as Json;
-    }
-    if (data.action === "send_proposal") {
-      return verifyProposalStageSentReceipt(result, proposalId) as Json;
-    }
     return result as Json;
   });
 

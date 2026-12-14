@@ -1,0 +1,24 @@
+# Promissao private staff transport — HOLD
+
+Base d0032e7f13fc3b458a4e54d295d47f1d307d376c. The SQL candidate and its R5
+witnesses are unchanged. Transport fixture evidence: custody run 49208347888,
+commit b7fcca0d54f1a64bfe625940a6c950518dd47651, artifact 16714888543.
+
+This candidate changes only staff draft and send transport in Master. It uses
+the server-verified identity and a request-scoped Hyperdrive binding
+NEROXA_PROMISSAO_DB, not a global pg pool. The binding must be separately
+authorized, dedicated to the restricted login, cache disabled, TLS origin
+verify-full, with nodejs_compat and no public previews. No binding or secret
+is created here. All runtime flags remain disabled. Lease start/expiry are
+integer Unix seconds; operator/session/organization/proposal are exact IDs.
+
+The lockfile must be regenerated using npm before CI; pg 8.16.3 (lab version)
+and @types/pg 8.15.5 are exact pins. Review the lockfile diff and run the
+existing CI; no merge/deploy. A Workers runtime binding test remains required.
+The owner review/decision channel remains closed and is not covered by the
+staff transport. SENT is not confirmation of customer delivery. No billing,
+contracts, subscription or provisioning.
+
+Production ACL preimage and legacy consumers, reversible transport opening,
+real TLS and separately approved live readback remain mandatory. The
+composite R5 legacy coverage has not been approved by an independent reviewer.
