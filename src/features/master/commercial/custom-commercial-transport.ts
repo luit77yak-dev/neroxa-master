@@ -261,6 +261,32 @@ export function verifySignatureReceipt(raw: unknown) {
   return signatureReceiptSchema.parse(raw);
 }
 
+export const promissaoProposalNotes =
+  "Implantação na entrega; mensalidade somente após aceite operacional expresso. Escopo sujeito ao aceite operacional. Não inclui integração automática iFood nem atendimento por voz.";
+
+const agreedPromissaoScope = [
+  "assist_textual",
+  "catalogo",
+  "central",
+  "clientes",
+  "cozinha",
+  "historico",
+  "loja",
+  "pdv",
+  "registro_externo",
+  "suporte",
+  "tv",
+] as const;
+
+export const promissaoProposalScopeSchema = z
+  .array(z.enum(agreedPromissaoScope))
+  .refine(
+    (items) =>
+      items.length === agreedPromissaoScope.length &&
+      items.every((item, index) => item === agreedPromissaoScope[index]),
+    "Escopo da proposta diverge da autorização.",
+  );
+
 const proposalStageDraftReceiptSchema = z
   .object({
     id: z.string().uuid(),
@@ -270,7 +296,7 @@ const proposalStageDraftReceiptSchema = z
     recurring_value: z.literal(99.9),
     setup_value: z.literal(149.9),
     currency: z.literal("BRL"),
-    scope: z.array(z.string()).min(1),
+    scope: promissaoProposalScopeSchema,
     proposal_sent: z.literal(false),
     billing_started: z.literal(false),
   })

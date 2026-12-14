@@ -15,7 +15,7 @@ import { OperationalReview } from "./OperationalReview";
 import { TrainingEntry } from "./TrainingEntry";
 import { prepareRegisteredContractCopy } from "./registered-contract-copy";
 import { CommercialMfa, commercialMfaSession } from "./CommercialMfa";
-import { proposalRecoveryPath } from "./proposal-recovery";
+import { proposalRecoveryId, proposalRecoveryPath } from "./proposal-recovery";
 import { proposalOwnerOrigin } from "./proposal-owner-surface";
 
 const termsSchema = z.object({
@@ -64,7 +64,8 @@ export function CustomCommercialEntry({
   legacy: ReactNode;
 }) {
   const [query, setQuery] = useState<{
-    id: string | null;
+    id: string | null | undefined;
+    ownerHost: boolean;
     provider: boolean;
     operational: boolean;
     training: boolean;
@@ -72,16 +73,18 @@ export function CustomCommercialEntry({
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setQuery({
-      id: params.get("customId"),
+      id: proposalRecoveryId(window.location.search),
+      ownerHost: window.location.origin === proposalOwnerOrigin,
       provider: params.get("review") === "provider",
       operational: params.get("review") === "operational",
       training: params.get("review") === "training",
     });
   }, []);
   if (!query) return <main className="p-6 text-sm">Carregando...</main>;
-  if (query.id === null) return legacy;
-  if (!z.string().uuid().safeParse(query.id).success) {
-    return <main className="p-6">Link comercial inválido.</main>;
+  if (query.id === undefined) return legacy;
+  if (query.id === null) return <main className="p-6">Link comercial inválido.</main>;
+  if (kind === "proposal" && !query.ownerHost) {
+    return <main className="p-6">Abra o link da proposta no portal do proprietário.</main>;
   }
   if (kind === "contract" && query.training) {
     return <TrainingEntry key={query.id} id={query.id} />;

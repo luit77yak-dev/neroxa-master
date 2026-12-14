@@ -59,10 +59,15 @@ export const customCommercialAction = createServerFn({ method: "POST" })
       }
     }
     try {
-      const { executePrivateOwnerProposalAction } = await import("./proposal-private-owner-transport");
+      const { executePrivateOwnerProposalAction } =
+        await import("./proposal-private-owner-transport");
       const { privateOwnerProposalQuery } = await import("./proposal-private-driver.server");
       return (await executePrivateOwnerProposalAction(
-        request, data, claims, process.env, privateOwnerProposalQuery,
+        request,
+        data,
+        claims,
+        process.env,
+        privateOwnerProposalQuery,
       )) as Json;
     } catch {
       throw new Error("Operação não confirmada. Confira o estado antes de repetir.");
