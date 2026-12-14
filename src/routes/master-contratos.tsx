@@ -1,6 +1,4 @@
 import { mayUseLegacyAction, reviewScope } from "@/features/master/commercial/contract-scope";
-import { callCustomCommercial } from "@/features/master/commercial/custom-commercial-client";
-import { InstrumentRegistration } from "@/features/master/commercial/InstrumentRegistration";
 import { ContractV1Preview } from "@/features/master/commercial/ContractV1Preview";
 import { reviewSignatureDisplay } from "@/features/master/commercial/signature-display";
 import { useEffect, useMemo, useState } from "react";
@@ -155,21 +153,13 @@ function MasterContractsPage() {
   };
 
   const send = async (contract: CommercialContract) => {
+    if (!mayUseLegacyAction(contract)) return;
     setSaving(contract.id);
     setError(null);
     try {
-      const scope = reviewScope(contract);
-      if (scope.kind === "invalid") throw new Error("Escopo personalizado inválido.");
-      let link: string | null;
-      if (scope.kind === "custom") {
-        await callCustomCommercial({ action: "issue_contract", id: contract.id });
-        link =
-          window.location.origin + "/assinar-contrato?customId=" + encodeURIComponent(contract.id);
-      } else {
-        await sendContractForSignature(contract.id);
-        const token = contract.public_signature_token;
-        link = token ? window.location.origin + "/assinar-contrato?token=" + token : null;
-      }
+      await sendContractForSignature(contract.id);
+      const token = contract.public_signature_token;
+      const link = token ? window.location.origin + "/assinar-contrato?token=" + token : null;
       setShareLink(link);
       setShareContractId(contract.id);
       if (link) await navigator.clipboard?.writeText(link).catch(() => undefined);
@@ -186,7 +176,7 @@ function MasterContractsPage() {
   };
 
   const signAsNeroxa = async () => {
-    if (!signing) return;
+    if (!signing || !mayUseLegacyAction(signing)) return;
     setSaving(signing.id);
     setError(null);
     try {
@@ -265,9 +255,12 @@ function MasterContractsPage() {
                 const displayedSignature = signature.inconsistent
                   ? "Requer conferência"
                   : signatureLabel(contract.signature_status);
-                const canSend =
+                const legacyActions = mayUseLegacyAction(contract);
+                const canReviewDraft =
                   contract.status === "DRAFT" && contract.signature_status === "NOT_SENT";
+                const canSend = legacyActions && canReviewDraft;
                 const canSign =
+                  legacyActions &&
                   contract.status === "DRAFT" && contract.signature_status === "PENDING_NEROXA";
                 const canActivate =
                   contract.status === "DRAFT" &&
@@ -317,8 +310,7 @@ function MasterContractsPage() {
                             )}
                             Detalhes
                           </Button>
-                          {contract.status === "DRAFT" &&
-                            contract.signature_status === "NOT_SENT" && (
+                          {canSend && (
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -352,13 +344,6 @@ function MasterContractsPage() {
                               className="w-full sm:w-auto"
                               disabled={saving === contract.id}
                               onClick={() => {
-                                if (!mayUseLegacyAction(contract)) {
-                                  window.location.assign(
-                                    "/assinar-contrato?review=provider&customId=" +
-                                      encodeURIComponent(contract.id),
-                                  );
-                                  return;
-                                }
                                 setSigner({
                                   name:
                                     contract.neroxa_signer_name ||
@@ -404,7 +389,7 @@ function MasterContractsPage() {
                               Ativar
                             </Button>
                           )}
-                          {contract.status === "ACTIVE" && (
+                          {legacyActions && contract.status === "ACTIVE" && (
                             <Button
                               variant="outline"
                               size="sm"
@@ -426,7 +411,7 @@ function MasterContractsPage() {
                               Suspender
                             </Button>
                           )}
-                          {["ACTIVE", "SUSPENDED"].includes(contract.status) && (
+                          {legacyActions && ["ACTIVE", "SUSPENDED"].includes(contract.status) && (
                             <Button
                               variant="outline"
                               size="sm"
@@ -454,7 +439,7 @@ function MasterContractsPage() {
                     </div>
 
                     {selectedId === contract.id &&
-                      canSend &&
+                      canReviewDraft &&
                       canPerform(role, "manageCommercial") && (
                         <ContractV1Preview
                           key={contract.id + ":" + contract.version}
@@ -464,16 +449,11 @@ function MasterContractsPage() {
                         />
                       )}
 
-                    {selectedId === contract.id &&
-                      canSend &&
-                      canPerform(role, "manageCommercial") &&
-                      reviewScope(contract).kind === "custom" && (
-                        <InstrumentRegistration
-                          key={contract.id + ":" + contract.version}
-                          id={contract.id}
-                          version={contract.version}
-                        />
-                      )}
+                    {selectedId === contract.id && !legacyActions && (
+                      <p className="mt-3 text-sm text-muted-foreground">
+                        Ações do contrato personalizado aguardam liberação específica.
+                      </p>
+                    )}
 
                     {shareLink && shareContractId === contract.id && (
                       <div className="mt-4 rounded-xl border border-primary/20 bg-primary/5 p-4">

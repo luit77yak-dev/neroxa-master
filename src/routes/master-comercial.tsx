@@ -116,6 +116,9 @@ function MasterCommercialPage() {
     customScope: [] as ScopeKey[],
   });
   const [creatingProposal, setCreatingProposal] = useState(false);
+  const [authorizedDraft, setAuthorizedDraft] = useState<ReturnType<
+    typeof verifyProposalStageDraftReceipt
+  > | null>(null);
   const [shareLink, setShareLink] = useState<string | null>(null);
   const [shareProposalId, setShareProposalId] = useState<string | null>(null);
   const [proposalStatusFilter, setProposalStatusFilter] = useState<
@@ -181,6 +184,7 @@ function MasterCommercialPage() {
     try {
       const result = await callCustomCommercial({ action: "create_proposal_draft", clientId });
       const receipt = verifyProposalStageDraftReceipt(result, clientId);
+      setAuthorizedDraft(receipt);
       setExpandedProposalId(receipt.id);
       setProposalStatusFilter("ALL");
       setShowNewProposal(false);
@@ -244,39 +248,69 @@ function MasterCommercialPage() {
     }
   };
 
+  const showProposalLink = async (proposalId: string, link: string) => {
+    setShareLink(link);
+    setShareProposalId(proposalId);
+    try {
+      await navigator.clipboard?.writeText(link);
+    } catch {
+      // Keep the confirmed link on screen for manual copy.
+    }
+  };
+
+  const confirmAuthorizedSend = async (proposalId: string) => {
+    const result = await callCustomCommercial({ id: proposalId, action: "send_proposal" });
+    verifyProposalStageSentReceipt(result, proposalId);
+    await showProposalLink(proposalId, proposalOwnerOrigin + proposalAccessPath(proposalId));
+  };
+
   const handleShareProposal = async (proposal: CommercialProposal) => {
-    if (!canPerform(role, "manageCommercial")) return;
+    if (!canPerform(role, "manageCommercial") || saving) return;
+    setSaving(proposal.id);
     setError(null);
     try {
       const scope = reviewScope(proposal);
-      const custom = plans.some(
-        (plan) => plan.id === proposal.plan_id && plan.slug === CUSTOM_FOOD_PLAN_SLUG,
-      );
-      if (scope.kind === "invalid" || (custom && scope.kind !== "custom")) {
+      if (scope.kind === "invalid" || (isPersonalized(proposal) && scope.kind !== "custom")) {
         throw new Error("Escopo personalizado indisponível para envio.");
       }
       if (scope.kind === "custom") {
-        const receipt = await callCustomCommercial({ id: proposal.id, action: "send_proposal" });
-        verifyProposalStageSentReceipt(receipt, proposal.id);
-      } else if (proposal.status === "DRAFT") {
-        await updateProposalStatus(proposal.id, "SENT");
-      }
-      const link =
-        scope.kind === "custom"
-          ? proposalOwnerOrigin + proposalAccessPath(proposal.id)
-          : window.location.origin + "/proposta-publica?token=" + proposal.public_token;
-      setShareLink(link);
-      setShareProposalId(proposal.id);
-      try {
-        await navigator.clipboard?.writeText(link);
-      } catch {
-        // O link continua disponível para cópia manual em navegadores que bloqueiam clipboard.
+        await confirmAuthorizedSend(proposal.id);
+      } else {
+        if (proposal.status === "DRAFT") await updateProposalStatus(proposal.id, "SENT");
+        await showProposalLink(
+          proposal.id,
+          window.location.origin + "/proposta-publica?token=" + proposal.public_token,
+        );
       }
       await load();
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "Não foi possível preparar o link da proposta.",
       );
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const scopedDraftClient = contextOrganizationId ?? contextClientId;
+  const visibleAuthorizedDraft =
+    authorizedDraft && (!scopedDraftClient || authorizedDraft.client_id === scopedDraftClient)
+      ? authorizedDraft
+      : null;
+
+  const handleShareAuthorizedDraft = async () => {
+    if (!canPerform(role, "manageCommercial") || !visibleAuthorizedDraft || saving) return;
+    setSaving(visibleAuthorizedDraft.id);
+    setError(null);
+    try {
+      await confirmAuthorizedSend(visibleAuthorizedDraft.id);
+      await load();
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Não foi possível confirmar o envio da proposta.",
+      );
+    } finally {
+      setSaving(null);
     }
   };
 
@@ -303,6 +337,8 @@ function MasterCommercialPage() {
     status: "DRAFT" | "ACTIVE" | "SUSPENDED" | "TERMINATED" | "EXPIRED",
   ) => {
     if (!canPerform(role, "manageCommercial")) return;
+    const contract = contracts.find((row) => row.id === id);
+    if (!contract || !mayUseLegacyAction(contract)) return;
     setSaving(id);
     setError(null);
     try {
@@ -331,7 +367,7 @@ function MasterCommercialPage() {
   };
 
   const startEditContract = (contract: CommercialContract) => {
-    if (contract.status !== "DRAFT" || !canPerform(role, "manageCommercial")) return;
+    if (contract.status !== "DRAFT" || !mayUseLegacyAction(contract) || !canPerform(role, "manageCommercial")) return;
     setEditingContractId(contract.id);
     setContractDraft({ title: contract.title, contractNumber: contract.contract_number ?? "" });
     setError(null);
@@ -678,6 +714,32 @@ function MasterCommercialPage() {
           <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</Card>
         )}
 
+        {visibleAuthorizedDraft &&
+          canPerform(role, "manageCommercial") &&
+          !recentProposals.some((proposal) => proposal.id === visibleAuthorizedDraft.id) && (
+            <Card className="space-y-3 p-4">
+              <p className="font-semibold">Proposta autorizada · Promissão</p>
+              <p className="text-sm">
+                Rascunho confirmado · R$ 149,90 na entrega · R$ 99,90 após aceite operacional expresso.
+              </p>
+              {shareLink && shareProposalId === visibleAuthorizedDraft.id ? (
+                <div className="space-y-2">
+                  <p className="text-sm">Envio registrado. Compartilhe o link pelo canal autorizado.</p>
+                  <input
+                    aria-label="Link da proposta da Promissão"
+                    className="w-full rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm"
+                    readOnly
+                    value={shareLink}
+                  />
+                </div>
+              ) : (
+                <Button variant="outline" disabled={saving !== null} onClick={() => void handleShareAuthorizedDraft()}>
+                  Registrar envio e preparar link
+                </Button>
+              )}
+            </Card>
+          )}
+
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Metric
             icon={FileText}
@@ -695,7 +757,7 @@ function MasterCommercialPage() {
             icon={CheckCircle2}
             label="Aceitas"
             value={metrics.acceptedProposals}
-            hint="Prontas para contrato"
+            hint="Aceite da proposta registrado"
           />
           <Metric
             icon={FileCheck2}
@@ -771,7 +833,7 @@ function MasterCommercialPage() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          title="Enviar proposta"
+                          title="Registrar envio e preparar link"
                           disabled={saving === proposal.id}
                           onClick={() => void handleShareProposal(proposal)}
                         >
@@ -783,6 +845,7 @@ function MasterCommercialPage() {
                           variant="ghost"
                           size="icon"
                           title="Copiar link"
+                          disabled={saving === proposal.id}
                           onClick={() => void handleShareProposal(proposal)}
                         >
                           <Send className="h-3.5 w-3.5" />
@@ -897,7 +960,7 @@ function MasterCommercialPage() {
                       <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-foreground">
-                            Link da proposta preparado
+                            Link da proposta preparado para compartilhar
                           </p>
                           <p className="mt-1 text-xs leading-5 text-muted-foreground">
                             Compartilhe o link com o cliente. A proposta personalizada exige acesso
@@ -1053,7 +1116,7 @@ function MasterCommercialPage() {
                       >
                         {CONTRACT_STATUS_LABELS[contract.status]}
                       </span>
-                      {contract.status === "DRAFT" && (
+                      {contract.status === "DRAFT" && mayUseLegacyAction(contract) && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -1075,7 +1138,7 @@ function MasterCommercialPage() {
                           <Play className="h-3.5 w-3.5" />
                         </Button>
                       )}
-                      {contract.status === "ACTIVE" && (
+                      {mayUseLegacyAction(contract) && contract.status === "ACTIVE" && (
                         <Button
                           variant="ghost"
                           size="icon"
@@ -1086,7 +1149,7 @@ function MasterCommercialPage() {
                           <Pause className="h-3.5 w-3.5" />
                         </Button>
                       )}
-                      {["DRAFT", "ACTIVE", "SUSPENDED"].includes(contract.status) && (
+                      {mayUseLegacyAction(contract) && ["DRAFT", "ACTIVE", "SUSPENDED"].includes(contract.status) && (
                         <Button
                           variant="outline"
                           size="sm"

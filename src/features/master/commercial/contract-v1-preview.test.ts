@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderContractV1Draft } from "./contract-v1-preview";
+import { promissaoProposalNotes } from "./custom-commercial-transport";
 
 const terms = {
   client_id: "org-a",
@@ -63,7 +64,7 @@ describe("V1 internal contract preview", () => {
 
 describe("V1.1 deferred commercial draft", () => {
   const scope = { custom_scope: ["catalogo", "central", "pdv"], custom_scope_version: 1 };
-  const accepted = { ...proposal, ...scope, recurring_value: 99.9 };
+  const accepted = { ...proposal, ...scope, recurring_value: 99.9, notes: promissaoProposalNotes };
   const draft = { ...contract, ...scope, recurring_value: 99.9 };
 
   it("preserves negotiated modules and never bundles the first monthly charge", () => {
@@ -73,9 +74,19 @@ describe("V1.1 deferred commercial draft", () => {
     expect(html).toContain("Catálogo editável");
     expect(html).toContain("Mensalidade somente após aceite operacional");
     expect(html).toContain("confirmação expressa documentada");
+    expect(html).toContain("Vencimento inicial: implantação na entrega documentada");
+    expect(html).toContain("aceite operacional expresso e documentado");
+    expect(html).not.toContain("vencimento a definir");
     expect(html).not.toContain("249,80");
     expect(html).not.toContain("Na ausência de manifestação");
     expect(html).not.toContain("primeiro pagamento será uma cobrança única");
+  });
+
+  it("does not infer delivery terms for another deferred agreement", () => {
+    const html = renderContractV1Draft(draft, { ...accepted, notes: "Outro acordo" }, client);
+    expect(html).toContain("vencimento a definir");
+    expect(html).not.toContain("Vencimento inicial: implantação na entrega documentada");
+    expect(html).not.toContain("249,80");
   });
 
   it("rejects missing or divergent scope", () => {

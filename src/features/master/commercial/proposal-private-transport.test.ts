@@ -106,7 +106,7 @@ describe("Promissao private staff transport", () => {
       recurring_value: 99.9,
       setup_value: 149.9,
       currency: "BRL",
-      scope: ["central"],
+      scope: ["assist_textual", "catalogo", "central", "clientes", "cozinha", "historico", "loja", "pdv", "registro_externo", "suporte", "tv"],
       proposal_sent: false,
       billing_started: false,
     };

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   commercialPayload,
+  promissaoProposalNotes,
+  promissaoProposalScopeSchema,
   resolveProposalStageId,
   type commercialActionSchema,
   type verifiedCommercialClaims,
@@ -20,10 +22,6 @@ const scopeSchema = z.object({
   startsAt: epoch,
   expiresAt: epoch,
 });
-const agreedScope = [
-  "assist_textual", "catalogo", "central", "clientes", "cozinha", "historico",
-  "loja", "pdv", "registro_externo", "suporte", "tv",
-] as const;
 const documentSchema = z.object({
   id: z.string().uuid(),
   client_id: z.string().uuid(),
@@ -31,7 +29,7 @@ const documentSchema = z.object({
   system_id: z.string().uuid(),
   version: z.literal(1),
   title: z.literal("Promissão — Food Personalizado"),
-  notes: z.literal("Implantação na entrega; mensalidade somente após aceite operacional expresso. Escopo sujeito ao aceite operacional. Não inclui integração automática iFood nem atendimento por voz."),
+  notes: z.literal(promissaoProposalNotes),
   valid_until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   commercial_model: z.literal("SUBSCRIPTION"),
   period: z.literal("MONTHLY"),
@@ -39,9 +37,7 @@ const documentSchema = z.object({
   recurring: z.literal(99.9),
   setup: z.literal(149.9),
   maintenance: z.null(),
-  scope: z.array(z.enum(agreedScope)).refine(
-    (items) => items.length === agreedScope.length && items.every((item, i) => item === agreedScope[i]),
-  ),
+  scope: promissaoProposalScopeSchema,
   scope_version: z.literal(1),
   recurring_start: z.literal("AFTER_DOCUMENTED_OPERATIONAL_ACCEPTANCE"),
   setup_charge: z.literal("SEPARATE_AS_SIGNED"),

@@ -1,7 +1,8 @@
 import { prepareDocumentDraftAmounts } from "./contract-draft-amounts";
 import { CONTRACT_V11_FOOD, CONTRACT_V11_TERMS } from "./contract-v11-terms";
 import { reviewScope } from "./contract-scope";
-import type { CommercialContract } from "./types";
+import type { CommercialContract, CommercialProposal } from "./types";
+import { promissaoProposalNotes } from "./custom-commercial-transport";
 
 const PENDING = "[PENDENTE]";
 const money = (cents: number) =>
@@ -58,16 +59,22 @@ footer { margin-top: 16px; border-top: 2px solid #087a33; padding-top: 7px; colo
 `;
 
 // V1.1 clauses remain a legal-review candidate. Replace only incompatible deferred terms.
-function documentClause(value: string, deferred: boolean) {
+function documentClause(value: string, deferred: boolean, setupAtDelivery: boolean) {
   if (!deferred) return value;
   if (value.startsWith("3.1.")) {
-    return "3.1. A implantação e o treinamento dependem da formalização e dos requisitos do Anexo A. O vencimento da implantação única será definido expressamente. Não se exige pagamento antecipado da mensalidade.";
+    const setup = setupAtDelivery
+      ? "A implantação única é devida na entrega documentada do sistema."
+      : "O vencimento da implantação única será definido expressamente.";
+    return `3.1. A implantação e o treinamento dependem da formalização e dos requisitos do Anexo A. ${setup} Não se exige pagamento antecipado da mensalidade.`;
   }
   if (value.startsWith("3.2.")) {
     return "3.2. O aceite operacional exige teste efetivo e confirmação expressa documentada da CONTRATANTE após a entrega do escopo. Silêncio, assinatura contratual ou treinamento não constituem aceite operacional. Divergências devem ser tratadas antes do aceite.";
   }
   if (value.startsWith("4.1.")) {
-    return "4.1. A implantação tem valor único indicado no Anexo A. A primeira mensalidade somente se torna exigível após aceite operacional documentado, conforme vencimento acordado. Não há mensalidade antecipada, nem cobrança conjunta obrigatória antes do aceite.";
+    const setup = setupAtDelivery
+      ? "A implantação tem valor único indicado no Anexo A e é devida na entrega documentada do sistema."
+      : "A implantação tem valor único indicado no Anexo A.";
+    return `4.1. ${setup} A primeira mensalidade somente se torna exigível após aceite operacional expresso e documentado, conforme vencimento acordado. Não há mensalidade antecipada, nem cobrança conjunta obrigatória antes do aceite.`;
   }
   if (value.startsWith("6.1.")) {
     return "6.1. O contrato vigora desde a assinatura, por prazo indeterminado, sem fidelidade mínima ou multa de cancelamento. O aviso de cancelamento será definido no Anexo A; não autoriza mensalidade anterior ao aceite operacional nem cobrança de serviços não prestados.";
@@ -79,17 +86,24 @@ function documentClause(value: string, deferred: boolean) {
 export function renderContractV1Draft(
   contract: Parameters<typeof prepareDocumentDraftAmounts>[0] &
     Pick<CommercialContract, "title" | "contract_number">,
-  proposal: Parameters<typeof prepareDocumentDraftAmounts>[1],
+  proposal: Parameters<typeof prepareDocumentDraftAmounts>[1] & Partial<Pick<CommercialProposal, "notes">>,
   client: { id: string; legal_name: string | null; trade_name: string | null },
 ) {
   const amounts = prepareDocumentDraftAmounts(contract, proposal);
   const scope = reviewScope(contract);
   const deferred = amounts.mode === "DEFERRED";
+  const setupAtDelivery =
+    deferred &&
+    amounts.setupCents === 14990 &&
+    amounts.monthlyCents === 9990 &&
+    proposal.notes === promissaoProposalNotes;
   const scopeText =
     scope.kind === "custom" ? scope.labels.join("; ") : "Conforme anexo validado [PENDENTE]";
   const firstPayment =
     amounts.firstPaymentCents === null
-      ? "Implantação única; vencimento a definir. Mensalidade somente após aceite operacional."
+      ? setupAtDelivery
+        ? "Implantação única na entrega documentada. Mensalidade somente após aceite operacional expresso."
+        : "Implantação única; vencimento a definir. Mensalidade somente após aceite operacional expresso."
       : money(amounts.firstPaymentCents);
   if (client.id !== contract.client_id) throw new Error("Cliente divergente do contrato.");
   const title = contract.title.trim() || PENDING;
@@ -119,7 +133,7 @@ export function renderContractV1Draft(
           "Valores registrados na proposta aceita. A tabela de referência dos três planos do modelo original não é uma oferta adicional; apenas os valores e o plano efetivamente contratados vinculam as partes.",
         ) +
         paragraph(
-          `Meio de pagamento: ${PENDING} | Vencimento inicial: ${PENDING} | Vencimentos seguintes: dia ${PENDING} | Prazo de implantação após requisitos completos: ${PENDING} dias úteis.`,
+          `Meio de pagamento: ${PENDING} | Vencimento inicial: ${setupAtDelivery ? "implantação na entrega documentada" : PENDING} | Vencimentos seguintes: dia ${PENDING} | Prazo de implantação após requisitos completos: ${PENDING} dias úteis.`,
         ) +
         paragraph(
           `Recursos: ${scopeText}. Limites, integrações e exclusões: preencher Anexo B. Domínio e custos externos: ${PENDING}. Canal de suporte: ${PENDING}. Horário de atendimento: ${PENDING}, horário de Brasília. Política de backup e retenção: ${PENDING}. Contato de privacidade: ${PENDING}.`,
@@ -135,7 +149,7 @@ export function renderContractV1Draft(
         part.sections
           .map((section) => {
             const paragraphs = section.paragraphs.map((value) =>
-              paragraph(documentClause(value, deferred)),
+              paragraph(documentClause(value, deferred, setupAtDelivery)),
             );
             return heading(section.title) + paragraphs.join("");
           })
