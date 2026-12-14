@@ -106,7 +106,19 @@ describe("Promissao private staff transport", () => {
       recurring_value: 99.9,
       setup_value: 149.9,
       currency: "BRL",
-      scope: ["assist_textual", "catalogo", "central", "clientes", "cozinha", "historico", "loja", "pdv", "registro_externo", "suporte", "tv"],
+      scope: [
+        "assist_textual",
+        "catalogo",
+        "central",
+        "clientes",
+        "cozinha",
+        "historico",
+        "loja",
+        "pdv",
+        "registro_externo",
+        "suporte",
+        "tv",
+      ],
       proposal_sent: false,
       billing_started: false,
     };
@@ -164,7 +176,9 @@ describe("Nitro request runtime binding", () => {
       "fixture-a",
       "fixture-b",
     ]);
-    expect(() => withProposalRequestBinding(new Request(request.url), proposalConnectionString)).toThrow();
+    expect(() =>
+      withProposalRequestBinding(new Request(request.url), proposalConnectionString),
+    ).toThrow();
     expect(() => proposalConnectionString()).toThrow();
   });
 });

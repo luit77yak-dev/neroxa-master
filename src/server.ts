@@ -65,7 +65,9 @@ export default {
 
     try {
       const handler = await getServerEntry();
-      const response = await withProposalRequestBinding(request, () => handler.fetch(request, env, ctx));
+      const response = await withProposalRequestBinding(request, () =>
+        handler.fetch(request, env, ctx),
+      );
       const normalized = await normalizeCatastrophicSsrResponse(response);
       if (!ownerHost) return normalized;
       const headers = new Headers(normalized.headers);

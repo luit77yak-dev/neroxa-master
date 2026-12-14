@@ -1,5 +1,8 @@
 // Local runtime harness only. Not included in the Master application bundle.
-import { withProposalBinding, proposalConnectionString } from "../../src/features/master/commercial/proposal-private-binding.server";
+import {
+  withProposalBinding,
+  proposalConnectionString,
+} from "../../src/features/master/commercial/proposal-private-binding.server";
 import { privateProposalQuery } from "../../src/features/master/commercial/proposal-private-driver.server";
 import { executePrivateProposalAction } from "../../src/features/master/commercial/proposal-private-transport";
 import { verifiedCommercialClaims } from "../../src/features/master/commercial/custom-commercial-transport";

@@ -13,7 +13,11 @@ type Input = z.infer<typeof commercialActionSchema>;
 type Claims = ReturnType<typeof verifiedCommercialClaims>;
 type Query = (sql: string, values: string[]) => Promise<{ rows: { receipt: unknown }[] }>;
 
-const epoch = z.string().regex(/^[0-9]{1,12}$/).transform(Number).pipe(z.number().int().positive());
+const epoch = z
+  .string()
+  .regex(/^[0-9]{1,12}$/)
+  .transform(Number)
+  .pipe(z.number().int().positive());
 const scopeSchema = z.object({
   owner: z.string().uuid(),
   session: z.string().uuid(),
@@ -22,26 +26,28 @@ const scopeSchema = z.object({
   startsAt: epoch,
   expiresAt: epoch,
 });
-const documentSchema = z.object({
-  id: z.string().uuid(),
-  client_id: z.string().uuid(),
-  plan_id: z.string().uuid(),
-  system_id: z.string().uuid(),
-  version: z.literal(1),
-  title: z.literal("Promissão — Food Personalizado"),
-  notes: z.literal(promissaoProposalNotes),
-  valid_until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  commercial_model: z.literal("SUBSCRIPTION"),
-  period: z.literal("MONTHLY"),
-  currency: z.literal("BRL"),
-  recurring: z.literal(99.9),
-  setup: z.literal(149.9),
-  maintenance: z.null(),
-  scope: promissaoProposalScopeSchema,
-  scope_version: z.literal(1),
-  recurring_start: z.literal("AFTER_DOCUMENTED_OPERATIONAL_ACCEPTANCE"),
-  setup_charge: z.literal("SEPARATE_AS_SIGNED"),
-}).strict();
+const documentSchema = z
+  .object({
+    id: z.string().uuid(),
+    client_id: z.string().uuid(),
+    plan_id: z.string().uuid(),
+    system_id: z.string().uuid(),
+    version: z.literal(1),
+    title: z.literal("Promissão — Food Personalizado"),
+    notes: z.literal(promissaoProposalNotes),
+    valid_until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    commercial_model: z.literal("SUBSCRIPTION"),
+    period: z.literal("MONTHLY"),
+    currency: z.literal("BRL"),
+    recurring: z.literal(99.9),
+    setup: z.literal(149.9),
+    maintenance: z.null(),
+    scope: promissaoProposalScopeSchema,
+    scope_version: z.literal(1),
+    recurring_start: z.literal("AFTER_DOCUMENTED_OPERATIONAL_ACCEPTANCE"),
+    setup_charge: z.literal("SEPARATE_AS_SIGNED"),
+  })
+  .strict();
 const decisionReceipt = z.object({ ok: z.literal(true) }).strict();
 
 function document(raw: unknown, pid: string, org: string) {
@@ -75,30 +81,43 @@ export async function executePrivateOwnerProposalAction(
       enabled: env.NEROXA_OWNER_PROPOSAL_ENABLED === "true",
       actionPath: env.NEROXA_OWNER_PROPOSAL_ACTION_PATH,
     }) ||
-    !scope.success || !Number.isSafeInteger(now) ||
-    now < scope.data.startsAt || now >= scope.data.expiresAt ||
+    !scope.success ||
+    !Number.isSafeInteger(now) ||
+    now < scope.data.startsAt ||
+    now >= scope.data.expiresAt ||
     scope.data.expiresAt - scope.data.startsAt > 86400 ||
-    claims.exp <= now || !Number.isSafeInteger(claims.exp) ||
-    claims.role !== "authenticated" || claims.aud !== "authenticated" ||
+    claims.exp <= now ||
+    !Number.isSafeInteger(claims.exp) ||
+    claims.role !== "authenticated" ||
+    claims.aud !== "authenticated" ||
     claims.iss !== "https://iefaoaqzltvpfabyeelj.supabase.co/auth/v1" ||
     (claims.aal !== "aal1" && claims.aal !== "aal2") ||
-    claims.sub !== scope.data.owner || claims.session_id !== scope.data.session ||
+    claims.sub !== scope.data.owner ||
+    claims.session_id !== scope.data.session ||
     (input.action !== "review_proposal" && input.action !== "decide_proposal")
-  ) throw new Error("Canal comercial indisponível.");
+  )
+    throw new Error("Canal comercial indisponível.");
   const pid = resolveProposalStageId(input, { enabled: true, ...scope.data });
   const org = scope.data.clientId;
   const safeClaims = {
-    sub: claims.sub, session_id: claims.session_id, role: claims.role, aud: claims.aud,
-    iss: claims.iss, aal: claims.aal, exp: claims.exp,
+    sub: claims.sub,
+    session_id: claims.session_id,
+    role: claims.role,
+    aud: claims.aud,
+    iss: claims.iss,
+    aal: claims.aal,
+    exp: claims.exp,
   };
   const args = [JSON.stringify(safeClaims), pid, org];
-  let sql = "select neroxa_promissao_transport.review_proposal($1::jsonb,$2::uuid,$3::uuid) as receipt";
+  let sql =
+    "select neroxa_promissao_transport.review_proposal($1::jsonb,$2::uuid,$3::uuid) as receipt";
   if (input.action === "decide_proposal") {
     const payload = commercialPayload(input);
     if (input.confirmed !== true) throw new Error("Confirmação necessária.");
     document(JSON.parse(input.expected), pid, org);
     args.push(JSON.stringify(payload));
-    sql = "select neroxa_promissao_transport.decide_proposal($1::jsonb,$2::uuid,$3::uuid,$4::jsonb) as receipt";
+    sql =
+      "select neroxa_promissao_transport.decide_proposal($1::jsonb,$2::uuid,$3::uuid,$4::jsonb) as receipt";
   }
   const result = await query(sql, args);
   if (result.rows.length !== 1) throw new Error("Operação sem recibo confirmado.");

@@ -367,7 +367,12 @@ function MasterCommercialPage() {
   };
 
   const startEditContract = (contract: CommercialContract) => {
-    if (contract.status !== "DRAFT" || !mayUseLegacyAction(contract) || !canPerform(role, "manageCommercial")) return;
+    if (
+      contract.status !== "DRAFT" ||
+      !mayUseLegacyAction(contract) ||
+      !canPerform(role, "manageCommercial")
+    )
+      return;
     setEditingContractId(contract.id);
     setContractDraft({ title: contract.title, contractNumber: contract.contract_number ?? "" });
     setError(null);
@@ -720,11 +725,14 @@ function MasterCommercialPage() {
             <Card className="space-y-3 p-4">
               <p className="font-semibold">Proposta autorizada · Promissão</p>
               <p className="text-sm">
-                Rascunho confirmado · R$ 149,90 na entrega · R$ 99,90 após aceite operacional expresso.
+                Rascunho confirmado · R$ 149,90 na entrega · R$ 99,90 após aceite operacional
+                expresso.
               </p>
               {shareLink && shareProposalId === visibleAuthorizedDraft.id ? (
                 <div className="space-y-2">
-                  <p className="text-sm">Envio registrado. Compartilhe o link pelo canal autorizado.</p>
+                  <p className="text-sm">
+                    Envio registrado. Compartilhe o link pelo canal autorizado.
+                  </p>
                   <input
                     aria-label="Link da proposta da Promissão"
                     className="w-full rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm"
@@ -733,7 +741,11 @@ function MasterCommercialPage() {
                   />
                 </div>
               ) : (
-                <Button variant="outline" disabled={saving !== null} onClick={() => void handleShareAuthorizedDraft()}>
+                <Button
+                  variant="outline"
+                  disabled={saving !== null}
+                  onClick={() => void handleShareAuthorizedDraft()}
+                >
                   Registrar envio e preparar link
                 </Button>
               )}
@@ -1149,23 +1161,24 @@ function MasterCommercialPage() {
                           <Pause className="h-3.5 w-3.5" />
                         </Button>
                       )}
-                      {mayUseLegacyAction(contract) && ["DRAFT", "ACTIVE", "SUSPENDED"].includes(contract.status) && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={saving === contract.id}
-                          onClick={() => {
-                            if (
-                              window.confirm(
-                                "Encerrar este contrato? Essa ação altera o status para encerrado.",
+                      {mayUseLegacyAction(contract) &&
+                        ["DRAFT", "ACTIVE", "SUSPENDED"].includes(contract.status) && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={saving === contract.id}
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  "Encerrar este contrato? Essa ação altera o status para encerrado.",
+                                )
                               )
-                            )
-                              void handleContractStatus(contract.id, "TERMINATED");
-                          }}
-                        >
-                          Encerrar
-                        </Button>
-                      )}
+                                void handleContractStatus(contract.id, "TERMINATED");
+                            }}
+                          >
+                            Encerrar
+                          </Button>
+                        )}
                     </div>
                   </div>
                   {expandedContractId === contract.id && (

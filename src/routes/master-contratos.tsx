@@ -261,7 +261,8 @@ function MasterContractsPage() {
                 const canSend = legacyActions && canReviewDraft;
                 const canSign =
                   legacyActions &&
-                  contract.status === "DRAFT" && contract.signature_status === "PENDING_NEROXA";
+                  contract.status === "DRAFT" &&
+                  contract.signature_status === "PENDING_NEROXA";
                 const canActivate =
                   contract.status === "DRAFT" &&
                   contract.signature_status === "SIGNED" &&
@@ -311,22 +312,22 @@ function MasterContractsPage() {
                             Detalhes
                           </Button>
                           {canSend && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="w-full sm:w-auto"
-                                onClick={() => {
-                                  setEditing(contract);
-                                  setDraft({
-                                    title: contract.title,
-                                    contractNumber: contract.contract_number ?? "",
-                                  });
-                                }}
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                                Editar
-                              </Button>
-                            )}
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="w-full sm:w-auto"
+                              onClick={() => {
+                                setEditing(contract);
+                                setDraft({
+                                  title: contract.title,
+                                  contractNumber: contract.contract_number ?? "",
+                                });
+                              }}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              Editar
+                            </Button>
+                          )}
                           {canSend && (
                             <Button
                               size="sm"

@@ -37,7 +37,10 @@ try {
 }
 
 const url = process.env.LAB_DATABASE_URL;
-assert.match(url, /^postgresql:\/\/neroxa_runtime:[a-f0-9]+@127\.0\.0\.1:55432\/neroxa_worker_lab$/);
+assert.match(
+  url,
+  /^postgresql:\/\/neroxa_runtime:[a-f0-9]+@127\.0\.0\.1:55432\/neroxa_worker_lab$/,
+);
 const probe = new Miniflare({
   ...options,
   scriptPath: resolve(process.env.PROBE_BUNDLE),

@@ -86,7 +86,8 @@ function documentClause(value: string, deferred: boolean, setupAtDelivery: boole
 export function renderContractV1Draft(
   contract: Parameters<typeof prepareDocumentDraftAmounts>[0] &
     Pick<CommercialContract, "title" | "contract_number">,
-  proposal: Parameters<typeof prepareDocumentDraftAmounts>[1] & Partial<Pick<CommercialProposal, "notes">>,
+  proposal: Parameters<typeof prepareDocumentDraftAmounts>[1] &
+    Partial<Pick<CommercialProposal, "notes">>,
   client: { id: string; legal_name: string | null; trade_name: string | null },
 ) {
   const amounts = prepareDocumentDraftAmounts(contract, proposal);
