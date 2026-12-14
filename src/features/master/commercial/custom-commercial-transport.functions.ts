@@ -5,7 +5,6 @@ import { isOwnerProposalAction, isProposalOwnerHost } from "./proposal-owner-sur
 import type { Json } from "@/integrations/supabase/types";
 import {
   commercialActionSchema,
-  commercialPayload,
   instrumentRegistrationSchema,
   resolveProposalStageId,
   validateInstrumentRegistration,
@@ -23,7 +22,7 @@ export const customCommercialAction = createServerFn({ method: "POST" })
     if (isProposalOwnerHost(request) !== isOwnerProposalAction(data.action)) {
       throw new Error("Canal comercial indisponível.");
     }
-    const proposalId = resolveProposalStageId(data, {
+    resolveProposalStageId(data, {
       enabled:
         process.env["NEROXA_CUSTOM_COMMERCIAL_ENABLED"] === "true" &&
         process.env["NEROXA_PROPOSAL_ONLY_ENABLED"] === "true",
@@ -59,22 +58,15 @@ export const customCommercialAction = createServerFn({ method: "POST" })
         throw new Error("Operação não confirmada. Confira o estado antes de repetir.");
       }
     }
-    // The owner channel stays on its separately gated path. It is NOT approved
-    // by the operator transport lab and must remain disabled in this release.
-    const payload = commercialPayload(data);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: result, error } = await supabaseAdmin.rpc(
-      "neroxa_custom_commercial_dispatch_v1" as never,
-      {
-        p_claims: claims,
-        p_action: data.action,
-        p_id: proposalId,
-        p_payload: payload,
-      } as never,
-    );
-    if (error || result == null)
-      throw new Error("Operação comercial não autorizada ou indisponível.");
-    return result as Json;
+    try {
+      const { executePrivateOwnerProposalAction } = await import("./proposal-private-owner-transport");
+      const { privateOwnerProposalQuery } = await import("./proposal-private-driver.server");
+      return (await executePrivateOwnerProposalAction(
+        request, data, claims, process.env, privateOwnerProposalQuery,
+      )) as Json;
+    } catch {
+      throw new Error("Operação não confirmada. Confira o estado antes de repetir.");
+    }
   });
 
 // HOLD: separate native-user RPC; never use the service-role commercial dispatcher.
