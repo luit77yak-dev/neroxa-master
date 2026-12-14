@@ -1,3 +1,8 @@
+import {
+  PromissaoContractLinks,
+  PromissaoIssueInstrument,
+  PromissaoProvisioning,
+} from "@/features/master/commercial/PromissaoDeliveryControls";
 import { supabase } from "@/integrations/supabase/client";
 import { promissaoContractReview } from "@/features/master/commercial/promissao-contract-review.functions";
 import type { PromissaoContractReview } from "@/features/master/commercial/promissao-contract-review";
@@ -35,12 +40,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { getNeroxaPlatformAccess, isNeroxaStaff } from "@/features/master/clients/services";
 import { canPerform } from "@/features/master/permissions";
 import { MasterShell } from "@/features/master/shell/MasterShell";
@@ -499,6 +499,10 @@ function MasterCommercialPage() {
               <p className="break-all text-muted-foreground">
                 SHA-256 dos termos aceitos {contractReview.accepted_document_sha256}
               </p>
+              <PromissaoIssueInstrument
+                key={contractReview.proposal_id}
+                proposalId={contractReview.proposal_id}
+              />
             </div>
           )}
         </DialogContent>
@@ -1238,6 +1242,16 @@ function MasterCommercialPage() {
                       )}
                     </div>
                   </div>
+                  {expandedContractId === contract.id &&
+                    reviewScope(contract).kind === "custom" &&
+                    canPerform(role, "manageCommercial") && (
+                      <div className="mt-3 space-y-3">
+                        <PromissaoContractLinks id={contract.id} />
+                        {contract.signature_status === "SIGNED" && (
+                          <PromissaoProvisioning key={contract.id} id={contract.id} />
+                        )}
+                      </div>
+                    )}
                   {expandedContractId === contract.id && (
                     <div className="mt-3 rounded-xl border border-border bg-muted/20 p-4">
                       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

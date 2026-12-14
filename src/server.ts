@@ -5,6 +5,7 @@ import { withProposalRequestBinding } from "./features/master/commercial/proposa
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import {
+  allowOwnerDeliveryRequest,
   allowOwnerProposalRequest,
   isProposalOwnerHost,
 } from "./features/master/commercial/proposal-owner-surface";
@@ -55,6 +56,14 @@ export default {
     const ownerHost = isProposalOwnerHost(request);
     if (
       ownerHost &&
+      !allowOwnerDeliveryRequest(request, {
+        enabled:
+          process.env["NEROXA_PROMISSAO_DELIVERY_ENABLED"] === "true" &&
+          process.env["NEROXA_PROMISSAO_DELIVERY_OWNER_ENABLED"] === "true" &&
+          process.env["NEROXA_PROPOSAL_ONLY_ENABLED"] !== "true",
+        actionPath: process.env["NEROXA_PROMISSAO_DELIVERY_ACTION_PATH"],
+        contractId: process.env["NEROXA_PROMISSAO_DELIVERY_CONTRACT_ID"],
+      }) &&
       !allowOwnerProposalRequest(request, {
         enabled: process.env["NEROXA_OWNER_PROPOSAL_ENABLED"] === "true",
         actionPath: process.env["NEROXA_OWNER_PROPOSAL_ACTION_PATH"],
@@ -65,7 +74,9 @@ export default {
 
     try {
       const handler = await getServerEntry();
-      const response = await withProposalRequestBinding(request, () => handler.fetch(request, env, ctx));
+      const response = await withProposalRequestBinding(request, () =>
+        handler.fetch(request, env, ctx),
+      );
       const normalized = await normalizeCatastrophicSsrResponse(response);
       if (!ownerHost) return normalized;
       const headers = new Headers(normalized.headers);

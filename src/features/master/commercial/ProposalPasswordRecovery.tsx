@@ -2,9 +2,15 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
-import { proposalAccessPath } from "./proposal-recovery";
+import { contractAccessPath, proposalAccessPath } from "./proposal-recovery";
 
-export function ProposalPasswordRecovery({ id }: { id: string }) {
+export function ProposalPasswordRecovery({
+  id,
+  contract = false,
+}: {
+  id: string;
+  contract?: boolean;
+}) {
   const [recoveryUser, setRecoveryUser] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -43,7 +49,7 @@ export function ProposalPasswordRecovery({ id }: { id: string }) {
       }
       setPassword("");
       setConfirmation("");
-      window.location.replace(proposalAccessPath(id));
+      window.location.replace(contract ? contractAccessPath(id) : proposalAccessPath(id));
     } catch {
       setMessage("Não foi possível atualizar a senha. Solicite um novo link e tente novamente.");
     } finally {
@@ -58,7 +64,8 @@ export function ProposalPasswordRecovery({ id }: { id: string }) {
           <p className="text-xs font-semibold tracking-widest text-emerald-700">NEROXA · CLIENTE</p>
           <h1 className="mt-2 text-2xl font-semibold">Defina sua senha</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            Crie sua senha pessoal para consultar a proposta comercial.
+            Crie sua senha pessoal para consultar{" "}
+            {contract ? "o instrumento contratual" : "a proposta comercial"}.
           </p>
         </header>
         {recoveryUser ? (

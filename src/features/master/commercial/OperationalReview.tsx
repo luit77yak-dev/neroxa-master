@@ -3,6 +3,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
+import { CommercialMfa, commercialMfaChallenge, commercialMfaSession } from "./CommercialMfa";
 import { callCustomCommercial } from "./custom-commercial-client";
 
 const check = z.object({ result: z.literal("PASS"), evidence: z.string() });
@@ -48,6 +49,7 @@ export function OperationalReview({ id }: { id: string }) {
   const [password, setPassword] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [mfa, setMfa] = useState<Awaited<ReturnType<typeof commercialMfaChallenge>>>(null);
   const [message, setMessage] = useState("");
 
   const load = async (login: boolean) => {
@@ -60,6 +62,11 @@ export function OperationalReview({ id }: { id: string }) {
       if (login) {
         const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
         if (error) throw new Error("Não foi possível entrar.");
+      }
+      const challenge = await commercialMfaChallenge();
+      if (challenge) {
+        setMfa(challenge);
+        return;
       }
       const result = await callCustomCommercial({ id, action: "review_operational" });
       const next = schema.parse(result);
@@ -112,7 +119,19 @@ export function OperationalReview({ id }: { id: string }) {
             assinatura do contrato e autoriza o início da mensalidade conforme o acordo.
           </p>
         </header>
-        {!report && (
+        {mfa && (
+          <CommercialMfa
+            key={mfa.userId}
+            {...mfa}
+            onCancel={() => setMfa(null)}
+            onVerified={async () => {
+              await commercialMfaSession(mfa.userId);
+              setMfa(null);
+              await load(false);
+            }}
+          />
+        )}
+        {!report && !mfa && (
           <div className="space-y-3">
             <Button disabled={busy} onClick={() => void load(false)}>
               Consultar com minha sessão

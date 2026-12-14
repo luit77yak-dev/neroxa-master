@@ -17,3 +17,7 @@ export function proposalRecoveryPath(id: string) {
 export function proposalAccessPath(id: string) {
   return "/proposta-publica?customId=" + encodeURIComponent(proposalIdSchema.parse(id));
 }
+
+export function contractAccessPath(id: string) {
+  return "/assinar-contrato?customId=" + encodeURIComponent(proposalIdSchema.parse(id));
+}
