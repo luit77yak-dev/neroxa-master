@@ -22,3 +22,12 @@ contracts, subscription or provisioning.
 Production ACL preimage and legacy consumers, reversible transport opening,
 real TLS and separately approved live readback remain mandatory. The
 composite R5 legacy coverage has not been approved by an independent reviewer.
+
+## Workers binding correction
+
+Private diagnostic run 49215134525 proved the operator guard and scoped
+binding logic but the raw TanStack fetch environment lacked the binding.
+Read the native Cloudflare Workers env inside the server-only pg adapter and
+retain per-operation AsyncLocalStorage scope. No process.env connection URL,
+no alternate credential or dispatcher fallback, no database or hosted change.
+The local Workers runtime and hosted Hyperdrive must still be verified.

@@ -1,7 +1,5 @@
 import "./lib/error-capture";
 
-import { withProposalBinding } from "./features/master/commercial/proposal-private-binding.server";
-
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import {
@@ -65,7 +63,7 @@ export default {
 
     try {
       const handler = await getServerEntry();
-      const response = await withProposalBinding(env, () => handler.fetch(request, env, ctx));
+      const response = await handler.fetch(request, env, ctx);
       const normalized = await normalizeCatastrophicSsrResponse(response);
       if (!ownerHost) return normalized;
       const headers = new Headers(normalized.headers);
