@@ -1,5 +1,7 @@
 import { mayUseLegacyAction, reviewScope } from "@/features/master/commercial/contract-scope";
 import { ContractV1Preview } from "@/features/master/commercial/ContractV1Preview";
+import { InstrumentRegistration } from "@/features/master/commercial/InstrumentRegistration";
+import { mayPreparePromissaoInstrument } from "@/features/master/commercial/instrument-registration-stage";
 import { reviewSignatureDisplay } from "@/features/master/commercial/signature-display";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -447,6 +449,22 @@ function MasterContractsPage() {
                           contract={contract}
                           proposal={proposals.find((item) => item.id === contract.proposal_id)}
                           client={client}
+                        />
+                      )}
+
+                    {selectedId === contract.id &&
+                      canPerform(role, "manageCommercial") &&
+                      /promiss[aã]o/i.test(
+                        [client?.trade_name, client?.legal_name].filter(Boolean).join(" "),
+                      ) &&
+                      mayPreparePromissaoInstrument(
+                        contract,
+                        proposals.find((item) => item.id === contract.proposal_id),
+                      ) && (
+                        <InstrumentRegistration
+                          key={contract.id + ":instrument:" + contract.version}
+                          id={contract.id}
+                          version={contract.version}
                         />
                       )}
 

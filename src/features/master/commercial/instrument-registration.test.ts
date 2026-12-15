@@ -48,5 +48,7 @@ describe("instrument registration transport", () => {
     expect(verifiedRegistrationReceipt(receipt, data)).toEqual(receipt);
     expect(() => verifiedRegistrationReceipt({ ...receipt, version: 2 }, data)).toThrow();
     expect(() => verifiedRegistrationReceipt({ ...receipt, billing: true }, data)).toThrow();
+    expect(() => verifiedRegistrationReceipt({ ...receipt, signed: true }, data)).toThrow();
+    expect(() => verifiedRegistrationReceipt({ ...receipt, extra: true }, data)).toThrow();
   });
 });

@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isOwnerProposalAction, isProposalOwnerHost } from "./proposal-owner-surface";
 import type { Json } from "@/integrations/supabase/types";
 import { contractDraftActionSchema } from "./contract-private-draft";
+import { assertInstrumentRegistrationStage } from "./instrument-registration-stage";
 import {
   commercialActionSchema,
   instrumentRegistrationSchema,
@@ -81,14 +82,15 @@ export const registerReviewedInstrument = createServerFn({ method: "POST" })
   .validator(instrumentRegistrationSchema)
   .handler(async ({ context, data }) => {
     setResponseHeader("Cache-Control", "no-store");
+    const request = getRequest();
     if (
-      process.env["NEROXA_PROPOSAL_ONLY_ENABLED"] === "true" ||
-      process.env["NEROXA_CUSTOM_COMMERCIAL_ENABLED"] !== "true" ||
+      new URL(request.url).origin !== "https://master.neroxa.ia.br" ||
+      request.headers.get("origin") !== "https://master.neroxa.ia.br" ||
       process.env["NEROXA_INSTRUMENT_REGISTRATION_ENABLED"] !== "true"
     ) {
       throw new Error("Registro do instrumento ainda indisponível.");
     }
-    const header = getRequest().headers.get("authorization");
+    const header = request.headers.get("authorization");
     const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
     if (!token) throw new Error("Sessão comercial inválida.");
     const verified = await context.supabase.auth.getUser(token);
@@ -96,6 +98,7 @@ export const registerReviewedInstrument = createServerFn({ method: "POST" })
     const claims = verifiedCommercialClaims(context.claims, context.userId, verified.data.user.id);
     if (claims.aal !== "aal2") throw new Error("Autenticação multifator necessária.");
     try {
+      assertInstrumentRegistrationStage(request, data, claims, process.env);
       const input = await validateInstrumentRegistration(data);
       const { data: result, error } = await context.supabase.rpc(
         "neroxa_register_reviewed_instrument_v1" as never,
