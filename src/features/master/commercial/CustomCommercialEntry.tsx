@@ -10,10 +10,7 @@ import {
   readPrivateSignatureReview,
 } from "./signature-portal-receipt";
 import { masterSignatureOrigin } from "./signature-portal-surface";
-import {
-  prepareSignatureAction,
-  verifyContractInstrument,
-} from "./custom-commercial-transport";
+import { prepareSignatureAction, verifyContractInstrument } from "./custom-commercial-transport";
 import { OperationalReview } from "./OperationalReview";
 import { TrainingEntry } from "./TrainingEntry";
 import { prepareRegisteredContractCopy } from "./registered-contract-copy";
