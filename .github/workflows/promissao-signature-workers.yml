@@ -26,8 +26,10 @@ jobs:
           npm ci
           npm run build
           lab="$RUNNER_TEMP/neroxa-signature-worker"
-          npm install --prefix "$lab" --save-exact --no-audit --no-fund miniflare@4.20260730.0
-          echo "MINIFLARE_MODULE=$lab/node_modules/miniflare/dist/src/index.js" >> "$GITHUB_ENV"
+          npm install --prefix "$lab" --save-exact --no-audit --no-fund miniflare@5.20261208.1
+          module=$(cd "$lab" && node -p 'require.resolve("miniflare")')
+          echo "MINIFLARE_MODULE=$module" >> "$GITHUB_ENV"
+          (cd "$lab" && npm ls miniflare workerd)
           ./node_modules/.bin/esbuild reviews/promissao-signature-workers/runtime-probe.ts --bundle --platform=node --format=esm --target=es2022 --external:node:* --banner:js='import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' --outfile="$lab/probe.mjs"
           echo "PROBE_BUNDLE=$lab/probe.mjs" >> "$GITHUB_ENV"
       - name: Verify built ingress and private role isolation on disposable PostgreSQL

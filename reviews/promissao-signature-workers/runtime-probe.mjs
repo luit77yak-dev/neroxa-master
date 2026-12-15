@@ -7,9 +7,17 @@ import { createHash } from "node:crypto";
 const { Miniflare } = await import(pathToFileURL(process.env.MINIFLARE_MODULE).href);
 const output = resolve(".output/server");
 const generated = JSON.parse(readFileSync(resolve(output, "wrangler.json"), "utf8"));
+// Local runtime only. Do not edit the generated artifact or claim exact parity.
+const labMaxDate = "2026-12-08";
+assert.match(generated.compatibility_date, /^\d{4}-\d{2}-\d{2}$/);
+const labDate = generated.compatibility_date > labMaxDate ? labMaxDate : generated.compatibility_date;
+const exactDate = labDate === generated.compatibility_date;
+console.log("WORKER_COMPATIBILITY_DATE", generated.compatibility_date);
+console.log("LOCAL_EMULATOR_COMPATIBILITY_DATE", labDate);
+console.log(exactDate ? "EXACT_RUNTIME_DATE_MATCH" : "EXACT_RUNTIME_DATE_BLOCKED");
 const options = {
   modules: true,
-  compatibilityDate: generated.compatibility_date,
+  compatibilityDate: labDate,
   compatibilityFlags: [...new Set([...(generated.compatibility_flags ?? []), "nodejs_compat"])],
   cf: false,
   host: "127.0.0.1",
@@ -82,7 +90,7 @@ try {
   assert.equal(response.headers.get("referrer-policy"), "no-referrer");
   assert.equal(response.headers.get("x-frame-options"), "DENY");
   assert.match(await response.text(), /Carregando/);
-  console.log("BUILT_MASTER_SIGNATURE_OWNER_SSR_SCOPE_PASS");
+  console.log("BUILT_MASTER_SIGNATURE_OWNER_SSR_SCOPE_FOCUSED_PASS");
 } finally {
   await on.dispose();
 }
