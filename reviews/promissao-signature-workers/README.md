@@ -1,0 +1,7 @@
+# Assinatura — runtime Workers focal, HOLD
+
+Base PR #124, navegador aprovado no run 49642860219. Sem alteração no app ou SQL. A prova usa Miniflare já fixado na revisão anterior, build exato e PostgreSQL 17.11 descartável em loopback. O SQL previamente aprovado é usado como preparação de dados sintéticos assinados, não como nova homologação independente.
+
+Duas provas separadas: Worker compilado verifica fechamento por padrão, ingresso SSR limitado ao contrato exato, bloqueio de parâmetros extras e origem incorreta, cabeçalhos privados; probe compilado separado utiliza os bindings e driver reais, dois logins PostgreSQL descartáveis, claims sintéticas, isolamento de AsyncLocalStorage em paralelo, ACL cruzada, sessão errada, ausência de binding e leitura do mesmo instrumento assinado. O probe injeta o formato de metadata Nitro: não prova que o Nitro real popula esse formato. O endpoint fixado é sintético: não prova mapeamento dos IDs gerados do serverFn. O digest é evidência do build local, não autorização para upload. Nenhuma credencial real, operação remota, alteração produtiva ou ativação.
+
+Pendências após eventual PASS: identificar e conferir os IDs reais do manifesto do artefato a liberar; integração SSR/HTTP autenticada com Supabase e Hyperdrive em ambiente integralmente isolado; restauração integral, concorrência, aprovação independente, instrumento definitivo e autorizações de produção. Não confundir o PASS focal com GO comercial.

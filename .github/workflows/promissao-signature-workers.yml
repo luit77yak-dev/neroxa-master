@@ -1,0 +1,64 @@
+name: Promissao signature local Workers focused review
+on:
+  push:
+    branches: [review/promissao-signature-workers-20261215]
+    paths:
+      - "reviews/promissao-signature-workers/**"
+      - ".github/workflows/promissao-signature-workers.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime:
+    if: github.repository == 'luit77yak-dev/neroxa-master' && github.ref == 'refs/heads/review/promissao-signature-workers-20261215' && github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22.x"
+      - name: Build exact candidate and prepare pinned local emulator
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          lab="$RUNNER_TEMP/neroxa-signature-worker"
+          npm install --prefix "$lab" --save-exact --no-audit --no-fund miniflare@4.20260730.0
+          echo "MINIFLARE_MODULE=$lab/node_modules/miniflare/dist/src/index.js" >> "$GITHUB_ENV"
+          ./node_modules/.bin/esbuild reviews/promissao-signature-workers/runtime-probe.ts --bundle --platform=node --format=esm --target=es2022 --external:node:* --banner:js='import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' --outfile="$lab/probe.mjs"
+          echo "PROBE_BUNDLE=$lab/probe.mjs" >> "$GITHUB_ENV"
+      - name: Verify built ingress and private role isolation on disposable PostgreSQL
+        run: |
+          set -euo pipefail
+          draft=reviews/promissao-contract-draft
+          review=reviews/promissao-signature-pg
+          pg=$(docker run --rm -d -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=synthetic-local-only postgres:17.11-bookworm)
+          trap 'docker stop "$pg" >/dev/null' EXIT
+          for i in $(seq 1 30); do
+            if docker exec "$pg" pg_isready -q -U postgres; then
+              [[ $(docker exec "$pg" psql -XAt -U postgres -c 'SHOW server_version_num' 2>/dev/null || true) == 170011 ]] && break
+            fi
+            sleep 1
+          done
+          [[ $(docker exec "$pg" psql -XAt -U postgres -c 'SHOW server_version_num') == 170011 ]]
+          psql() { docker exec -i "$pg" psql -X -U postgres -v ON_ERROR_STOP=1 "$@"; }
+          # Existing approved SQL used only to construct the signed synthetic state.
+          psql < "$draft/fixture.sql" >/dev/null
+          psql < "$review/fixture-extension.sql" >/dev/null
+          sed 's/^ROLLBACK;$/COMMIT;/' "$draft/draft.review.sql" | psql >/dev/null
+          psql < "$draft/draft.test.sql" >/dev/null
+          sed 's/^ROLLBACK;$/COMMIT;/' "$review/signature.review.sql" | psql >/dev/null
+          psql < "$review/signature.test.sql" >/dev/null
+          staff=$(openssl rand -hex 24)
+          owner=$(openssl rand -hex 24)
+          echo "::add-mask::$staff"
+          echo "::add-mask::$owner"
+          psql -v staff="$staff" -v owner="$owner" <<'SQL' >/dev/null
+          ALTER ROLE neroxa_promissao_runtime LOGIN PASSWORD :'staff';
+          ALTER ROLE neroxa_promissao_owner_runtime LOGIN PASSWORD :'owner';
+          SQL
+          LAB_STAFF_DATABASE_URL="postgresql://neroxa_promissao_runtime:$staff@127.0.0.1:55432/postgres" LAB_OWNER_DATABASE_URL="postgresql://neroxa_promissao_owner_runtime:$owner@127.0.0.1:55432/postgres" node reviews/promissao-signature-workers/runtime-probe.mjs
+          echo 'SYNTHETIC_ONLY; PRODUCTION_DB=NO; DEPLOY=NO; BILLING=NO; REAL_SIGNATURE=NO'
