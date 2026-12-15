@@ -75,6 +75,8 @@ function MasterContractsPage() {
   >([]);
   const [legalProfile, setLegalProfile] = useState<NeroxaLegalProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [overviewLoaded, setOverviewLoaded] = useState(false);
+  const [profileError, setProfileError] = useState(false);
   const [editing, setEditing] = useState<CommercialContract | null>(null);
   const [draft, setDraft] = useState({ title: "", contractNumber: "" });
   const [error, setError] = useState<string | null>(null);
@@ -94,19 +96,29 @@ function MasterContractsPage() {
   }, []);
 
   const load = async () => {
+    setLoading(true);
+    setError(null);
+    setOverviewLoaded(false);
+    setProfileError(false);
+    setLegalProfile(null);
+    setContracts([]);
+    setProposals([]);
+    setClients([]);
     try {
       const access = await getNeroxaPlatformAccess();
       setAuthorized(Boolean(access?.active));
       setRole(access?.role ?? null);
       if (!access?.active) return;
-      const [overview, profile] = await Promise.all([
-        loadCommercialOverview(),
-        getNeroxaLegalProfile(),
-      ]);
+      const overview = await loadCommercialOverview();
       setContracts(overview.contracts);
       setProposals(overview.proposals);
       setClients(overview.clients);
-      setLegalProfile(profile);
+      setOverviewLoaded(true);
+      try {
+        setLegalProfile(await getNeroxaLegalProfile());
+      } catch {
+        setProfileError(true);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível carregar os contratos.");
     } finally {
@@ -153,7 +165,7 @@ function MasterContractsPage() {
   };
 
   const send = async (contract: CommercialContract) => {
-    if (!mayUseLegacyAction(contract)) return;
+    if (!legalProfile || !mayUseLegacyAction(contract)) return;
     setSaving(contract.id);
     setError(null);
     try {
@@ -176,7 +188,7 @@ function MasterContractsPage() {
   };
 
   const signAsNeroxa = async () => {
-    if (!signing || !mayUseLegacyAction(signing)) return;
+    if (!signing || !legalProfile || !mayUseLegacyAction(signing)) return;
     setSaving(signing.id);
     setError(null);
     try {
@@ -226,12 +238,12 @@ function MasterContractsPage() {
                   </option>
                 ))}
               </select>
-              <Link to="/master-comercial" className="block w-full sm:w-auto">
-                <Button variant="outline" className="w-full sm:w-auto">
+              <Button asChild variant="outline" className="w-full sm:w-auto">
+                <Link to="/master-comercial" reloadDocument>
                   <ArrowLeft className="h-4 w-4" />
                   Voltar ao Comercial
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             </div>
           </header>
 
@@ -239,7 +251,27 @@ function MasterContractsPage() {
             <Card className="border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</Card>
           )}
 
-          {contracts.length === 0 ? (
+          {profileError && (
+            <Card className="border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              Perfil jurídico indisponível. A lista foi carregada, mas o envio e a assinatura
+              permanecem bloqueados.
+              <Button variant="outline" className="mt-2 w-full sm:w-auto" onClick={() => void load()}>
+                Tentar novamente
+              </Button>
+            </Card>
+          )}
+
+          {!overviewLoaded ? (
+            <Card className="p-6 text-center">
+              <h2 className="font-semibold">Não foi possível consultar os contratos</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Nenhum resultado foi confirmado. Tente carregar a lista novamente.
+              </p>
+              <Button variant="outline" className="mt-3" onClick={() => void load()}>
+                Tentar novamente
+              </Button>
+            </Card>
+          ) : contracts.length === 0 ? (
             <Card className="p-8 text-center">
               <FileCheck2 className="mx-auto h-9 w-9 text-muted-foreground" />
               <h2 className="mt-3 font-semibold">Nenhum contrato ainda</h2>
@@ -258,8 +290,9 @@ function MasterContractsPage() {
                 const legacyActions = mayUseLegacyAction(contract);
                 const canReviewDraft =
                   contract.status === "DRAFT" && contract.signature_status === "NOT_SENT";
-                const canSend = legacyActions && canReviewDraft;
+                const canSend = Boolean(legalProfile) && legacyActions && canReviewDraft;
                 const canSign =
+                  Boolean(legalProfile) &&
                   legacyActions &&
                   contract.status === "DRAFT" &&
                   contract.signature_status === "PENDING_NEROXA";
