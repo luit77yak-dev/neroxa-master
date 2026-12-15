@@ -72,7 +72,7 @@ const packetSchema = z.object({
   }),
 });
 
-const reviewReceipt = z
+export const privateSignatureReviewReceipt = z
   .object({
     document: z.record(z.string(), z.unknown()),
     signingAvailable: z.boolean(),
@@ -82,7 +82,7 @@ const reviewReceipt = z
   })
   .strict();
 
-const signReceipt = z
+export const privateSignatureSignReceipt = z
   .object({
     ok: z.literal(true),
     contract_id: uuid,
@@ -108,8 +108,7 @@ async function checkPacket(raw: unknown, scope: Scope) {
   await verifyContractInstrument(packet.instrument, packet.version);
 }
 
-// Review candidate only. No handler, SQL grant or runtime binding calls this module yet.
-// The proposed private wrappers must independently validate the same authorization.
+// HOLD: both the authenticated server and the private SQL stage must authorize the request.
 export async function executePrivateSignatureStage(
   request: Request,
   raw: unknown,
@@ -192,7 +191,7 @@ export async function executePrivateSignatureStage(
   if (result.rows.length !== 1) throw new Error("Operação sem recibo confirmado.");
   const receipt = result.rows[0]?.receipt;
   if (action === "customer_sign" || action === "provider_sign") {
-    const signed = signReceipt.parse(receipt);
+    const signed = privateSignatureSignReceipt.parse(receipt);
     if (
       signed.contract_id !== auth.contractId ||
       signed.sha256 !== auth.hash ||
@@ -203,7 +202,7 @@ export async function executePrivateSignatureStage(
     }
     return signed;
   }
-  const review = reviewReceipt.parse(receipt);
+  const review = privateSignatureReviewReceipt.parse(receipt);
   await checkPacket(review.document, auth);
   if (
     (stage === "ISSUE" &&

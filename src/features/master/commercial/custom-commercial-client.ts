@@ -12,6 +12,7 @@ import {
   createReviewedContractDraft,
   customCommercialAction,
   registerReviewedInstrument,
+  reviewedSignatureAction,
 } from "./custom-commercial-transport.functions";
 
 export async function callCustomCommercial(input: z.infer<typeof commercialActionSchema>) {
@@ -42,4 +43,13 @@ export async function callReviewedContractDraft(input: z.infer<typeof contractDr
     headers: { Authorization: "Bearer " + data.session.access_token },
   });
   return verifyContractDraftReceipt(receipt, input);
+}
+
+export async function callReviewedSignature(input: z.infer<typeof commercialActionSchema>) {
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session) throw new Error("Entre com sua conta para continuar.");
+  return reviewedSignatureAction({
+    data: input,
+    headers: { Authorization: "Bearer " + data.session.access_token },
+  });
 }

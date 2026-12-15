@@ -4,12 +4,15 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { supabase } from "@/integrations/supabase/client";
 import { reviewScope } from "./contract-scope";
-import { callCustomCommercial } from "./custom-commercial-client";
+import { callCustomCommercial, callReviewedSignature } from "./custom-commercial-client";
+import {
+  readPrivateSignatureCompletion,
+  readPrivateSignatureReview,
+} from "./signature-portal-receipt";
+import { masterSignatureOrigin } from "./signature-portal-surface";
 import {
   prepareSignatureAction,
-  signatureReviewSchema,
   verifyContractInstrument,
-  verifySignatureReceipt,
 } from "./custom-commercial-transport";
 import { OperationalReview } from "./OperationalReview";
 import { TrainingEntry } from "./TrainingEntry";
@@ -67,6 +70,7 @@ export function CustomCommercialEntry({
   const [query, setQuery] = useState<{
     id: string | null | undefined;
     ownerHost: boolean;
+    masterHost: boolean;
     provider: boolean;
     operational: boolean;
     training: boolean;
@@ -76,6 +80,7 @@ export function CustomCommercialEntry({
     setQuery({
       id: proposalRecoveryId(window.location.search),
       ownerHost: window.location.origin === proposalOwnerOrigin,
+      masterHost: window.location.origin === masterSignatureOrigin,
       provider: params.get("review") === "provider",
       operational: params.get("review") === "operational",
       training: params.get("review") === "training",
@@ -92,6 +97,9 @@ export function CustomCommercialEntry({
   }
   if (kind === "contract" && query.operational) {
     return <OperationalReview key={query.id} id={query.id} />;
+  }
+  if (kind === "contract" && (query.provider ? !query.masterHost : !query.ownerHost)) {
+    return <main className="p-6">Abra o contrato no portal correspondente à sua assinatura.</main>;
   }
   return <CustomReview key={query.id} id={query.id} kind={kind} provider={query.provider} />;
 }
@@ -117,6 +125,9 @@ function CustomReview({
   const [proposalDecision, setProposalDecision] = useState<"ACCEPTED" | "REJECTED" | null>(null);
   const [proposalDecisionAt, setProposalDecisionAt] = useState<string | null>(null);
   const [signingAvailable, setSigningAvailable] = useState(false);
+  const [signatureState, setSignatureState] = useState<
+    "PENDING_CUSTOMER" | "PENDING_NEROXA" | "SIGNED" | null
+  >(null);
   const [signerName, setSignerName] = useState("");
   const [signerRole, setSignerRole] = useState("");
   const [mfa, setMfa] = useState<{ userId: string; factorId: string | null } | null>(null);
@@ -127,6 +138,7 @@ function CustomReview({
     setPacket(null);
     setConfirmed(false);
     setSigningAvailable(false);
+    setSignatureState(null);
     setSignerName("");
     setSignerRole("");
     setDone(false);
@@ -138,8 +150,14 @@ function CustomReview({
         : provider
           ? "review_provider_contract"
           : "review_contract";
-    const result = await callCustomCommercial({ id, action });
-    const review = kind === "contract" ? signatureReviewSchema.parse(result) : null;
+    const result =
+      kind === "contract"
+        ? await callReviewedSignature({ id, action })
+        : await callCustomCommercial({ id, action });
+    const review =
+      kind === "contract"
+        ? await readPrivateSignatureReview(result, id, provider ? "PROVIDER" : "CUSTOMER")
+        : null;
     const nextPacket = review ? packetSchema.parse(review.document) : null;
     if (nextPacket) {
       await verifyContractInstrument(nextPacket.instrument, nextPacket.version);
@@ -164,6 +182,13 @@ function CustomReview({
       setDocument(JSON.stringify(review ? review.document : result));
     }
     setSigningAvailable(review?.signingAvailable === true);
+    setSignatureState(review?.signature_status ?? null);
+    if (review) {
+      setDone(
+        review.signature_status === "SIGNED" ||
+          (!provider && review.signature_status === "PENDING_NEROXA"),
+      );
+    }
     setTerms(nextTerms);
     setPacket(nextPacket);
   };
@@ -261,7 +286,13 @@ function CustomReview({
         name: signerName,
         signerRole,
       });
-      verifySignatureReceipt(await callCustomCommercial(action));
+      const receipt = readPrivateSignatureCompletion(await callReviewedSignature(action), {
+        id,
+        sha256: packet.instrument.sha256,
+        provider,
+      });
+      setSignatureState(receipt.signature_status);
+      setSigningAvailable(false);
       setDone(true);
       setDocument(null);
       setConfirmed(false);
@@ -272,6 +303,7 @@ function CustomReview({
       setDocument(null);
       setPacket(null);
       setTerms(null);
+      setSignatureState(null);
       setSigningAvailable(false);
       setConfirmed(false);
       setSignerName("");
@@ -523,9 +555,13 @@ function CustomReview({
                   SHA-256 conferido: {packet.instrument.sha256}
                 </p>
                 <p role="status">
-                  {signingAvailable
-                    ? "A assinatura não substitui o aceite operacional."
-                    : "Assinatura indisponível até a autorização específica. A consulta não assina."}
+                  {signatureState === "SIGNED"
+                    ? "Contrato assinado pelas duas partes. A mensalidade ainda não começou."
+                    : signatureState === "PENDING_NEROXA" && !provider
+                      ? "Sua assinatura foi registrada. Aguardando a NEROXA."
+                      : signingAvailable
+                        ? "A assinatura não substitui o aceite operacional."
+                        : "Assinatura indisponível até a autorização específica."}
                 </p>
                 {!done && (
                   <fieldset

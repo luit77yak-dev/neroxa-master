@@ -1,6 +1,7 @@
 import "./lib/error-capture";
 
 import { withProposalRequestBinding } from "./features/master/commercial/proposal-private-binding.server";
+import { allowOwnerSignatureRequest } from "./features/master/commercial/signature-portal-surface";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
@@ -58,6 +59,11 @@ export default {
       !allowOwnerProposalRequest(request, {
         enabled: process.env["NEROXA_OWNER_PROPOSAL_ENABLED"] === "true",
         actionPath: process.env["NEROXA_OWNER_PROPOSAL_ACTION_PATH"],
+      }) &&
+      !allowOwnerSignatureRequest(request, {
+        enabled: process.env["NEROXA_OWNER_SIGNATURE_ENABLED"] === "true",
+        actionPath: process.env["NEROXA_OWNER_SIGNATURE_ACTION_PATH"],
+        contractId: process.env["NEROXA_CONTRACT_DRAFT_ID"],
       })
     ) {
       return new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } });
