@@ -1,0 +1,54 @@
+# Synthetic browser + PostgreSQL, no real credentials or deployment.
+name: Promissao signature browser focused review
+on:
+  push:
+    branches: [review/promissao-signature-browser-20261215]
+    paths:
+      - "reviews/promissao-signature-browser/**"
+      - ".github/workflows/promissao-signature-browser.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.repository == 'luit77yak-dev/neroxa-master' && github.ref == 'refs/heads/review/promissao-signature-browser-20261215'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "22.x"
+      - name: Build actual components with synthetic session boundary
+        run: |
+          set -euo pipefail
+          npm ci
+          python3 reviews/promissao-signature-browser/harness.py "$GITHUB_WORKSPACE"
+          node .signature-browser-lab/build.mjs "$RUNNER_TEMP/signature-browser"
+          python3 -m venv "$RUNNER_TEMP/signature-venv"
+          "$RUNNER_TEMP/signature-venv/bin/pip" install --disable-pip-version-check playwright==1.57.0
+      - name: Exercise both signers with the reviewed SQL and local browser
+        run: |
+          set -euo pipefail
+          draft=reviews/promissao-contract-draft
+          review=reviews/promissao-signature-pg
+          pg=$(docker run --rm -d --network none -e POSTGRES_PASSWORD=synthetic-local-only postgres:17.11-bookworm)
+          trap 'docker stop "$pg" >/dev/null' EXIT
+          for i in $(seq 1 30); do
+            if docker exec "$pg" pg_isready -q -U postgres; then
+              [[ $(docker exec "$pg" psql -XAt -U postgres -c 'SHOW server_version_num' 2>/dev/null || true) == 170011 ]] && break
+            fi
+            sleep 1
+          done
+          [[ $(docker exec "$pg" psql -XAt -U postgres -c 'SHOW server_version_num') == 170011 ]]
+          psql() { docker exec -i "$pg" psql -X -U postgres -v ON_ERROR_STOP=1 "$@"; }
+          psql < "$draft/fixture.sql"
+          psql < "$review/fixture-extension.sql"
+          sed 's/^ROLLBACK;$/COMMIT;/' "$draft/draft.review.sql" | psql
+          psql < "$draft/draft.test.sql"
+          sed 's/^ROLLBACK;$/COMMIT;/' "$review/signature.review.sql" | psql
+          PG_CONTAINER="$pg" "$RUNNER_TEMP/signature-venv/bin/python" reviews/promissao-signature-browser/browser.test.py "$RUNNER_TEMP/signature-browser" | tee "$RUNNER_TEMP/signature-browser.log"
+          grep -Fx PROMISSAO_SIGNATURE_BROWSER_FOCUSED_PASS "$RUNNER_TEMP/signature-browser.log"
+          echo 'SYNTHETIC_ONLY; PRODUCTION_DB=NO; REAL_SIGNATURE=NO; BILLING=NO; DEPLOY=NO'
