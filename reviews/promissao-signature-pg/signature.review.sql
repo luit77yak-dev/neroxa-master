@@ -203,7 +203,7 @@ END $patch$;
 CREATE FUNCTION neroxa_preacceptance.execute_signature_stage(claims jsonb,cid uuid,org uuid,payload jsonb,op text,action text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path='' SET timezone='UTC' AS $execute$
 DECLARE prior text; prior_stage text; a neroxa_preacceptance.signature_stage_authorizations; c public.neroxa_contracts;
- doc jsonb; available boolean:=false; result jsonb; party text;
+ doc jsonb; available boolean:=false; result jsonb; signature_party text;
 BEGIN
  IF current_user<>'postgres' OR current_setting('role',true) IS DISTINCT FROM 'none'
  OR jsonb_typeof(claims) IS DISTINCT FROM 'object' OR octet_length(claims::text)>4096
@@ -216,7 +216,7 @@ BEGIN
  BEGIN
   PERFORM set_config('request.jwt.claims',claims::text,true);
   a:=neroxa_preacceptance.signature_stage_authorized(cid,org,op);
-  party:=CASE WHEN op='CUSTOMER' THEN 'CUSTOMER' ELSE 'NEROXA' END;
+  signature_party:=CASE WHEN op='CUSTOMER' THEN 'CUSTOMER' ELSE 'NEROXA' END;
   IF action IN ('issue','review') AND payload<>'{}'::jsonb THEN RAISE EXCEPTION 'SIGNATURE_STAGE_DENIED' USING ERRCODE='42501'; END IF;
   IF action='issue' THEN
    PERFORM set_config('neroxa_promissao.signature_stage',op,true);
@@ -224,13 +224,13 @@ BEGIN
   ELSIF action='review' THEN
    IF op='CUSTOMER' THEN doc:=neroxa_preacceptance.review_contract(cid);
    ELSE doc:=neroxa_preacceptance.contract_document(cid); END IF;
-   available:=coalesce(neroxa_preacceptance.signature_authorized(cid,doc,party,NULL,NULL,false),false);
+   available:=coalesce(neroxa_preacceptance.signature_authorized(cid,doc,signature_party,NULL,NULL,false),false);
   ELSE
    IF payload->'confirmed' IS DISTINCT FROM 'true'::jsonb OR payload->'expected' IS DISTINCT FROM a.expected
    OR jsonb_typeof(payload->'name') IS DISTINCT FROM 'string'
    OR (op='CUSTOMER' AND payload-ARRAY['confirmed','expected','name']<>'{}'::jsonb)
    OR (op='PROVIDER' AND (payload-ARRAY['confirmed','expected','name','signerRole']<>'{}'::jsonb OR jsonb_typeof(payload->'signerRole') IS DISTINCT FROM 'string'))
-   OR neroxa_preacceptance.signature_authorized(cid,a.expected,party,payload->>'name',payload->>'signerRole',true) IS DISTINCT FROM true
+   OR neroxa_preacceptance.signature_authorized(cid,a.expected,signature_party,payload->>'name',payload->>'signerRole',true) IS DISTINCT FROM true
    THEN RAISE EXCEPTION 'SIGNATURE_STAGE_DENIED' USING ERRCODE='42501'; END IF;
    PERFORM set_config('neroxa_promissao.signature_stage',op,true);
    IF op='CUSTOMER' THEN PERFORM neroxa_preacceptance.customer_sign(cid,a.expected,payload->>'name',true);
@@ -244,10 +244,10 @@ BEGIN
   OR (action='sign' AND ((op='CUSTOMER' AND c.signature_status NOT IN ('PENDING_NEROXA','SIGNED')) OR (op='PROVIDER' AND c.signature_status IS DISTINCT FROM 'SIGNED')))
   THEN RAISE EXCEPTION 'SIGNATURE_READBACK_FAILED'; END IF;
   IF action='sign' THEN
-   IF NOT EXISTS(SELECT 1 FROM public.neroxa_contract_signatures s WHERE s.contract_id=cid AND s.party=party AND s.contract_version=1 AND s.signer_user_id=a.actor_id)
+   IF NOT EXISTS(SELECT 1 FROM public.neroxa_contract_signatures s WHERE s.contract_id=cid AND s.party=signature_party AND s.contract_version=1 AND s.signer_user_id=a.actor_id)
    THEN RAISE EXCEPTION 'SIGNATURE_READBACK_FAILED'; END IF;
    result:=jsonb_build_object('ok',true,'contract_id',cid,'version',c.version,'sha256',a.instrument_sha256,
-    'party',party,'signature_status',c.signature_status,'contract_status',c.status,'billing_started',false);
+    'party',signature_party,'signature_status',c.signature_status,'contract_status',c.status,'billing_started',false);
   ELSE
    result:=jsonb_build_object('document',doc,'signingAvailable',available,'signature_status',c.signature_status,'contract_status',c.status,'billing_started',false);
   END IF;
