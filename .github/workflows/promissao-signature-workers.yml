@@ -30,7 +30,17 @@ jobs:
           module=$(cd "$lab" && node -p 'require.resolve("miniflare")')
           echo "MINIFLARE_MODULE=$module" >> "$GITHUB_ENV"
           (cd "$lab" && npm ls miniflare workerd)
-          ./node_modules/.bin/esbuild reviews/promissao-signature-workers/runtime-probe.ts --bundle --platform=node --format=esm --target=es2022 --external:node:* --banner:js='import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' --outfile="$lab/probe.mjs"
+          ./node_modules/.bin/esbuild reviews/promissao-signature-workers/runtime-probe.ts --bundle --platform=node --conditions=workerd,worker,cloudflare --format=esm --target=es2022 --external:node:* --external:cloudflare:* --metafile="$lab/probe-meta.json" --banner:js='import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' --outfile="$lab/probe.mjs"
+          node --input-type=module - "$lab/probe-meta.json" <<'JS'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          const meta = JSON.parse(readFileSync(process.argv[2], "utf8"));
+          const inputs = Object.keys(meta.inputs);
+          const socket = inputs.filter(p => p.includes("pg-cloudflare/"));
+          assert.ok(socket.some(p => /pg-cloudflare\/(dist\/index\.js|esm\/index\.mjs)$/.test(p)), "Cloudflare socket implementation missing");
+          assert.ok(!socket.some(p => /\/empty\.js$/.test(p)), "Node-only empty socket stub selected");
+          console.log("PROBE_WORKER_SOCKET_EXPORT_PASS");
+          JS
           echo "PROBE_BUNDLE=$lab/probe.mjs" >> "$GITHUB_ENV"
       - name: Verify built ingress and private role isolation on disposable PostgreSQL
         run: |
