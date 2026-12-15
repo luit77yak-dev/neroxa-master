@@ -450,7 +450,7 @@ function MasterCommercialPage() {
 
   return (
     <MasterShell>
-      <div className="mx-auto min-w-0 max-w-[1500px] space-y-5 overflow-x-hidden px-3 py-4 sm:px-6 sm:py-5">
+      <div className="mx-auto w-full min-w-0 max-w-[1500px] space-y-5 overflow-x-hidden px-3 py-4 sm:px-6 sm:py-5">
         <section className="w-full min-w-0 rounded-2xl border border-border bg-card p-4 shadow-soft sm:p-5">
           <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0">
@@ -477,12 +477,12 @@ function MasterCommercialPage() {
               </Button>
               {canPerform(role, "manageCommercial") && (
                 <>
-                  <Link to="/master-contratos" className="w-full">
-                    <Button className="w-full" variant="outline">
+                  <Button asChild className="w-full" variant="outline">
+                    <Link to="/master-contratos" reloadDocument>
                       <FileCheck2 className="h-4 w-4" />
                       Contratos
-                    </Button>
-                  </Link>
+                    </Link>
+                  </Button>
                   <Button
                     className="w-full"
                     onClick={() => setShowNewProposal((current) => !current)}
@@ -1408,6 +1408,7 @@ function MasterCommercialPage() {
             </p>
             <Link
               to="/master"
+              reloadDocument
               className="mt-4 inline-flex items-center gap-2 text-xs font-semibold text-white"
             >
               Voltar ao Master <ArrowRight className="h-3.5 w-3.5" />
