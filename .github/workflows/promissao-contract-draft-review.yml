@@ -1,0 +1,42 @@
+# Disposable database only. No credentials, no production access.
+name: Promissao contract draft focused review
+on:
+  push:
+    branches: [review/promissao-contract-draft-20261215]
+    paths:
+      - 'reviews/promissao-contract-draft/**'
+      - '.github/workflows/promissao-contract-draft-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  draft-review:
+    if: github.repository == 'luit77yak-dev/neroxa-master' && github.ref == 'refs/heads/review/promissao-contract-draft-20261215'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rehearse exact guard preimages and closed draft candidate
+        run: |
+          set -euo pipefail
+          review=reviews/promissao-contract-draft
+          pg=$(docker run --rm -d --network none -e POSTGRES_PASSWORD=synthetic-local-only postgres:17.11-bookworm)
+          trap 'docker stop "$pg" >/dev/null' EXIT
+          for i in $(seq 1 30); do
+            if docker exec "$pg" pg_isready -q -U postgres; then
+              [[ $(docker exec "$pg" psql -XAt -U postgres -c 'SHOW server_version_num' 2>/dev/null || true) == 170011 ]] && break
+            fi
+            sleep 1
+          done
+          [[ $(docker exec "$pg" psql -XAt -U postgres -c 'SHOW server_version_num') == 170011 ]]
+          psql() { docker exec -i "$pg" psql -X -U postgres -v ON_ERROR_STOP=1 "$@"; }
+          psql < "$review/fixture.sql"
+          psql < "$review/draft.review.sql"
+          [[ $(psql -Atc "SELECT to_regclass('neroxa_preacceptance.contract_draft_authorizations') IS NULL") == t ]]
+          # Commit candidate only inside the network-isolated disposable database.
+          sed 's/^ROLLBACK;$/COMMIT;/' "$review/draft.review.sql" | psql
+          psql < "$review/draft.test.sql" | tee "$RUNNER_TEMP/contract-draft.log"
+          grep -Fx CONTRACT_DRAFT_FOCUSED_FIXTURE_PASS "$RUNNER_TEMP/contract-draft.log"
+          echo 'PRODUCTION_DB=NO; DEPLOY=NO; BILLING=NO; SIGNATURE=NO'
