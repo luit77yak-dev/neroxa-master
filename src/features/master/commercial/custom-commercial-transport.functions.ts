@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isOwnerProposalAction, isProposalOwnerHost } from "./proposal-owner-surface";
+import { isCustomerSignatureAction, isPrivateSignatureAction } from "./signature-portal-surface";
 import type { Json } from "@/integrations/supabase/types";
 import { contractDraftActionSchema } from "./contract-private-draft";
 import { assertInstrumentRegistrationStage } from "./instrument-registration-stage";
@@ -150,5 +151,43 @@ export const createReviewedContractDraft = createServerFn({ method: "POST" })
       );
     } catch {
       throw new Error("Rascunho não confirmado. Confira o estado antes de repetir.");
+    }
+  });
+
+// Separate endpoint: proposal-only dispatch never admits contract operations.
+export const reviewedSignatureAction = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(commercialActionSchema)
+  .handler(async ({ context, data }) => {
+    setResponseHeader("Cache-Control", "no-store");
+    const request = getRequest();
+    const customer = isCustomerSignatureAction(data.action);
+    if (
+      !isPrivateSignatureAction(data.action) ||
+      isProposalOwnerHost(request) !== customer ||
+      (customer && process.env["NEROXA_OWNER_SIGNATURE_ENABLED"] !== "true")
+    ) {
+      throw new Error("Canal de assinatura indisponível.");
+    }
+    const header = request.headers.get("authorization");
+    const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
+    if (!token) throw new Error("Sessão comercial inválida.");
+    const verified = await context.supabase.auth.getUser(token);
+    if (verified.error || !verified.data.user) throw new Error("Sessão comercial inválida.");
+    const claims = verifiedCommercialClaims(context.claims, context.userId, verified.data.user.id);
+    if (claims.aal !== "aal2") throw new Error("Autenticação multifator necessária.");
+    try {
+      const { executePrivateSignatureStage } = await import("./contract-private-signature");
+      const { privateProposalQuery, privateOwnerProposalQuery } =
+        await import("./proposal-private-driver.server");
+      return (await executePrivateSignatureStage(
+        request,
+        data,
+        claims,
+        process.env,
+        customer ? privateOwnerProposalQuery : privateProposalQuery,
+      )) as Json;
+    } catch {
+      throw new Error("Operação não confirmada. Consulte o contrato antes de repetir.");
     }
   });

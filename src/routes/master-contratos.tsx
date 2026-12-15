@@ -1,6 +1,8 @@
 import { mayUseLegacyAction, reviewScope } from "@/features/master/commercial/contract-scope";
 import { ContractV1Preview } from "@/features/master/commercial/ContractV1Preview";
 import { InstrumentRegistration } from "@/features/master/commercial/InstrumentRegistration";
+import { ReviewedContractIssue } from "@/features/master/commercial/ReviewedContractIssue";
+import { privateSignatureLink } from "@/features/master/commercial/signature-portal-surface";
 import { mayPreparePromissaoInstrument } from "@/features/master/commercial/instrument-registration-stage";
 import { reviewSignatureDisplay } from "@/features/master/commercial/signature-display";
 import { useEffect, useMemo, useState } from "react";
@@ -260,6 +262,14 @@ function MasterContractsPage() {
                 const legacyActions = mayUseLegacyAction(contract);
                 const canReviewDraft =
                   contract.status === "DRAFT" && contract.signature_status === "NOT_SENT";
+                const personalized =
+                  !legacyActions &&
+                  reviewScope(contract).kind === "custom" &&
+                  /promiss[aã]o/i.test(
+                    [client?.trade_name, client?.legal_name].filter(Boolean).join(" "),
+                  ) &&
+                  contract.status === "DRAFT" &&
+                  contract.version === 1;
                 const canSend = legacyActions && canReviewDraft;
                 const canSign =
                   legacyActions &&
@@ -468,7 +478,43 @@ function MasterContractsPage() {
                         />
                       )}
 
-                    {selectedId === contract.id && !legacyActions && (
+                    {selectedId === contract.id &&
+                      personalized &&
+                      canPerform(role, "manageCommercial") && (
+                        <section className="mt-4 space-y-3 rounded-xl border p-4 text-sm">
+                          {canReviewDraft && (
+                            <ReviewedContractIssue id={contract.id} onIssued={() => void load()} />
+                          )}
+                          {["PENDING_CUSTOMER", "PENDING_NEROXA", "SIGNED"].includes(
+                            contract.signature_status,
+                          ) && (
+                            <div className="space-y-3">
+                              <a
+                                className="block underline"
+                                href={privateSignatureLink(contract.id, false)}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                Abrir link autenticado do cliente
+                              </a>
+                              {contract.signature_status !== "PENDING_CUSTOMER" && (
+                                <a
+                                  className="block underline"
+                                  href={privateSignatureLink(contract.id, true)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  Consultar ou assinar como NEROXA
+                                </a>
+                              )}
+                            </div>
+                          )}
+                          <p className="text-muted-foreground">
+                            A assinatura não ativa o sistema nem inicia a mensalidade.
+                          </p>
+                        </section>
+                      )}
+                    {selectedId === contract.id && !legacyActions && !personalized && (
                       <p className="mt-3 text-sm text-muted-foreground">
                         Ações do contrato personalizado aguardam liberação específica.
                       </p>
