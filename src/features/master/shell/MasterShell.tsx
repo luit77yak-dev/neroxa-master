@@ -294,6 +294,7 @@ function MasterNavItem({
   return (
     <Link
       to={item.to}
+      reloadDocument
       onClick={onNavigate}
       className={`relative flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm transition ${
         active
