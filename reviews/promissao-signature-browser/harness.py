@@ -8,6 +8,7 @@ files = {
     'index.html': '''<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Assinatura sintética</title></head><body><div id="root"></div><script type="module" src="/.signature-browser-lab/entry.tsx"></script></body></html>''',
     'entry.tsx': '''import React from "react";
 import {createRoot} from "react-dom/client";
+import "../src/styles.css";
 import {CustomCommercialEntry} from "../src/features/master/commercial/CustomCommercialEntry";
 import {ReviewedContractIssue} from "../src/features/master/commercial/ReviewedContractIssue";
 const id="70000000-0000-4000-8000-000000000099";
@@ -58,12 +59,13 @@ export async function createReviewedContractDraft(){throw Error("Draft already p
 export async function registerReviewedInstrument(){throw Error("Instrument already prepared in isolated fixture");}
 ''',
     'build.mjs': '''import {build} from "vite";
+import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 const root=process.cwd(),lab=path.join(root,".signature-browser-lab");
 await build({configFile:false,root,publicDir:false,resolve:{alias:[
  {find:"@/integrations/supabase/client",replacement:path.join(lab,"auth.ts")},
  {find:"@",replacement:path.join(root,"src")}
-]},plugins:[{name:"closed-signature-server-fixture",enforce:"pre",resolveId(id){if(id==="./custom-commercial-transport.functions")return path.join(lab,"server.ts");}}],esbuild:{jsx:"automatic"},build:{outDir:path.resolve(process.argv[2]),emptyOutDir:true,rollupOptions:{input:path.join(lab,"index.html")}}});'''
+]},plugins:[tailwindcss(),{name:"closed-signature-server-fixture",enforce:"pre",resolveId(id){if(id==="./custom-commercial-transport.functions")return path.join(lab,"server.ts");}}],esbuild:{jsx:"automatic"},build:{outDir:path.resolve(process.argv[2]),emptyOutDir:true,rollupOptions:{input:path.join(lab,"index.html")}}});'''
 }
 for name, content in files.items():
     (lab / name).write_text(content + '\n')

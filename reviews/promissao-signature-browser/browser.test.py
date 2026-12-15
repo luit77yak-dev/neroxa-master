@@ -141,7 +141,17 @@ with sync_playwright() as pw:
     consult(customer)
     expect(customer.get_by_text("R$ 149,90",exact=True)).to_be_visible()
     expect(customer.get_by_text("R$ 99,90",exact=True)).to_be_visible()
-    assert customer.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+    # Do not accept an unstyled harness or suppress genuine horizontal overflow.
+    assert customer.evaluate("getComputedStyle(document.querySelector('main')).paddingLeft") == "16px"
+    layout = customer.evaluate("""() => ({
+        viewport: innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        overflowing: [...document.querySelectorAll('main *')]
+            .filter(e => e.getBoundingClientRect().right > innerWidth + 1)
+            .slice(0, 12).map(e => ({tag:e.tagName, classes:typeof e.className === 'string' ? e.className : '', width:e.getBoundingClientRect().width}))
+    })""")
+    print("SYNTHETIC_MOBILE_LAYOUT",json.dumps(layout),flush=True)
+    assert layout["scrollWidth"] <= layout["viewport"] + 1, layout
     sign = customer.get_by_role("button",name="Assinar contrato")
     expect(sign).to_be_disabled()
     customer.get_by_label("Nome completo do responsável").fill("Synthetic Owner")
