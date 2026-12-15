@@ -456,24 +456,24 @@ GRANT EXECUTE ON FUNCTION public.send_neroxa_contract_for_signature(uuid),public
 DO $verify$
 BEGIN
  IF EXISTS(SELECT 1 FROM (VALUES
- ('neroxa_preacceptance.contract_document','572dfcefd09114d0bc9c270af80f221e'),
- ('neroxa_preacceptance.customer_actor','7d65b3db71ec0e73c0d9907ee0cdb7ea'),
- ('neroxa_preacceptance.customer_sign','6973ed446e4bdea16db29d0624cd13ad'),
- ('neroxa_preacceptance.guard_custom_decision','26e94cda2c8f4e050e411b86da36973b'),
- ('neroxa_preacceptance.issue_contract','1d17a639f9f9be091a104723a15b8874'),
- ('neroxa_preacceptance.prevent_instrument_change','81327361f4e43739f89d8e2c04a9affb'),
- ('neroxa_preacceptance.proposal_stage_later_fence','f6b33b037c271625689eb3e58a2f2e32'),
- ('neroxa_preacceptance.provider_sign','35d756bc71081faf58267b6e2785e236'),
- ('neroxa_preacceptance.register_instrument','36ea907074182e3d509cb1a3208796bb'),
- ('neroxa_preacceptance.review_contract','9244ca50b25598ad2c599a2353b74253'),
- ('neroxa_preacceptance.signature_authorized','63582049cd60a36d7e62ada75ddcf9d1'),
- ('public.neroxa_register_reviewed_instrument_v1','8108879554e520375a3b3f0e7f523a0f'),
- ('public.prevent_neroxa_contract_commercial_change','1735a2043bb230bc3c2db6e89dfd8b85'),
- ('public.send_neroxa_contract_for_signature','8d9c78810afe8f08d435db66c33a8edd'),
- ('public.sign_neroxa_contract','d31c2bba9c8290622b58cda48a9dbb10')
+ ('neroxa_preacceptance.contract_document(uuid)','572dfcefd09114d0bc9c270af80f221e'),
+ ('neroxa_preacceptance.customer_actor(uuid)','7d65b3db71ec0e73c0d9907ee0cdb7ea'),
+ ('neroxa_preacceptance.customer_sign(uuid,jsonb,text,boolean)','6973ed446e4bdea16db29d0624cd13ad'),
+ ('neroxa_preacceptance.guard_custom_decision()','26e94cda2c8f4e050e411b86da36973b'),
+ ('neroxa_preacceptance.issue_contract(uuid)','1d17a639f9f9be091a104723a15b8874'),
+ ('neroxa_preacceptance.prevent_instrument_change()','81327361f4e43739f89d8e2c04a9affb'),
+ ('neroxa_preacceptance.proposal_stage_later_fence()','f6b33b037c271625689eb3e58a2f2e32'),
+ ('neroxa_preacceptance.provider_sign(uuid,jsonb,text,text,boolean)','35d756bc71081faf58267b6e2785e236'),
+ ('neroxa_preacceptance.register_instrument(uuid,integer,text,text)','36ea907074182e3d509cb1a3208796bb'),
+ ('neroxa_preacceptance.review_contract(uuid)','9244ca50b25598ad2c599a2353b74253'),
+ ('neroxa_preacceptance.signature_authorized(uuid,jsonb,text,text,text,boolean)','63582049cd60a36d7e62ada75ddcf9d1'),
+ ('public.neroxa_register_reviewed_instrument_v1(uuid,integer,text,text)','8108879554e520375a3b3f0e7f523a0f'),
+ ('public.prevent_neroxa_contract_commercial_change()','1735a2043bb230bc3c2db6e89dfd8b85'),
+ ('public.send_neroxa_contract_for_signature(uuid)','8d9c78810afe8f08d435db66c33a8edd'),
+ ('public.sign_neroxa_contract(uuid,text,text)','d31c2bba9c8290622b58cda48a9dbb10')
  ) AS expected(name,hash) WHERE NOT EXISTS(
  SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
- WHERE n.nspname||'.'||p.proname=expected.name AND md5(pg_get_functiondef(p.oid))=expected.hash
+ WHERE p.oid=to_regprocedure(expected.name) AND CASE WHEN p.prokind='f' THEN md5(pg_get_functiondef(p.oid))=expected.hash ELSE false END
  AND pg_get_userbyid(p.proowner)='postgres'))
  THEN RAISE EXCEPTION 'SIGNATURE_FIXTURE_PREIMAGE_MISMATCH'; END IF;
 END $verify$;
