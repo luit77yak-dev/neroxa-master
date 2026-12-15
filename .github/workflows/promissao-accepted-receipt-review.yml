@@ -1,0 +1,45 @@
+name: Promissao accepted receipt focused review
+on:
+  push:
+    branches: [review/promissao-accepted-receipt-20261215]
+    paths:
+      - 'reviews/promissao-accepted-receipt/**'
+      - '.github/workflows/promissao-accepted-receipt-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    if: github.repository == 'luit77yak-dev/neroxa-master' && github.ref == 'refs/heads/review/promissao-accepted-receipt-20261215'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Rehearse read-only decision receipt
+        run: |
+          set -euo pipefail
+          review=reviews/promissao-accepted-receipt
+          pg=$(docker run --rm -d --network none -e POSTGRES_PASSWORD=synthetic-local-only postgres:17.11-bookworm)
+          trap 'docker stop "$pg" >/dev/null' EXIT
+          for i in $(seq 1 30); do
+            if docker exec "$pg" pg_isready -q -U postgres; then
+              [[ $(docker exec "$pg" psql -XAt -U postgres -c 'SHOW server_version_num' 2>/dev/null || true) == 170011 ]] && break
+            fi
+            sleep 1
+          done
+          [[ $(docker exec "$pg" psql -XAt -U postgres -c 'SHOW server_version_num') == 170011 ]]
+          psql() { docker exec -i "$pg" psql -X -U postgres -v ON_ERROR_STOP=1 "$@"; }
+          psql < "$review/fixture.sql"
+          psql <<'SQL'
+          SET SESSION AUTHORIZATION neroxa_promissao_owner_runtime;
+          SELECT public.receipt_denied(public.receipt_claims(),'PROPOSAL_NOT_AVAILABLE');
+          RESET SESSION AUTHORIZATION;
+          SQL
+          psql < "$review/review.sql"
+          [[ $(psql -Atc "SELECT md5(pg_get_functiondef('neroxa_preacceptance.review_proposal(uuid)'::regprocedure))") == ecadca8e125a92d069a08c62d14c8cf3 ]]
+          sed 's/^ROLLBACK;$/COMMIT;/' "$review/review.sql" | psql
+          psql < "$review/receipt.test.sql" | tee "$RUNNER_TEMP/receipt.log"
+          grep -Fx ACCEPTED_RECEIPT_FOCUSED_PASS "$RUNNER_TEMP/receipt.log"
+          echo 'PRODUCTION_DB=NO; DEPLOY=NO; BILLING=NO'
