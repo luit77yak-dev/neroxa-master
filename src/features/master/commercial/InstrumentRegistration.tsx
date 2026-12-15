@@ -17,6 +17,7 @@ export function InstrumentRegistration({ id, version }: { id: string; version: n
   const read = async (file: File | undefined) => {
     setBusy(true);
     setBody("");
+    setSha256("");
     setConfirmed(false);
     setMessage("");
     try {
@@ -66,6 +67,9 @@ export function InstrumentRegistration({ id, version }: { id: string; version: n
       <h3 className="font-semibold">Instrumento contratual integral · versão {version}</h3>
       <p className="text-muted-foreground">
         Registro privado, condicionado à autorização específica e ao MFA. Não use minutas.
+      </p>
+      <p className="text-muted-foreground">
+        A proposta aceita não autoriza emissão, assinatura ou cobrança.
       </p>
       {!done && (
         <>

@@ -198,15 +198,17 @@ export async function validateInstrumentRegistration(
   return data;
 }
 
-const registrationReceiptSchema = z.object({
-  contract_id: z.string().uuid(),
-  version: z.number().int().positive(),
-  sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  registered: z.literal(true),
-  issued: z.literal(false),
-  signed: z.literal(false),
-  billing: z.literal(false),
-});
+const registrationReceiptSchema = z
+  .object({
+    contract_id: z.string().uuid(),
+    version: z.number().int().positive(),
+    sha256: z.string().regex(/^[a-f0-9]{64}$/),
+    registered: z.literal(true),
+    issued: z.literal(false),
+    signed: z.literal(false),
+    billing: z.literal(false),
+  })
+  .strict();
 
 export function verifiedRegistrationReceipt(
   raw: unknown,
