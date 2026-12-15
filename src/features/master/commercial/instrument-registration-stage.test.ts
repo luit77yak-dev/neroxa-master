@@ -140,8 +140,7 @@ describe("instrument preparation display", () => {
     expect(mayPreparePromissaoInstrument({ ...contract, status: "ACTIVE" }, proposal)).toBe(false);
     expect(mayPreparePromissaoInstrument({ ...contract, setup_value: 0 }, proposal)).toBe(false);
     expect(mayPreparePromissaoInstrument({ ...contract, client_id: id }, proposal)).toBe(false);
-    expect(mayPreparePromissaoInstrument({ ...contract, custom_scope: ["central"] }, proposal)).toBe(
-      false,
-    );
+    const wrongScope = { ...contract, custom_scope: ["central"] };
+    expect(mayPreparePromissaoInstrument(wrongScope, proposal)).toBe(false);
   });
 });
