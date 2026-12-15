@@ -156,7 +156,8 @@ export function createPrivateMasterReads(c: Context) {
         },
         security: {
           session_timeout_minutes: s.session_timeout_minutes,
-          require_reauthentication_for_sensitive_actions: s.require_reauthentication_for_sensitive_actions,
+          require_reauthentication_for_sensitive_actions:
+            s.require_reauthentication_for_sensitive_actions,
         },
         legal_profile: legalProfile(r.legal_profile),
       };

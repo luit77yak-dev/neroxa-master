@@ -29,9 +29,9 @@ function fixture(
   response: unknown,
   options: { origin?: string; token?: string; status?: number } = {},
 ) {
-  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () =>
-    Response.json(response, { status: options.status ?? 200 }),
-  );
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockImplementation(async () => Response.json(response, { status: options.status ?? 200 }));
   const client = createPrivateMasterReads({
     getSession: async () => ({
       data: {

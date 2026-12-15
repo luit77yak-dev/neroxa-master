@@ -267,7 +267,11 @@ function MasterContractsPage() {
             <Card className="border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
               Perfil jurídico indisponível. A lista foi carregada, mas o envio e a assinatura
               permanecem bloqueados.
-              <Button variant="outline" className="mt-2 w-full sm:w-auto" onClick={() => void load()}>
+              <Button
+                variant="outline"
+                className="mt-2 w-full sm:w-auto"
+                onClick={() => void load()}
+              >
                 Tentar novamente
               </Button>
             </Card>
