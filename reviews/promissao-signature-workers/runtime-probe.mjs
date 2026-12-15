@@ -4,7 +4,18 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 
-const { Miniflare } = await import(pathToFileURL(process.env.MINIFLARE_MODULE).href);
+const { Miniflare, convertV4MiniflareOptions, Response: RuntimeResponse } = await import(
+  pathToFileURL(process.env.MINIFLARE_MODULE).href
+);
+assert.equal(typeof convertV4MiniflareOptions, "function");
+assert.equal(typeof RuntimeResponse, "function");
+// The v5 converter is the upstream-supported migration path. Supply the complete
+// explicit module list rather than the removed automatic module discovery rules.
+function emulator(config) {
+  const converted = convertV4MiniflareOptions(config);
+  assert.equal(converted.workers.length, 1);
+  return new Miniflare(converted);
+}
 const output = resolve(".output/server");
 const generated = JSON.parse(readFileSync(resolve(output, "wrangler.json"), "utf8"));
 // Local runtime only. Do not edit the generated artifact or claim exact parity.
@@ -16,12 +27,11 @@ console.log("WORKER_COMPATIBILITY_DATE", generated.compatibility_date);
 console.log("LOCAL_EMULATOR_COMPATIBILITY_DATE", labDate);
 console.log(exactDate ? "EXACT_RUNTIME_DATE_MATCH" : "EXACT_RUNTIME_DATE_BLOCKED");
 const options = {
-  modules: true,
   compatibilityDate: labDate,
   compatibilityFlags: [...new Set([...(generated.compatibility_flags ?? []), "nodejs_compat"])],
   cf: false,
   host: "127.0.0.1",
-  outboundService: () => new Response("External network disabled", { status: 503 }),
+  outboundService: () => new RuntimeResponse("External network disabled", { status: 503 }),
 };
 const owner = "https://propostas.neroxa.ia.br";
 const cid = "70000000-0000-4000-8000-000000000099";
@@ -38,14 +48,26 @@ const baseBindings = {
   SUPABASE_URL: "https://auth.invalid",
   SUPABASE_PUBLISHABLE_KEY: "synthetic-not-a-real-key",
 };
+const entry = resolve(output, generated.main ?? "index.mjs");
+const serverFiles = readdirSync(output, { recursive: true })
+  .filter((p) => /\.(mjs|js)$/.test(p))
+  .sort();
+const modules = [
+  { type: "ESModule", path: entry },
+  ...serverFiles
+    .map((p) => resolve(output, p))
+    .filter((p) => p !== entry)
+    .map((path) => ({ type: "ESModule", path })),
+];
+assert.ok(modules.length > 1, "Expected a compiled module graph");
+console.log("EXPLICIT_WORKER_MODULES", modules.length);
 function built(bindings) {
-  return new Miniflare({
+  return emulator({
     ...options,
-    scriptPath: resolve(output, generated.main ?? "index.mjs"),
+    modules,
     modulesRoot: output,
-    modulesRules: [{ type: "ESModule", include: ["**/*.mjs", "**/*.js"], fallthrough: true }],
     bindings: { ...baseBindings, ...bindings },
-    serviceBindings: { ASSETS: () => new Response(null, { status: 404 }) },
+    serviceBindings: { ASSETS: () => new RuntimeResponse(null, { status: 404 }) },
   });
 }
 async function closed(mf, path, init) {
@@ -96,9 +118,6 @@ try {
 }
 // Record generated artifact digest and candidate endpoint identifiers without guessing or
 // making a release approval dependent on an unverified manifest match.
-const serverFiles = readdirSync(output, { recursive: true })
-  .filter((p) => /\.(mjs|js)$/.test(p))
-  .sort();
 const hash = createHash("sha256");
 for (const path of serverFiles) {
   hash.update(path);
@@ -110,9 +129,10 @@ const staffUrl = process.env.LAB_STAFF_DATABASE_URL;
 const ownerUrl = process.env.LAB_OWNER_DATABASE_URL;
 assert.match(staffUrl, /^postgresql:\/\/neroxa_promissao_runtime:[a-f0-9]+@127\.0\.0\.1:55432\/postgres$/);
 assert.match(ownerUrl, /^postgresql:\/\/neroxa_promissao_owner_runtime:[a-f0-9]+@127\.0\.0\.1:55432\/postgres$/);
-const probe = new Miniflare({
+const probePath = resolve(process.env.PROBE_BUNDLE);
+const probe = emulator({
   ...options,
-  scriptPath: resolve(process.env.PROBE_BUNDLE),
+  modules: [{ type: "ESModule", path: probePath }],
   hyperdrives: { NEROXA_PROMISSAO_DB: staffUrl, NEROXA_PROMISSAO_OWNER_DB: ownerUrl },
 });
 try {

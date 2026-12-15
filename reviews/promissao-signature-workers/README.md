@@ -7,3 +7,5 @@ Duas provas separadas: Worker compilado verifica fechamento por padrão, ingress
 Pendências após eventual PASS: identificar e conferir os IDs reais do manifesto do artefato a liberar; integração SSR/HTTP autenticada com Supabase e Hyperdrive em ambiente integralmente isolado; restauração integral, concorrência, aprovação independente, instrumento definitivo e autorizações de produção. Não confundir o PASS focal com GO comercial.
 
 Atualização 15/12: o build gera compatibility_date 2026-12-15; Miniflare 4 antigo suporta apenas 2026-08-06. O laboratório fixa Miniflare 5.20261208.1 (workerd 1.20261208.1), com data local máxima 2026-12-08. Se a data gerada for posterior, registra EXACT_RUNTIME_DATE_BLOCKED e executa somente a prova focal com a data suportada. Não modifica wrangler.json, código ou configuração produtiva. Um PASS focal não encerra o bloqueio de paridade exata.
+
+Correção da configuração v5: usa convertV4MiniflareOptions, a migração fornecida pelo pacote, e lista explícita de módulos ES, com o arquivo de entrada em primeiro lugar. Mantém o bloqueio de rede externa e a distinção entre prova focal e paridade exata.
