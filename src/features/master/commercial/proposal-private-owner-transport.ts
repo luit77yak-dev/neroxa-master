@@ -8,6 +8,7 @@ import {
   type verifiedCommercialClaims,
 } from "./custom-commercial-transport";
 import { allowOwnerProposalRequest } from "./proposal-owner-surface";
+import { completedProposalReview } from "./proposal-review-receipt";
 
 type Input = z.infer<typeof commercialActionSchema>;
 type Claims = ReturnType<typeof verifiedCommercialClaims>;
@@ -20,7 +21,8 @@ const epoch = z
   .pipe(z.number().int().positive());
 const scopeSchema = z.object({
   owner: z.string().uuid(),
-  session: z.string().uuid(),
+  session: z.string().uuid().optional(),
+  sessionPolicy: z.literal("VALID_OWNER_SESSION").optional(),
   proposalId: z.string().uuid(),
   clientId: z.string().uuid(),
   startsAt: epoch,
@@ -67,6 +69,7 @@ export async function executePrivateOwnerProposalAction(
   const scope = scopeSchema.safeParse({
     owner: env.NEROXA_PROMISSAO_OWNER_ID,
     session: env.NEROXA_PROMISSAO_OWNER_SESSION_ID,
+    sessionPolicy: env.NEROXA_PROMISSAO_OWNER_SESSION_POLICY,
     proposalId: env.NEROXA_PROPOSAL_ONLY_ID,
     clientId: env.NEROXA_PROPOSAL_ONLY_CLIENT_ID,
     startsAt: env.NEROXA_PROMISSAO_OWNER_STARTS_AT,
@@ -93,7 +96,10 @@ export async function executePrivateOwnerProposalAction(
     claims.iss !== "https://iefaoaqzltvpfabyeelj.supabase.co/auth/v1" ||
     (claims.aal !== "aal1" && claims.aal !== "aal2") ||
     claims.sub !== scope.data.owner ||
-    claims.session_id !== scope.data.session ||
+    !z.string().uuid().safeParse(claims.session_id).success ||
+    (scope.data.sessionPolicy === "VALID_OWNER_SESSION"
+      ? scope.data.session !== undefined
+      : !scope.data.session || claims.session_id !== scope.data.session) ||
     (input.action !== "review_proposal" && input.action !== "decide_proposal")
   )
     throw new Error("Canal comercial indisponível.");
@@ -121,7 +127,10 @@ export async function executePrivateOwnerProposalAction(
   }
   const result = await query(sql, args);
   if (result.rows.length !== 1) throw new Error("Operação sem recibo confirmado.");
-  return input.action === "review_proposal"
-    ? document(result.rows[0].receipt, pid, org)
-    : decisionReceipt.parse(result.rows[0].receipt);
+  if (input.action !== "review_proposal") return decisionReceipt.parse(result.rows[0].receipt);
+  const receipt = result.rows[0].receipt;
+  const completed = completedProposalReview(receipt);
+  return completed
+    ? { ...completed, document: document(completed.document, pid, org) }
+    : document(receipt, pid, org);
 }

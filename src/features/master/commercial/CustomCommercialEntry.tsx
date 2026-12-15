@@ -17,6 +17,7 @@ import { prepareRegisteredContractCopy } from "./registered-contract-copy";
 import { CommercialMfa, commercialMfaSession } from "./CommercialMfa";
 import { proposalRecoveryId, proposalRecoveryPath } from "./proposal-recovery";
 import { proposalOwnerOrigin } from "./proposal-owner-surface";
+import { completedProposalReview } from "./proposal-review-receipt";
 
 const termsSchema = z.object({
   id: z.string().uuid(),
@@ -113,6 +114,8 @@ function CustomReview({
   const [packet, setPacket] = useState<Packet | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [done, setDone] = useState(false);
+  const [proposalDecision, setProposalDecision] = useState<"ACCEPTED" | "REJECTED" | null>(null);
+  const [proposalDecisionAt, setProposalDecisionAt] = useState<string | null>(null);
   const [signingAvailable, setSigningAvailable] = useState(false);
   const [signerName, setSignerName] = useState("");
   const [signerRole, setSignerRole] = useState("");
@@ -127,6 +130,8 @@ function CustomReview({
     setSignerName("");
     setSignerRole("");
     setDone(false);
+    setProposalDecision(null);
+    setProposalDecisionAt(null);
     const action =
       kind === "proposal"
         ? "review_proposal"
@@ -139,7 +144,8 @@ function CustomReview({
     if (nextPacket) {
       await verifyContractInstrument(nextPacket.instrument, nextPacket.version);
     }
-    const nextTerms = nextPacket?.proposal ?? termsSchema.parse(result);
+    const completed = kind === "proposal" ? completedProposalReview(result) : null;
+    const nextTerms = nextPacket?.proposal ?? termsSchema.parse(completed?.document ?? result);
     const scope = reviewScope({
       custom_scope: nextTerms.scope,
       custom_scope_version: nextTerms.scope_version,
@@ -150,7 +156,13 @@ function CustomReview({
     ) {
       throw new Error("Documento comercial inválido.");
     }
-    setDocument(JSON.stringify(review ? review.document : result));
+    if (completed) {
+      setDone(true);
+      setProposalDecision(completed.decision);
+      setProposalDecisionAt(completed.decided_at);
+    } else {
+      setDocument(JSON.stringify(review ? review.document : result));
+    }
     setSigningAvailable(review?.signingAvailable === true);
     setTerms(nextTerms);
     setPacket(nextPacket);
@@ -221,6 +233,7 @@ function CustomReview({
         confirmed: true,
       });
       setDone(true);
+      setProposalDecision(decision);
       setConfirmed(false);
       setDocument(null);
       setMessage(decision === "ACCEPTED" ? "Proposta aceita." : "Proposta recusada.");
@@ -440,7 +453,26 @@ function CustomReview({
                 <p className="mt-2 whitespace-pre-wrap break-words leading-6">{terms.notes}</p>
               </section>
             )}
-            {kind === "proposal" && (
+            {kind === "proposal" && proposalDecision && (
+              <section role="status" className="space-y-2 rounded-xl border border-border p-4">
+                <h3 className="font-semibold">
+                  {proposalDecision === "ACCEPTED" ? "Proposta aceita" : "Proposta recusada"}
+                </h3>
+                {proposalDecisionAt && (
+                  <p>
+                    Decisão registrada em{" "}
+                    {new Intl.DateTimeFormat("pt-BR", {
+                      dateStyle: "short",
+                      timeStyle: "short",
+                      timeZone: "America/Sao_Paulo",
+                    }).format(new Date(proposalDecisionAt))}
+                  </p>
+                )}
+                <p>Documento disponível para consulta. Não é necessário responder novamente.</p>
+                <p>Este registro não é uma assinatura de contrato nem inicia cobrança.</p>
+              </section>
+            )}
+            {kind === "proposal" && proposalDecision !== "REJECTED" && (
               <section className="rounded-xl border border-border p-4">
                 <h3 className="font-semibold">Próximas etapas</h3>
                 <ol className="mt-3 list-decimal space-y-2 pl-5 text-muted-foreground">
@@ -556,7 +588,7 @@ function CustomReview({
                 )}
               </section>
             )}
-            {kind === "proposal" && !done && (
+            {kind === "proposal" && !done && !proposalDecision && (
               <>
                 <label className="flex items-start gap-2">
                   <input

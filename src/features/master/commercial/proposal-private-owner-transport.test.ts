@@ -195,6 +195,66 @@ describe("Private owner proposal transport", () => {
     ).rejects.toThrow();
     expect(query).toHaveBeenCalledTimes(1);
   });
+  it("returns a completed document with a decision receipt and rejects altered terms", async () => {
+    const completed = {
+      document: doc,
+      decision: "ACCEPTED",
+      decided_at: "2026-12-15T18:53:00.822097+00:00",
+    };
+    const query = vi.fn().mockResolvedValue({ rows: [{ receipt: completed }] });
+    const action = { action: "review_proposal", id: pid } as const;
+    await expect(
+      executePrivateOwnerProposalAction(request, action, claims, env, query, now),
+    ).resolves.toEqual(completed);
+    for (const receipt of [
+      { ...completed, decision: "SENT" },
+      { ...completed, decided_at: "invalid" },
+      { ...completed, document: { ...doc, recurring: 1 } },
+      { ...completed, document: { ...doc, client_id: owner } },
+      { ...completed, unexpected: true },
+    ]) {
+      query.mockResolvedValueOnce({ rows: [{ receipt }] });
+      await expect(
+        executePrivateOwnerProposalAction(request, action, claims, env, query, now),
+      ).rejects.toThrow();
+    }
+  });
+
+  it("preserves V2 valid-owner-session admission without allowing a foreign subject", async () => {
+    const v2 = {
+      ...env,
+      NEROXA_PROMISSAO_OWNER_SESSION_ID: undefined,
+      NEROXA_PROMISSAO_OWNER_SESSION_POLICY: "VALID_OWNER_SESSION",
+    };
+    const query = vi.fn().mockResolvedValue({ rows: [{ receipt: doc }] });
+    const action = { action: "review_proposal", id: pid } as const;
+    for (const session_id of [session, "20000000-0000-4000-8000-000000000009"]) {
+      await expect(
+        executePrivateOwnerProposalAction(
+          request,
+          action,
+          { ...claims, session_id },
+          v2,
+          query,
+          now,
+        ),
+      ).resolves.toEqual(doc);
+    }
+    await expect(
+      executePrivateOwnerProposalAction(request, action, { ...claims, sub: org }, v2, query, now),
+    ).rejects.toThrow();
+    await expect(
+      executePrivateOwnerProposalAction(
+        request,
+        action,
+        claims,
+        { ...v2, NEROXA_PROMISSAO_OWNER_SESSION_ID: session },
+        query,
+        now,
+      ),
+    ).rejects.toThrow();
+  });
+
   it("isolates both bindings by host and request, with no fallback", async () => {
     const bindings = {
       NEROXA_PROMISSAO_DB: { connectionString: "staff" },
