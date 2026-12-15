@@ -24,7 +24,8 @@ describe("independent signature ingress", () => {
   it("allows only the pinned contract on the owner host", () => {
     const url = privateSignatureLink(id, false);
     expect(allowOwnerSignatureRequest(new Request(url), options)).toBe(true);
-    expect(allowOwnerSignatureRequest(new Request(url), { ...options, enabled: false })).toBe(false);
+    const disabled = { ...options, enabled: false };
+    expect(allowOwnerSignatureRequest(new Request(url), disabled)).toBe(false);
     expect(allowOwnerProposalRequest(new Request(url), { enabled: true })).toBe(false);
     const denied = [
       privateSignatureLink(other, false),
@@ -66,7 +67,8 @@ describe("independent signature ingress", () => {
 async function fixture() {
   const body = "Synthetic contract document. ".repeat(6);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
-  const sha256 = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+  const bytes = new Uint8Array(digest);
+  const sha256 = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   const document = { contract_id: id, version: 1, instrument: { body, version: 1, sha256 } };
   const review = {
     document,
@@ -105,7 +107,8 @@ describe("exact receipt presentation", () => {
     const expected = { id, sha256, provider: false };
     expect(readPrivateSignatureCompletion(receipt, expected)).toEqual(receipt);
     expect(() => readPrivateSignatureCompletion({ ok: true }, expected)).toThrow();
-    expect(() => readPrivateSignatureCompletion(receipt, { ...expected, provider: true })).toThrow();
+    const wrongParty = { ...expected, provider: true };
+    expect(() => readPrivateSignatureCompletion(receipt, wrongParty)).toThrow();
     const charged = { ...receipt, billing_started: true };
     expect(() => readPrivateSignatureCompletion(charged, expected)).toThrow();
     const wrongHash = { ...receipt, sha256: "a".repeat(64) };
