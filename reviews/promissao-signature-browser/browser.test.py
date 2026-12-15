@@ -73,6 +73,7 @@ def handler(route, actor):
         blocked.append(req.url)
         route.abort()
         return
+    assert req.headers.get("origin") == "https://" + expected_host
     assert req.headers.get("authorization") == "Bearer synthetic-signature-" + str(actor)
     packet = req.post_data_json
     m = re.fullmatch(r"select neroxa_promissao_transport\.([a-z_]+)\(\$1::jsonb,\$2::uuid,\$3::uuid,\$4::jsonb\) as receipt",packet["sql"])
@@ -89,7 +90,8 @@ def handler(route, actor):
     calls.append(op)
     try:
         result = scalar(f"SET SESSION AUTHORIZATION {role}; SELECT neroxa_promissao_transport.{op}({args});")
-    except RuntimeError:
+    except RuntimeError as error:
+        print("SYNTHETIC_SQL_DENIED",op,str(error)[:1000],flush=True)
         route.fulfill(status=403,body="Denied")
         return
     if op == "sign_customer_contract" and not lost[0]:
@@ -114,6 +116,7 @@ with sync_playwright() as pw:
         ctx.route("**/*",lambda route:handler(route,actor))
         p = ctx.new_page()
         p.on("pageerror",lambda e:errors.append(str(e)))
+        p.on("console",lambda msg:print(msg.text,flush=True) if msg.text.startswith("SYNTHETIC_SIGNATURE_ADAPTER_DENIED") else None)
         p.on("dialog",lambda d:d.accept())
         p.goto((master if actor == 1 else portal)+path)
         return p
@@ -122,7 +125,11 @@ with sync_playwright() as pw:
     mfa(issue)
     expect(issue.get_by_text("Acesso confirmado. Confira a emissão e clique novamente.")).to_be_visible(timeout=15000)
     issue.get_by_role("button",name="Emitir contrato autorizado").click()
-    expect(issue.get_by_text("Emissão confirmada. Nenhuma assinatura ou cobrança foi realizada.")).to_be_visible(timeout=15000)
+    try:
+        expect(issue.get_by_text("Emissão confirmada. Nenhuma assinatura ou cobrança foi realizada.")).to_be_visible(timeout=15000)
+    except AssertionError:
+        print("SYNTHETIC_ISSUE_DIAGNOSTIC",issue.locator("body").inner_text()[:1000],calls,blocked,errors,flush=True)
+        raise
     assert scalar("SELECT to_jsonb(signature_status) FROM public.neroxa_contracts") == "PENDING_CUSTOMER"
     assert scalar("SELECT to_jsonb(count(*)) FROM public.neroxa_contract_signatures") == 0
     psql(approvals)

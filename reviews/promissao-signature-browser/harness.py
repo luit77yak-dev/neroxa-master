@@ -44,12 +44,14 @@ export async function reviewedSignatureAction(input:{data:unknown;headers:Record
   const n=stage==="CUSTOMER"?2:1;
   Object.assign(env,{[prefix+"ENABLED"]:"true",[prefix+"ACTOR_ID"]:"10000000-0000-4000-8000-00000000000"+n,[prefix+"SESSION_ID"]:"20000000-0000-4000-8000-00000000000"+n,[prefix+"STARTS_AT"]:String(now-60),[prefix+"EXPIRES_AT"]:String(now+3600)});
  }
- const request=new Request(location.origin+"/__signature_lab",{method:"POST",headers:{origin:location.origin}});
- return executePrivateSignatureStage(request,input.data,claims,env,async(sql,values)=>{
+ // Chromium forbids setting Origin on a browser Request. This object represents
+ // the synthetic server-side request; Python independently checks real HTTP Origin.
+ const request={url:location.origin+"/__signature_lab",method:"POST",headers:new Headers({origin:location.origin})} as Request;
+ try { return await executePrivateSignatureStage(request,input.data,claims,env,async(sql,values)=>{
   const response=await fetch("/__signature_lab",{method:"POST",headers:{"Content-Type":"application/json",Authorization:input.headers.Authorization},body:JSON.stringify({sql,values})});
   if(!response.ok)throw new Error("Operação não confirmada.");
   return response.json();
- });
+ }); } catch(error) { console.warn("SYNTHETIC_SIGNATURE_ADAPTER_DENIED",error instanceof Error?error.message:"unknown"); throw error; }
 }
 export async function customCommercialAction(){throw Error("Proposal and downstream actions closed");}
 export async function createReviewedContractDraft(){throw Error("Draft already prepared in isolated fixture");}
