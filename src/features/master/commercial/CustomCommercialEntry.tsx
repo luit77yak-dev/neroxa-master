@@ -304,14 +304,30 @@ function CustomReview({
   return (
     <main className="min-h-screen bg-background px-4 py-6">
       <Card className="mx-auto max-w-3xl space-y-5 p-4 sm:p-7">
-        <header className="rounded-xl bg-emerald-950 p-5 text-white sm:p-7">
-          <p className="text-xs font-semibold tracking-widest text-emerald-200">
+        <header
+          className="rounded-xl bg-emerald-950 p-5 text-white sm:p-7"
+          style={
+            kind === "proposal"
+              ? { background: "linear-gradient(135deg, #073c2c, #065f46)", color: "#ffffff" }
+              : undefined
+          }
+        >
+          <p
+            className="text-xs font-semibold tracking-widest text-emerald-200"
+            style={kind === "proposal" ? { color: "#a7f3d0" } : undefined}
+          >
             NEROXA · SOLUÇÕES PERSONALIZADAS
           </p>
-          <h1 className="mt-3 break-words text-2xl font-semibold sm:text-3xl">
+          <h1
+            className="mt-3 break-words text-2xl font-semibold sm:text-3xl"
+            style={kind === "proposal" ? { color: "#ffffff" } : undefined}
+          >
             {kind === "proposal" ? "Proposta comercial" : "Revisão do contrato"}
           </h1>
-          <p className="mt-3 text-sm leading-6 text-emerald-100">
+          <p
+            className="mt-3 text-sm leading-6 text-emerald-100"
+            style={kind === "proposal" ? { color: "#ecfdf5" } : undefined}
+          >
             A mensalidade começa somente após o aceite operacional documentado.
           </p>
         </header>
@@ -330,7 +346,15 @@ function CustomReview({
         )}
         {!terms && !mfa && (
           <div className="space-y-3">
-            <Button disabled={busy} onClick={() => void open(false)}>
+            <Button
+              disabled={busy}
+              onClick={() => void open(false)}
+              style={
+                kind === "proposal"
+                  ? { width: "100%", minHeight: 48, backgroundColor: "#065f46", color: "#ffffff" }
+                  : undefined
+              }
+            >
               Consultar com minha sessão
             </Button>
             <form
@@ -349,6 +373,11 @@ function CustomReview({
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   className="mt-1 h-11 w-full rounded-lg border bg-background px-3"
+                  style={
+                    kind === "proposal"
+                      ? { minHeight: 48, borderColor: "#64748b", fontSize: 16 }
+                      : undefined
+                  }
                 />
               </label>
               <label className="block text-sm">
@@ -360,9 +389,22 @@ function CustomReview({
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   className="mt-1 h-11 w-full rounded-lg border bg-background px-3"
+                  style={
+                    kind === "proposal"
+                      ? { minHeight: 48, borderColor: "#64748b", fontSize: 16 }
+                      : undefined
+                  }
                 />
               </label>
-              <Button type="submit" disabled={busy}>
+              <Button
+                type="submit"
+                disabled={busy}
+                style={
+                  kind === "proposal"
+                    ? { width: "100%", minHeight: 48, backgroundColor: "#065f46", color: "#ffffff" }
+                    : undefined
+                }
+              >
                 Entrar e consultar
               </Button>
               {kind === "proposal" && (
@@ -371,6 +413,7 @@ function CustomReview({
                   variant="outline"
                   disabled={busy || !email.trim()}
                   onClick={() => void requestRecovery()}
+                  style={{ width: "100%", minHeight: 48 }}
                 >
                   Esqueci minha senha
                 </Button>
