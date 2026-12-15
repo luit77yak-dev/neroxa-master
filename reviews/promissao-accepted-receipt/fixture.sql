@@ -368,15 +368,6 @@ BEGIN
  RETURN neroxa_preacceptance.proposal_document(pid);
 END $function$;
 
-CREATE OR REPLACE FUNCTION neroxa_promissao_transport.decide_proposal(claims jsonb, pid uuid, org uuid, payload jsonb)
- RETURNS jsonb
- LANGUAGE sql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
- SELECT neroxa_promissao_transport.mutate('decide_proposal',claims,pid,org,payload)
-$function$;
-
 CREATE OR REPLACE FUNCTION neroxa_promissao_transport.mutate(op text, claims jsonb, pid uuid, org uuid, payload jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -449,6 +440,15 @@ EXCEPTION WHEN OTHERS THEN
  PERFORM set_config('neroxa_promissao.transport',coalesce(prior_action,''),true);
  RAISE;
 END $function$;
+
+CREATE OR REPLACE FUNCTION neroxa_promissao_transport.decide_proposal(claims jsonb, pid uuid, org uuid, payload jsonb)
+ RETURNS jsonb
+ LANGUAGE sql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+ SELECT neroxa_promissao_transport.mutate('decide_proposal',claims,pid,org,payload)
+$function$;
 
 CREATE OR REPLACE FUNCTION neroxa_promissao_transport.review_proposal(claims jsonb, pid uuid, org uuid)
  RETURNS jsonb
