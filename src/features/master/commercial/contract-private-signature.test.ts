@@ -143,34 +143,16 @@ describe("private signature transport candidate", () => {
     const who = claims(owner, ownerSession);
     const query = vi.fn();
     const input = { action: "review_contract", id: cid };
+    const other = claims(staff, staffSession);
+    const training = { action: "training_snapshot", id: cid };
+    const disabled = { ...env, NEROXA_SIGNATURE_CUSTOMER_ENABLED: "false" };
     const rejected = [
       executePrivateSignatureStage(request(master), input, who, env, query, now),
       executePrivateSignatureStage(request(portal), input, who, env, query, 1050),
-      executePrivateSignatureStage(
-        request(portal),
-        input,
-        claims(staff, staffSession),
-        env,
-        query,
-        now,
-      ),
+      executePrivateSignatureStage(request(portal), input, other, env, query, now),
       executePrivateSignatureStage(request(portal), { ...input, id: pid }, who, env, query, now),
-      executePrivateSignatureStage(
-        request(portal),
-        { action: "training_snapshot", id: cid },
-        who,
-        env,
-        query,
-        now,
-      ),
-      executePrivateSignatureStage(
-        request(portal),
-        input,
-        who,
-        { ...env, NEROXA_SIGNATURE_CUSTOMER_ENABLED: "false" },
-        query,
-        now,
-      ),
+      executePrivateSignatureStage(request(portal), training, who, env, query, now),
+      executePrivateSignatureStage(request(portal), input, who, disabled, query, now),
     ];
     const settled = await Promise.allSettled(rejected);
     expect(settled.every((item) => item.status === "rejected")).toBe(true);
@@ -228,13 +210,13 @@ describe("private signature transport candidate", () => {
     });
     const approved = executePrivateSignatureStage(request(master), provider, who, env, query, now);
     await expect(approved).resolves.toMatchObject({ signature_status: "SIGNED" });
-    query.mockResolvedValue({
-      rows: [
-        {
-          receipt: { ...signed, party: "NEROXA", signature_status: "SIGNED", billing_started: true },
-        },
-      ],
-    });
+    const forbiddenReceipt = {
+      ...signed,
+      party: "NEROXA",
+      signature_status: "SIGNED",
+      billing_started: true,
+    };
+    query.mockResolvedValue({ rows: [{ receipt: forbiddenReceipt }] });
     const billing = executePrivateSignatureStage(request(master), provider, who, env, query, now);
     await expect(billing).rejects.toThrow();
   });
