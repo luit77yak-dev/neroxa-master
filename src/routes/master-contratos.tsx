@@ -139,6 +139,18 @@ function MasterContractsPage() {
   );
 
   if (authorized === false) return <MasterLogin />;
+  if (authorized === null && !loading)
+    return (
+      <main className="grid min-h-screen place-items-center bg-background p-4">
+        <Card className="w-full max-w-md space-y-3 p-5 text-center">
+          <h2 className="font-semibold">Acesso administrativo não confirmado</h2>
+          <p className="text-sm text-muted-foreground">Não foi possível verificar sua sessão.</p>
+          <Button variant="outline" onClick={() => void load()}>
+            Tentar novamente
+          </Button>
+        </Card>
+      </main>
+    );
   if (authorized === null || loading)
     return (
       <main className="grid min-h-screen place-items-center bg-background">
