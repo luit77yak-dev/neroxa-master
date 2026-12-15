@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 
@@ -133,6 +133,7 @@ const probePath = resolve(process.env.PROBE_BUNDLE);
 const probe = emulator({
   ...options,
   modules: [{ type: "ESModule", path: probePath }],
+  modulesRoot: dirname(probePath),
   hyperdrives: { NEROXA_PROMISSAO_DB: staffUrl, NEROXA_PROMISSAO_OWNER_DB: ownerUrl },
 });
 try {
