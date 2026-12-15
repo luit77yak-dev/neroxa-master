@@ -1,5 +1,4 @@
-import { proposalAccessPath } from "@/features/master/commercial/proposal-recovery";
-import { proposalOwnerOrigin } from "@/features/master/commercial/proposal-owner-surface";
+import { prepareOwnerProposalLink } from "@/features/master/commercial/proposal-owner-surface";
 import { mayUseLegacyAction, reviewScope } from "@/features/master/commercial/contract-scope";
 import { SCOPE_MODULES, type ScopeKey } from "@/features/master/commercial/proposal-scope";
 import { CUSTOM_FOOD_PLAN_SLUG } from "@/features/master/commercial/proposal-pricing";
@@ -258,10 +257,12 @@ function MasterCommercialPage() {
     }
   };
 
-  const confirmAuthorizedSend = async (proposalId: string) => {
-    const result = await callCustomCommercial({ id: proposalId, action: "send_proposal" });
-    verifyProposalStageSentReceipt(result, proposalId);
-    await showProposalLink(proposalId, proposalOwnerOrigin + proposalAccessPath(proposalId));
+  const confirmAuthorizedSend = async (proposalId: string, status: string = "DRAFT") => {
+    const link = await prepareOwnerProposalLink(proposalId, status, async () => {
+      const result = await callCustomCommercial({ id: proposalId, action: "send_proposal" });
+      verifyProposalStageSentReceipt(result, proposalId);
+    });
+    await showProposalLink(proposalId, link);
   };
 
   const handleShareProposal = async (proposal: CommercialProposal) => {
@@ -274,7 +275,8 @@ function MasterCommercialPage() {
         throw new Error("Escopo personalizado indisponível para envio.");
       }
       if (scope.kind === "custom") {
-        await confirmAuthorizedSend(proposal.id);
+        await confirmAuthorizedSend(proposal.id, proposal.status);
+        if (proposal.status === "SENT") return;
       } else {
         if (proposal.status === "DRAFT") await updateProposalStatus(proposal.id, "SENT");
         await showProposalLink(

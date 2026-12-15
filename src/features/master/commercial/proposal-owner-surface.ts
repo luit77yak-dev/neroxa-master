@@ -1,6 +1,21 @@
-import { proposalRecoveryId } from "./proposal-recovery";
+import { proposalAccessPath, proposalRecoveryId } from "./proposal-recovery";
 
 export const proposalOwnerOrigin = "https://propostas.neroxa.ia.br";
+
+// A previously sent proposal needs only its authenticated owner URL, not a
+// second mutation or a new staff transport lease. DRAFT still requires a receipt.
+export async function prepareOwnerProposalLink(
+  id: string,
+  status: string,
+  sendAndVerify: () => Promise<void>,
+) {
+  if (status !== "DRAFT" && status !== "SENT") {
+    throw new Error("Proposta indisponível para compartilhamento.");
+  }
+  const link = proposalOwnerOrigin + proposalAccessPath(id);
+  if (status === "DRAFT") await sendAndVerify();
+  return link;
+}
 
 export function isProposalOwnerHost(request: Request) {
   return new URL(request.url).hostname === "propostas.neroxa.ia.br";
