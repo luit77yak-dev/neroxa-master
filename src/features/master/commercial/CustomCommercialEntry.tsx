@@ -301,10 +301,14 @@ function CustomReview({
     custom_scope_version: terms?.scope_version,
   });
 
+  // The global Master stylesheet overrides every header background with !important.
+  // Keep the public proposal hero outside that selector; preserve the contract markup.
+  const CommercialHero = kind === "proposal" ? "div" : "header";
+
   return (
     <main className="min-h-screen bg-background px-4 py-6">
       <Card className="mx-auto max-w-3xl space-y-5 p-4 sm:p-7">
-        <header
+        <CommercialHero
           className="rounded-xl bg-emerald-950 p-5 text-white sm:p-7"
           style={
             kind === "proposal"
@@ -330,7 +334,7 @@ function CustomReview({
           >
             A mensalidade começa somente após o aceite operacional documentado.
           </p>
-        </header>
+        </CommercialHero>
         {mfa && (
           <CommercialMfa
             key={mfa.userId}
