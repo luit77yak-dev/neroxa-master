@@ -12,7 +12,6 @@ const options = {
   compatibilityDate: generated.compatibility_date,
   compatibilityFlags: [...new Set([...(generated.compatibility_flags ?? []), "nodejs_compat"])],
   cf: false,
-  telemetry: false,
   host: "127.0.0.1",
   outboundService: () => new Response("External network disabled", { status: 503 }),
 };
