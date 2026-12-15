@@ -2,7 +2,10 @@ import { prepareOwnerProposalLink } from "@/features/master/commercial/proposal-
 import { mayUseLegacyAction, reviewScope } from "@/features/master/commercial/contract-scope";
 import { SCOPE_MODULES, type ScopeKey } from "@/features/master/commercial/proposal-scope";
 import { CUSTOM_FOOD_PLAN_SLUG } from "@/features/master/commercial/proposal-pricing";
-import { callCustomCommercial } from "@/features/master/commercial/custom-commercial-client";
+import {
+  callCustomCommercial,
+  callReviewedContractDraft,
+} from "@/features/master/commercial/custom-commercial-client";
 import {
   verifyProposalStageDraftReceipt,
   verifyProposalStageSentReceipt,
@@ -352,6 +355,40 @@ function MasterCommercialPage() {
       setSaving(null);
     }
   };
+  const canPreparePersonalizedContract = (proposal: CommercialProposal) => {
+    const client = clients.find((item) => item.id === proposal.client_id);
+    return (
+      canPerform(role, "manageCommercial") &&
+      proposal.status === "ACCEPTED" &&
+      reviewScope(proposal).kind === "custom" &&
+      plans.some((p) => p.id === proposal.plan_id && p.slug === CUSTOM_FOOD_PLAN_SLUG) &&
+      /promiss[aã]o/i.test([client?.trade_name, client?.legal_name].filter(Boolean).join(" ")) &&
+      !contracts.some((contract) => contract.proposal_id === proposal.id)
+    );
+  };
+
+  const handlePersonalizedContractDraft = async (proposal: CommercialProposal) => {
+    if (saving || !canPreparePersonalizedContract(proposal)) return;
+    if (!window.confirm("Gerar somente o rascunho, sem assinatura ou cobrança?")) return;
+    setSaving(proposal.id);
+    setError(null);
+    try {
+      const receipt = await callReviewedContractDraft({
+        id: proposal.id,
+        clientId: proposal.client_id,
+      });
+      setContractStatusFilter("ALL");
+      setSignatureFilter("ALL");
+      setContractSearch("");
+      setExpandedContractId(receipt.id);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Rascunho contratual não confirmado.");
+    } finally {
+      setSaving(null);
+    }
+  };
+
   const handleCreateContract = async (proposalId: string) => {
     if (!canPerform(role, "manageCommercial")) return;
     const proposal = proposals.find((p) => p.id === proposalId);
@@ -880,6 +917,16 @@ function MasterCommercialPage() {
                             <CheckCircle2 className="h-3.5 w-3.5" />
                           </Button>
                         )}
+                      {canPreparePersonalizedContract(proposal) && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={saving !== null}
+                          onClick={() => void handlePersonalizedContractDraft(proposal)}
+                        >
+                          Gerar rascunho autorizado
+                        </Button>
+                      )}
                       {proposal.status === "ACCEPTED" &&
                         !isPersonalized(proposal) &&
                         !contracts.some((contract) => contract.proposal_id === proposal.id) && (

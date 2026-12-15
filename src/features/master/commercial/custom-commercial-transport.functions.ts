@@ -3,6 +3,7 @@ import { getRequest, setResponseHeader } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isOwnerProposalAction, isProposalOwnerHost } from "./proposal-owner-surface";
 import type { Json } from "@/integrations/supabase/types";
+import { contractDraftActionSchema } from "./contract-private-draft";
 import {
   commercialActionSchema,
   instrumentRegistrationSchema,
@@ -110,5 +111,41 @@ export const registerReviewedInstrument = createServerFn({ method: "POST" })
     } catch {
       // Never expose database details or the instrument in error responses.
       throw new Error("Registro não confirmado. Confira a autorização e o documento.");
+    }
+  });
+
+// HOLD: independent staff-only draft stage; proposal-only dispatcher remains closed.
+export const createReviewedContractDraft = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator(contractDraftActionSchema)
+  .handler(async ({ context, data }) => {
+    setResponseHeader("Cache-Control", "no-store");
+    const request = getRequest();
+    if (
+      new URL(request.url).origin !== "https://master.neroxa.ia.br" ||
+      request.headers.get("origin") !== "https://master.neroxa.ia.br" ||
+      process.env["NEROXA_CONTRACT_DRAFT_ENABLED"] !== "true"
+    ) {
+      throw new Error("Rascunho contratual indisponível.");
+    }
+    const header = request.headers.get("authorization");
+    const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
+    if (!token) throw new Error("Sessão comercial inválida.");
+    const verified = await context.supabase.auth.getUser(token);
+    if (verified.error || !verified.data.user) throw new Error("Sessão comercial inválida.");
+    const claims = verifiedCommercialClaims(context.claims, context.userId, verified.data.user.id);
+    if (claims.aal !== "aal2") throw new Error("Autenticação multifator necessária.");
+    try {
+      const { executePrivateContractDraft } = await import("./contract-private-draft");
+      const { privateProposalQuery } = await import("./proposal-private-driver.server");
+      return await executePrivateContractDraft(
+        request,
+        data,
+        claims,
+        process.env,
+        privateProposalQuery,
+      );
+    } catch {
+      throw new Error("Rascunho não confirmado. Confira o estado antes de repetir.");
     }
   });

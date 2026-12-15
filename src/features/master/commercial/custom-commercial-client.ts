@@ -1,10 +1,15 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { z } from "zod";
+import {
+  type contractDraftActionSchema,
+  verifyContractDraftReceipt,
+} from "./contract-private-draft";
 import type {
   commercialActionSchema,
   instrumentRegistrationSchema,
 } from "./custom-commercial-transport";
 import {
+  createReviewedContractDraft,
   customCommercialAction,
   registerReviewedInstrument,
 } from "./custom-commercial-transport.functions";
@@ -27,4 +32,14 @@ export async function callInstrumentRegistration(
     data: input,
     headers: { Authorization: "Bearer " + data.session.access_token },
   });
+}
+
+export async function callReviewedContractDraft(input: z.infer<typeof contractDraftActionSchema>) {
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session) throw new Error("Entre com sua conta para continuar.");
+  const receipt = await createReviewedContractDraft({
+    data: input,
+    headers: { Authorization: "Bearer " + data.session.access_token },
+  });
+  return verifyContractDraftReceipt(receipt, input);
 }
