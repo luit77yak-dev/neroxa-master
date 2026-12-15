@@ -3,8 +3,8 @@ on:
   push:
     branches: [review/promissao-accepted-receipt-20261215]
     paths:
-      - 'reviews/promissao-accepted-receipt/**'
-      - '.github/workflows/promissao-accepted-receipt-review.yml'
+      - "reviews/promissao-accepted-receipt/**"
+      - ".github/workflows/promissao-accepted-receipt-review.yml"
   workflow_dispatch:
 permissions:
   contents: read

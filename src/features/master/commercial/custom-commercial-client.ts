@@ -1,6 +1,9 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { z } from "zod";
-import { type contractDraftActionSchema, verifyContractDraftReceipt } from "./contract-private-draft";
+import {
+  type contractDraftActionSchema,
+  verifyContractDraftReceipt,
+} from "./contract-private-draft";
 import type {
   commercialActionSchema,
   instrumentRegistrationSchema,

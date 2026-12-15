@@ -4,8 +4,8 @@ on:
   push:
     branches: [review/promissao-contract-draft-20261215]
     paths:
-      - 'reviews/promissao-contract-draft/**'
-      - '.github/workflows/promissao-contract-draft-review.yml'
+      - "reviews/promissao-contract-draft/**"
+      - ".github/workflows/promissao-contract-draft-review.yml"
   workflow_dispatch:
 permissions:
   contents: read

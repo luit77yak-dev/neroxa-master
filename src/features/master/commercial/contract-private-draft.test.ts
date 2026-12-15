@@ -55,16 +55,16 @@ const receipt = {
 describe("private contract draft stage", () => {
   it("uses exactly the rehearsed SQL function and validates the authorized receipt", async () => {
     const query = vi.fn().mockResolvedValue({ rows: [{ receipt }] });
-    await expect(executePrivateContractDraft(req, input, claims, env, query, now)).resolves.toEqual(
-      receipt,
-    );
+    await expect(
+      executePrivateContractDraft(req, input, claims, env, query, now),
+    ).resolves.toEqual(receipt);
     expect(query).toHaveBeenCalledExactlyOnceWith(
       "select neroxa_preacceptance.create_contract_draft_v1($1::jsonb,$2::uuid,$3::uuid) as receipt",
       [JSON.stringify(claims), id, clientId],
     );
   });
 
-  it("denies disabled stage, other proposal, organization, session, AAL1 and expiration", async () => {
+  it("denies disabled stage, wrong proposal, organization, session, AAL1 and expiry", async () => {
     const query = vi.fn();
     for (const key of [
       "NEROXA_CONTRACT_DRAFT_ENABLED",
@@ -88,9 +88,7 @@ describe("private contract draft stage", () => {
     await expect(
       executePrivateContractDraft(req, input, { ...claims, aal: "aal1" }, env, query, now),
     ).rejects.toThrow();
-    await expect(
-      executePrivateContractDraft(req, input, claims, env, query, 1050),
-    ).rejects.toThrow();
+    await expect(executePrivateContractDraft(req, input, claims, env, query, 1050)).rejects.toThrow();
     await expect(
       executePrivateContractDraft(
         new Request(req.url, { method: "POST" }),
@@ -134,10 +132,14 @@ describe("private contract draft stage", () => {
 
   it("never retries an ambiguous write or accepts multiple rows", async () => {
     const query = vi.fn().mockRejectedValueOnce(new Error("lost response"));
-    await expect(executePrivateContractDraft(req, input, claims, env, query, now)).rejects.toThrow();
+    await expect(
+      executePrivateContractDraft(req, input, claims, env, query, now),
+    ).rejects.toThrow();
     expect(query).toHaveBeenCalledTimes(1);
     query.mockReset().mockResolvedValueOnce({ rows: [{ receipt }, { receipt }] });
-    await expect(executePrivateContractDraft(req, input, claims, env, query, now)).rejects.toThrow();
+    await expect(
+      executePrivateContractDraft(req, input, claims, env, query, now),
+    ).rejects.toThrow();
     expect(query).toHaveBeenCalledTimes(1);
   });
 });
