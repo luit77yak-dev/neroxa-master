@@ -33,9 +33,11 @@ assert sqltest.count(anchor) == 1
 psql(sqltest.split(anchor, 1)[0])
 assert scalar("SELECT to_jsonb(signature_status) FROM public.neroxa_contracts") == "NOT_SENT"
 approval_start = "INSERT INTO neroxa_preacceptance.signature_authorizations\n"
-approval_end = "SET SESSION AUTHORIZATION neroxa_promissao_runtime;\nSELECT public.lab_denied('SELECT neroxa_promissao_transport.review_provider_signature"
+approval_end = " v(stage,actor_id,session_id);"
 assert sqltest.count(approval_start) == sqltest.count(approval_end) == 1
-approvals = approval_start + sqltest.split(approval_start, 1)[1].split(approval_end, 1)[0]
+approvals = approval_start + sqltest.split(approval_start, 1)[1].split(approval_end, 1)[0] + approval_end
+assert "INSERT INTO neroxa_preacceptance.signature_stage_authorizations" in approvals
+assert "SET SESSION AUTHORIZATION" not in approvals
 ops = {
     "issue_reviewed_contract":1,
     "review_customer_signature":2,
