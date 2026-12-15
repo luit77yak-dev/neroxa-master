@@ -17,6 +17,8 @@ const PATHS = {
   access: "/api/commercial/master/catalog/access",
   sales: "/api/commercial/master/sales/overview",
   finance: "/api/commercial/master/finance/subscription-overview",
+  settings: "/api/commercial/master/operations/settings-snapshot",
+  legalProfile: "/api/commercial/master/operations/legal-profile",
 } as const;
 const roles = new Set<string>(["SUPER_ADMIN", "ADMIN", "FINANCE", "SUPPORT"]);
 const forbidden = [
@@ -44,6 +46,27 @@ function rows(x: unknown, financial = false): Row[] {
     throw new Error("Projeção comercial inválida.");
   return x;
 }
+function legalProfile(value: unknown) {
+  if (
+    !record(value) ||
+    value.entity_type !== "INDIVIDUAL" ||
+    typeof value.trade_name !== "string" ||
+    typeof value.legal_name !== "string" ||
+    typeof value.tax_id !== "string" ||
+    typeof value.signer_name !== "string" ||
+    typeof value.signer_role !== "string"
+  )
+    throw new Error("Perfil jurídico não confirmado.");
+  return {
+    entity_type: "INDIVIDUAL" as const,
+    trade_name: value.trade_name,
+    legal_name: value.legal_name,
+    tax_id: value.tax_id,
+    signer_name: value.signer_name,
+    signer_role: value.signer_role,
+  };
+}
+
 export function createPrivateMasterReads(c: Context) {
   async function request(kind: keyof typeof PATHS, optionalSession = false): Promise<Row | null> {
     if (c.origin() !== ORIGIN) throw new Error("Origem comercial privada necessária.");
@@ -99,6 +122,43 @@ export function createPrivateMasterReads(c: Context) {
         proposals: rows(r.proposals),
         contracts: rows(r.contracts),
         clients: rows(r.clients),
+      };
+    },
+    async legalProfile() {
+      return legalProfile(await request("legalProfile"));
+    },
+    async settings() {
+      const r = await request("settings");
+      if (!r || !record(r.platform) || !record(r.security))
+        throw new Error("Configurações não confirmadas.");
+      const p = r.platform;
+      const s = r.security;
+      if (
+        typeof r.revision !== "string" ||
+        !/^[a-f0-9]{32}$/.test(r.revision) ||
+        typeof p.name !== "string" ||
+        typeof p.timezone !== "string" ||
+        typeof p.currency !== "string" ||
+        typeof p.maintenance_mode !== "boolean" ||
+        typeof s.session_timeout_minutes !== "number" ||
+        !Number.isInteger(s.session_timeout_minutes) ||
+        s.session_timeout_minutes <= 0 ||
+        typeof s.require_reauthentication_for_sensitive_actions !== "boolean"
+      )
+        throw new Error("Configurações inválidas.");
+      return {
+        revision: r.revision,
+        platform: {
+          name: p.name,
+          timezone: p.timezone,
+          currency: p.currency,
+          maintenance_mode: p.maintenance_mode,
+        },
+        security: {
+          session_timeout_minutes: s.session_timeout_minutes,
+          require_reauthentication_for_sensitive_actions: s.require_reauthentication_for_sensitive_actions,
+        },
+        legal_profile: legalProfile(r.legal_profile),
       };
     },
     async finance() {
