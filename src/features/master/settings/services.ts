@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { recordNeroxaAudit } from "@/features/master/clients/services";
+import { browserPrivateMasterReads } from "@/features/master/master-private-reads";
 
 export type PlatformSettings = {
   name: string;
@@ -22,48 +23,18 @@ export type NeroxaLegalProfile = {
   signer_role: string;
 };
 
-const DEFAULT_PLATFORM: PlatformSettings = {
-  name: "Neroxa",
-  timezone: "America/Sao_Paulo",
-  currency: "BRL",
-  maintenance_mode: false,
-};
+const privateReads = () => browserPrivateMasterReads(() => supabase.auth.getSession());
 
-const DEFAULT_SECURITY: SecuritySettings = {
-  session_timeout_minutes: 480,
-  require_reauthentication_for_sensitive_actions: true,
-};
-
-const DEFAULT_LEGAL_PROFILE: NeroxaLegalProfile = {
-  entity_type: "INDIVIDUAL",
-  trade_name: "Neroxa | Soluções Personalizadas",
-  legal_name: "",
-  tax_id: "",
-  signer_name: "",
-  signer_role: "Fundador / Responsável pela Neroxa",
-};
-
-async function getSetting<T>(key: string, fallback: T): Promise<T> {
-  const { data, error } = await supabase
-    .from("neroxa_platform_settings" as never)
-    .select("value")
-    .eq("key", key)
-    .maybeSingle();
-
-  if (error) throw new Error(error.message);
-  return ((data as { value?: T } | null)?.value ?? fallback) as T;
+export async function getPlatformSettings(): Promise<PlatformSettings> {
+  return (await privateReads().settings()).platform;
 }
 
-export async function getPlatformSettings() {
-  return getSetting<PlatformSettings>("platform", DEFAULT_PLATFORM);
+export async function getSecuritySettings(): Promise<SecuritySettings> {
+  return (await privateReads().settings()).security;
 }
 
-export async function getSecuritySettings() {
-  return getSetting<SecuritySettings>("security", DEFAULT_SECURITY);
-}
-
-export async function getNeroxaLegalProfile() {
-  return getSetting<NeroxaLegalProfile>("legal_profile", DEFAULT_LEGAL_PROFILE);
+export async function getNeroxaLegalProfile(): Promise<NeroxaLegalProfile> {
+  return privateReads().legalProfile();
 }
 
 export async function updatePlatformSettings(settings: PlatformSettings) {
