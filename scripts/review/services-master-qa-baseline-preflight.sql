@@ -30,22 +30,26 @@ from expected left join pg_namespace n on n.nspname = expected.schema_name
 left join pg_type t on t.typnamespace=n.oid and t.typname=expected.type_name and t.typtype='e'
 order by expected.type_name;
 
-with expected(layer, function_name, arguments) as (values
- ('BASE','is_neroxa_staff',0),
- ('BASE','neroxa_has_platform_role',1),
- ('BASE','prepare_neroxa_implementation_from_subscription',3),
- ('BASE','update_neroxa_provisioning_job_status',3),
- ('BASE','retry_neroxa_provisioning_job',1),
- ('BASE','transition_neroxa_instance_status',2),
- ('SERVICES','queue_neroxa_services_master_job',1),
- ('SERVICES','get_neroxa_services_dispatch',2),
- ('SERVICES','confirm_neroxa_services_dispatch',3),
- ('SERVICES','get_neroxa_services_release',2)
+with expected(layer, schema_name, function_name, arguments) as (values
+ ('BASE','auth','uid',0), ('BASE','auth','jwt',0),
+ ('LEGACY/COMPAT','public','is_neroxa_staff',null),
+ ('BASE','public','get_neroxa_platform_access',0),
+ ('BASE','public','neroxa_is_platform_member',0),
+ ('BASE','public','neroxa_has_platform_role',1),
+ ('BASE','public','prepare_neroxa_implementation_from_subscription',3),
+ ('BASE','public','update_neroxa_provisioning_job_status',3),
+ ('BASE','public','retry_neroxa_provisioning_job',1),
+ ('BASE','public','transition_neroxa_instance_status',2),
+ ('SERVICES','public','queue_neroxa_services_master_job',1),
+ ('SERVICES','public','get_neroxa_services_dispatch',2),
+ ('SERVICES','public','confirm_neroxa_services_dispatch',3),
+ ('SERVICES','public','get_neroxa_services_release',2)
 )
-select layer, function_name, arguments,
+select layer, expected.schema_name, function_name, arguments,
        exists (
          select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-         where n.nspname = 'public' and p.proname = function_name and p.pronargs = arguments
+         where n.nspname = expected.schema_name and p.proname = function_name
+           and (arguments is null or p.pronargs = arguments)
        ) as observed
 from expected order by layer, function_name;
 
