@@ -1416,6 +1416,19 @@ export type Database = {
         Returns: boolean;
       };
       neroxa_is_platform_member: { Args: never; Returns: boolean };
+      list_neroxa_services_master_jobs: {
+        Args: { p_job_ids: string[] };
+        Returns: {
+          job_id: string;
+          segment: string;
+          event_pending: boolean;
+          receipt_confirmed: boolean;
+        }[];
+      };
+      queue_neroxa_services_master_job: {
+        Args: { p_job_id: string };
+        Returns: Json;
+      };
       prepare_neroxa_implementation_from_subscription: {
         Args: { p_name: string; p_slug: string; p_subscription_id: string };
         Returns: string;

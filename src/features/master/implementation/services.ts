@@ -191,3 +191,52 @@ export async function prepareImplementationFromSubscription(input: {
   if (error) throw new Error(error.message);
   return String(data);
 }
+
+export const servicesSegments = {
+  barber: "Barbearia",
+  tattoo: "Estúdio de tatuagem",
+  beauty: "Beleza e estética",
+  auto: "Oficina mecânica",
+} as const;
+
+export type ServicesProvisioning = {
+  job_id: string;
+  segment: keyof typeof servicesSegments;
+  event_pending: boolean;
+  receipt_confirmed: boolean;
+};
+
+export async function listServicesProvisioning(jobIds: string[]): Promise<ServicesProvisioning[]> {
+  const ids = [...new Set(jobIds)];
+  const results: ServicesProvisioning[] = [];
+  for (let index = 0; index < ids.length; index += 250) {
+    const { data, error } = await supabase.rpc("list_neroxa_services_master_jobs", {
+      p_job_ids: ids.slice(index, index + 250),
+    });
+    // Candidata de interface pode chegar antes da migração sem quebrar produtos legados.
+    // O guard do banco vale mesmo se o navegador estiver com uma versão anterior.
+    if (error?.code === "PGRST202") return [];
+    if (error) throw new Error(error.message);
+    for (const row of data ?? []) {
+      if (Object.prototype.hasOwnProperty.call(servicesSegments, row.segment)) {
+        results.push({ ...row, segment: row.segment as ServicesProvisioning["segment"] });
+      }
+    }
+  }
+  return results;
+}
+
+export async function queueServicesProvisioning(jobId: string) {
+  const { data, error } = await supabase.rpc("queue_neroxa_services_master_job", {
+    p_job_id: jobId,
+  });
+  if (error) throw new Error(error.message);
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !("state" in data) ||
+    data["state"] !== "awaiting_services"
+  ) {
+    throw new Error("O Master não confirmou a entrada na fila de implantação.");
+  }
+}

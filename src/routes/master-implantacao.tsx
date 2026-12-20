@@ -30,8 +30,11 @@ import {
   deleteImplementationInstance,
   listImplementationInstances,
   listProvisioningJobs,
+  listServicesProvisioning,
   prepareImplementationFromSubscription,
+  queueServicesProvisioning,
   retryProvisioningJob,
+  servicesSegments,
   updateImplementationInstance,
   updateImplementationInstanceStatus,
   updateProvisioningJob,
@@ -39,6 +42,7 @@ import {
   type InstanceStatus,
   type ProvisioningJob,
   type ProvisioningStatus,
+  type ServicesProvisioning,
 } from "@/features/master/implementation/services";
 
 export const Route = createFileRoute("/master-implantacao")({ component: MasterImplantacao });
@@ -67,6 +71,7 @@ function MasterImplantacao() {
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [role, setRole] = useState<NeroxaPlatformRole | null>(null);
   const [jobs, setJobs] = useState<ProvisioningJob[]>([]);
+  const [servicesJobs, setServicesJobs] = useState<Record<string, ServicesProvisioning>>({});
   const [instances, setInstances] = useState<ImplementationInstance[]>([]);
   const [clients, setClients] = useState<NeroxaClient[]>([]);
   const [loading, setLoading] = useState(true);
@@ -107,6 +112,8 @@ function MasterImplantacao() {
         : contextClientId
           ? instanceData.filter((instance) => instance.organization_id === contextClientId)
           : instanceData;
+      const managed = await listServicesProvisioning(scopedJobs.map((job) => job.id));
+      setServicesJobs(Object.fromEntries(managed.map((job) => [job.job_id, job])));
       setJobs(scopedJobs);
       setInstances(scopedInstances);
       setClients(clientData);
@@ -139,7 +146,8 @@ function MasterImplantacao() {
     setWorking(job.id);
     setError(null);
     try {
-      await updateProvisioningJob({ id: job.id, status: "RUNNING" });
+      if (servicesJobs[job.id]) await queueServicesProvisioning(job.id);
+      else await updateProvisioningJob({ id: job.id, status: "RUNNING" });
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível iniciar o job.");
@@ -149,6 +157,7 @@ function MasterImplantacao() {
   };
 
   const complete = async (job: ProvisioningJob) => {
+    if (servicesJobs[job.id]) return;
     setWorking(job.id);
     setError(null);
     try {
@@ -419,83 +428,102 @@ function MasterImplantacao() {
                   </p>
                 </div>
               ) : (
-                visibleJobs.map((job) => (
-                  <div key={job.id} className="p-5">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <p className="font-medium">{job.action}</p>
-                          <span
-                            className={`rounded-full px-2 py-1 text-[10px] font-medium ${statusClass[job.status]}`}
-                          >
-                            {statusLabel[job.status]}
-                          </span>
+                visibleJobs.map((job) => {
+                  const managed = servicesJobs[job.id];
+                  return (
+                    <div key={job.id} className="p-5">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-medium">{job.action}</p>
+                            <span
+                              className={`rounded-full px-2 py-1 text-[10px] font-medium ${statusClass[job.status]}`}
+                            >
+                              {managed?.event_pending
+                                ? "Aguardando confirmação do Services"
+                                : statusLabel[job.status]}
+                            </span>
+                          </div>
+                          {managed && (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              NEROXA Services · {servicesSegments[managed.segment]}
+                              {managed.receipt_confirmed ? " · Implantação confirmada" : ""}
+                            </p>
+                          )}
+                          <p className="mt-1 truncate text-xs text-muted-foreground">
+                            Job {job.id.slice(0, 8)} · instância{" "}
+                            {job.system_instance_id?.slice(0, 8) ?? "—"}
+                          </p>
+                          {job.error_message && (
+                            <p className="mt-2 text-xs text-red-600">{job.error_message}</p>
+                          )}
                         </div>
-                        <p className="mt-1 truncate text-xs text-muted-foreground">
-                          Job {job.id.slice(0, 8)} · instância{" "}
-                          {job.system_instance_id?.slice(0, 8) ?? "—"}
-                        </p>
-                        {job.error_message && (
-                          <p className="mt-2 text-xs text-red-600">{job.error_message}</p>
-                        )}
+                        <div className="flex flex-wrap items-center justify-start gap-1 sm:shrink-0 sm:justify-end">
+                          {canPerform(role, "manageSystems") &&
+                            (job.status === "PENDING" ||
+                              (job.status === "RUNNING" && Boolean(managed))) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={working === job.id}
+                                onClick={() => void run(job)}
+                              >
+                                <Play className="mr-1 h-3.5 w-3.5" />
+                                {managed
+                                  ? job.status === "RUNNING"
+                                    ? "Reenfileirar"
+                                    : "Enviar ao Services"
+                                  : "Executar"}
+                              </Button>
+                            )}
+                          {canPerform(role, "manageSystems") &&
+                            job.status === "RUNNING" &&
+                            !managed && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={working === job.id}
+                                onClick={() => void complete(job)}
+                              >
+                                <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
+                                Concluir
+                              </Button>
+                            )}
+                          {canPerform(role, "manageSystems") &&
+                            ["FAILED", "CANCELLED"].includes(job.status) && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={working === job.id}
+                                onClick={() => void retry(job)}
+                              >
+                                <RotateCcw className="mr-1 h-3.5 w-3.5" />
+                                Tentar novamente
+                              </Button>
+                            )}
+                          {canPerform(role, "manageSystems") &&
+                            ["PENDING", "RUNNING"].includes(job.status) && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={working === job.id}
+                                onClick={() => void cancel(job)}
+                              >
+                                <XCircle className="h-4 w-4" />
+                              </Button>
+                            )}
+                        </div>
                       </div>
-                      <div className="flex flex-wrap items-center justify-start gap-1 sm:shrink-0 sm:justify-end">
-                        {canPerform(role, "manageSystems") && job.status === "PENDING" && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={working === job.id}
-                            onClick={() => void run(job)}
-                          >
-                            <Play className="mr-1 h-3.5 w-3.5" />
-                            Executar
-                          </Button>
-                        )}
-                        {canPerform(role, "manageSystems") && job.status === "RUNNING" && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={working === job.id}
-                            onClick={() => void complete(job)}
-                          >
-                            <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
-                            Concluir
-                          </Button>
-                        )}
-                        {canPerform(role, "manageSystems") &&
-                          ["FAILED", "CANCELLED"].includes(job.status) && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={working === job.id}
-                              onClick={() => void retry(job)}
-                            >
-                              <RotateCcw className="mr-1 h-3.5 w-3.5" />
-                              Tentar novamente
-                            </Button>
-                          )}
-                        {canPerform(role, "manageSystems") &&
-                          ["PENDING", "RUNNING"].includes(job.status) && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={working === job.id}
-                              onClick={() => void cancel(job)}
-                            >
-                              <XCircle className="h-4 w-4" />
-                            </Button>
-                          )}
+                      <div className="mt-3 grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-2 text-muted-foreground">
+                        <span>Criado: {new Date(job.created_at).toLocaleString("pt-BR")}</span>
+                        <span>
+                          Início:{" "}
+                          {job.started_at ? new Date(job.started_at).toLocaleString("pt-BR") : "—"}
+                        </span>
                       </div>
                     </div>
-                    <div className="mt-3 grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-2 text-muted-foreground">
-                      <span>Criado: {new Date(job.created_at).toLocaleString("pt-BR")}</span>
-                      <span>
-                        Início:{" "}
-                        {job.started_at ? new Date(job.started_at).toLocaleString("pt-BR") : "—"}
-                      </span>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </Card>
@@ -529,6 +557,9 @@ function MasterImplantacao() {
                 visibleInstances.map((instance) => {
                   const expanded =
                     expandedInstance === instance.id || editingInstance?.id === instance.id;
+                  const servicesManaged = jobs.some(
+                    (job) => job.system_instance_id === instance.id && servicesJobs[job.id],
+                  );
                   return (
                     <div key={instance.id} className="rounded-xl border border-border p-3">
                       <div className="flex items-start justify-between gap-3">
@@ -540,7 +571,11 @@ function MasterImplantacao() {
                         </div>
                         <select
                           value={instance.status}
-                          disabled={working === instance.id || !canPerform(role, "manageSystems")}
+                          disabled={
+                            servicesManaged ||
+                            working === instance.id ||
+                            !canPerform(role, "manageSystems")
+                          }
                           onChange={(event) =>
                             void changeInstanceStatus(
                               instance,
@@ -557,6 +592,11 @@ function MasterImplantacao() {
                           ))}
                         </select>
                       </div>
+                      {servicesManaged && (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          O status desta instância segue a confirmação do NEROXA Services.
+                        </p>
+                      )}
                       <div className="mt-3 flex flex-wrap gap-2">
                         {canPerform(role, "manageSystems") && (
                           <>
@@ -574,7 +614,7 @@ function MasterImplantacao() {
                               size="sm"
                               variant="outline"
                               onClick={() => openEdit(instance)}
-                              disabled={working === instance.id}
+                              disabled={servicesManaged || working === instance.id}
                             >
                               <Pencil className="mr-1.5 h-3.5 w-3.5" />
                               Editar
@@ -584,7 +624,11 @@ function MasterImplantacao() {
                               variant="outline"
                               className="text-red-600 hover:text-red-700"
                               onClick={() => void removeInstance(instance)}
-                              disabled={working === instance.id || instance.status !== "ARCHIVED"}
+                              disabled={
+                                servicesManaged ||
+                                working === instance.id ||
+                                instance.status !== "ARCHIVED"
+                              }
                             >
                               <Trash2 className="mr-1.5 h-3.5 w-3.5" />
                               Excluir
